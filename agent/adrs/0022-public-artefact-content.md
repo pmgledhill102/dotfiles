@@ -4,7 +4,10 @@
 - **Date**: 2026-10-22
 - **Amended**: 2026-11-22, which rows still have a public repository to
   apply to once [ADR-0028](0028-private-sources-one-public-output.md) is in
-  force, [#833](https://github.com/pmgledhill102/agentic-coding-config/issues/833)
+  force, [#833](https://github.com/pmgledhill102/agentic-coding-config/issues/833);
+  2026-11-28, rule 1 and the default route scoped to public repositories
+  and published files,
+  [#876](https://github.com/pmgledhill102/agentic-coding-config/issues/876)
 - **Tags**: security, workflow, github, documentation
 - **Scope**: user (applies to all personal repos and agent surfaces)
 
@@ -49,13 +52,21 @@ destination.
 
 ### The two rules
 
-1. **Current-state security findings about a live system are personal-tier,
-   always.** This holds whichever repository the system belongs to, whichever
-   repository the session is working in, and whatever artefact is being
-   written. A finding is current-state while it describes something still
-   true: a control that does not fire, a credential with more reach than it
-   should have, a setting that differs from its standard, an access path that
-   exists today.
+1. **Current-state security findings about a live system never go into a
+   public artefact.** In a public repository, and in any published file, they
+   are personal-tier: this holds whichever repository the system belongs to
+   and whatever artefact is being written. In a private repository, a finding
+   is filed in that repository's own tracker, beside its fix: the tracker is
+   already behind authentication, which is the protection `paul-context`
+   would give it. A finding is current-state while it describes something
+   still true: a control that does not fire, a credential with more reach
+   than it should have, a setting that differs from its standard, an access
+   path that exists today.
+
+   **A repository whose visibility the session has not read is treated as
+   public.** A successful response from GitHub says nothing about
+   visibility, because every request carries credentials; the repository's
+   `private` field does.
 2. **A public commit message may state what changed and why, never what is
    currently exploitable.** "Apply the auth middleware at the router rather
    than per handler" is a change. "The admin routes answer without a token" is
@@ -64,8 +75,8 @@ destination.
 
 ### The default route
 
-**Operational evidence goes to `paul-context` by default, whichever repo the
-work touched.** Operational evidence means:
+**From a public repository, operational evidence goes to `paul-context`,
+whichever repo the work touched.** Operational evidence means:
 
 - audits and their output: what a live system's configuration currently is,
   and how it differs from the standard
@@ -74,6 +85,13 @@ work touched.** Operational evidence means:
 - access topology: which identity can reach what, where a credential lives,
   which repos a registry grants
 - incident notes: what happened, what was exposed, for how long
+
+**From a private repository, evidence about that repository's own systems
+goes in its own tracker**, beside the fix, as rule 1 says for findings.
+**Evidence that spans repositories still goes to `paul-context`**: an
+estate-wide audit, or access topology that crosses repositories, has no
+single repository to sit beside, and filing it in one gives the others'
+sessions no reason to look there. The reason is placement, not visibility.
 
 **The public repo gets the fix and the decision.** The code change, its test,
 its rationale and any standard or ADR it implements are public as usual.
@@ -192,6 +210,10 @@ is the case the mirror model answers.
   private. A public reader sees a change without its full reason.
 - An agent writing a public artefact has to classify its content first. The
   table makes that mechanical, but it is still a step.
+- A private repository that is later made public takes its issue history
+  with it, and since rule 1 lets that history hold current-state findings,
+  its tracker needs a sweep before the switch: anything still current moves
+  to `paul-context` or is closed as settled history.
 - The rule is enforced by the writer, not by tooling. #135's allowlist check
   catches private repository names; nothing catches a finding described in
   prose.
