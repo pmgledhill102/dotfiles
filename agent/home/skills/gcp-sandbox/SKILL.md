@@ -43,8 +43,9 @@ will change. The check beside each is what to believe over this text.
   gcloud resource-manager org-policies describe gcp.resourceLocations --project <project> --effective
   ```
 
-  At the time of writing it is four European regions and the `eu`
-  multi-region. Anything that defaults to `us` (a staging bucket, a
+  The effective list comes back with value groups expanded to plain region
+  and zone names. At the time of writing it covers about a dozen European
+  regions, their zones, and the `eu` multi-region. Anything that defaults to `us` (a staging bucket, a
   multi-region dataset) fails with a 412 naming the constraint.
 - **Default service accounts hold no roles**
   (`iam.automaticIamGrantsForDefaultServiceAccounts`). Anything that runs as

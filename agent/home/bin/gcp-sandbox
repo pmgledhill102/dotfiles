@@ -105,10 +105,10 @@ project() {
 }
 
 # allowed_region <project> <region> — refuse a region gcp.resourceLocations
-# does not allow, before anything is created. Exact values and the
-# in:<region>-locations value group are recognised; a broader group (in:eu-
-# locations covers the eu multi-region, not every European region) is not
-# expanded, so a region allowed only through one is refused with the list.
+# does not allow, before anything is created. --effective returns value groups
+# already expanded to plain regions and zones, so an exact match is what
+# accepts a region; the in:<region>-locations form is matched too, in case a
+# policy is ever read without that expansion.
 allowed_region() {
   values=$(gcloud resource-manager org-policies describe gcp.resourceLocations \
     --project "$1" --effective --flatten listPolicy.allowedValues \
