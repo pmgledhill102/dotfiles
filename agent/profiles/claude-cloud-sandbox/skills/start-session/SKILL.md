@@ -278,10 +278,11 @@ skills, policy and helper scripts with nothing saying so.
   the domains change, or roughly seven days pass, and `REF=main` never changes
   as a string — so the next session restores the same snapshot and lands right
   back here. `recurrence=` carries the other half, bumping the `Rev:` line in
-  the environment setup script, which is the only thing that stops it. That
-  field lives in the vendor's settings UI, outside this repo, so no skill and
-  no merge can do it: surfacing it to the human is the entire mechanism
-  (`cloud/README.md:506`, #347).
+  the environment setup script, which is the only thing that stops it. No
+  merge can do it. Where `get_environment` reports the environment
+  `editable_by_you`, offer to make the bump with `update_environment`, the way
+  end-session step 7b does, and make it only on a yes. Otherwise surfacing it
+  to the human is the entire mechanism (`cloud/README.md:506`, #347).
 - **`state=unknown`**: the ref could not be resolved (no network). Mention it
   once; do not retry.
 

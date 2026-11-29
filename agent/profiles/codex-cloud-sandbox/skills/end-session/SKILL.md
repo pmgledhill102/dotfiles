@@ -279,7 +279,7 @@ If main is ahead of origin/main (shouldn't normally happen, but catches the case
 
 - Ask before pushing.
 
-### 7b. Did this session change what sandboxes install? (Tier 3 — surface, never act)
+### 7b. Did this session change what sandboxes install? (Tier 3 — surface, and offer the bump)
 
 **Only fires in `agentic-coding-config`.** Elsewhere, skip silently — no other
 repo is delivered by the cloud bootstrap.
@@ -318,17 +318,44 @@ git shows its whole tree as added.
 - **A `note:` line**: the window starts at a shallow boundary, so changes before
   it cannot be seen. With no paths, that is *unknown*, not *nothing changed*:
   say so in the summary instead of skipping.
-- **Any paths**: add one line to the summary under "Needs attention":
+- **Any paths**: offer the bump, below. Where it cannot be offered, add one
+  line to the summary under "Needs attention":
 
   > `<N>` bootstrap-delivered path(s) changed on `<default>` — bump the `Rev:`
   > line in the environment setup script (claude.ai → environment settings), or
   > no new sandbox sees this for up to a week
 
-**Surface only, and it has to be.** The `Rev:` field lives in the vendor's
-settings UI, not in this repo, so no skill, no script and no merge can reach
-it. Telling the human is the whole of the mechanism — which is exactly why it
-gets a step rather than a footnote, and why leaving it to memory is how the
-estate ends up running week-old config with nothing saying so.
+**Offer the bump; make it only on a yes.** Where the `claude-code-remote` MCP
+server is present, the session can make the bump itself:
+
+1. `mcp__Claude_Code_Remote__get_environment()` (no id: this session's
+   environment). It can be offered only when the result has
+   `editable_by_you: true` and a `setup_script`. Read the `# Rev: <n>` line
+   from it.
+2. **Check the change has been published first.** The setup script fetches
+   `bootstrap.sh` from the published `pmgledhill102/dotfiles` `agent/` tree,
+   not from this repo. Bump before the publish workflow has pushed, and the
+   rebuild installs the old files; nothing triggers another one for about a
+   week. Take one changed path under `home/` or `cloud/` and compare it:
+
+   ```sh
+   curl -sSL "https://raw.githubusercontent.com/pmgledhill102/dotfiles/main/agent/<path>" -o /tmp/published
+   git show "origin/$DEFAULT_BRANCH:<path>" | cmp -s - /tmp/published && echo published
+   ```
+
+   Not published yet: give the reminder line, with "once the publish has run"
+   added.
+3. Offer it in the summary: `bump Rev: <n> → <n+1> in "<environment name>"?`
+4. On a yes, `update_environment` with `environment_name` and `applies_to`
+   copied from step 1, `script_change: "replaces the existing setup script"`,
+   and `setup_script` exactly as step 1 returned it apart from the `Rev:`
+   number. The tool shows its own approval prompt as well.
+
+The bump rebuilds every future session's container on that environment, which
+is why it waits for a yes. If the tool is absent, the environment is not
+editable, or the script is withheld, give the reminder line: telling the human
+is then the whole of the mechanism, and leaving it to memory is how the estate
+ends up running week-old config with nothing saying so.
 
 Two properties worth naming rather than discovering later:
 
@@ -336,9 +363,9 @@ Two properties worth naming rather than discovering later:
   merges and any commit that merely touches those trees. That is the right
   side to err on: a reminder that did not need firing costs one line, and one
   that fails to fire costs every sandbox up to a week of stale config.
-- **It cannot tell whether the bump already happened.** Nothing readable from
-  inside a container reports the current `Rev:`, so this asks rather than
-  asserts. If it was already bumped, say so and move on.
+- **It cannot tell whether the bump already happened.** `get_environment`
+  shows the current `Rev:` but not when it changed, so this asks rather than
+  asserts. If it was already bumped after the publish, say so and move on.
 
 ### 8. Open PRs needing your action (Tier 3 — surface only)
 
