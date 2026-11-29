@@ -219,6 +219,7 @@ When a finding clearly mentions a target, route there. Otherwise apply this defa
 
 - **Brewfile / package lists / shell config / OS bootstrap / chezmoi machinery** → `dotfiles`
 - **Skills / hooks / `~/.claude/settings.json` / MCP server config / agent policy** → `agentic-coding-config`. Policy now lives in `context/fragments/` (`core.md` portable, `provider-*.md` per provider, `env-*.md` per environment) and is composed into `home/AGENTS.md`, `home/CLAUDE.md` and `profiles/`. **Those outputs are generated — name the fragment, never the composed file.**
+- **A GCP sandbox trap, or a setup step a session scripted for itself in a sandbox** → `agentic-coding-config`, as an Issue against the `gcp-sandbox` kit that names the product. Its subject is the kit and not the repo the session ran in, so the *Fix in place* test does not apply: a fix kept in one repo is how the same Cloud Build fix came to be written four times.
 - **Engineering principles / personal direction / repo registry / archive list / decisions** → `paul-context`
 - **Genuinely unsorted / "I had a thought"** → `paul-context` (default fallback)
 

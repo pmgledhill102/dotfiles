@@ -1,0 +1,255 @@
+#!/bin/sh
+# gcp-sandbox — set a GCP sandbox project up for one product.
+#
+#   gcp-sandbox cloud-build <region>
+#
+# One subcommand per product; the gcp-sandbox skill indexes them and holds the
+# guide for each. A subcommand changes state only in the project the grant's
+# gcloud configuration points at, and ends by printing the names it made and
+# the exact flags to use next, so the caller never reconstructs a name.
+#
+# SAFE TO RE-RUN. Sandboxes are shared per repo, so a second session runs the
+# same subcommand against the same project. Every resource has a fixed name and
+# is created only when absent; IAM bindings are added every time because
+# add-iam-policy-binding is idempotent. The summary on stdout is the same on
+# every run; progress goes to stderr.
+#
+# PROPAGATION. A binding naming a just-created service account fails with
+# "does not exist" for up to a minute while describe already succeeds, and a
+# call just after `services enable` can 403. Those calls go through retry():
+# bounded, and the last error is reported when the tries run out.
+#
+# NO TOKEN PASSES THROUGH HERE. The script only runs gcloud, which reads the
+# grant from its own configuration. Keep it that way: no print-access-token, no
+# Authorization header, no token in argv.
+#
+# Each run sends one telemetry event as it exits, when agent-telemetry is on
+# PATH; the helper can never change this script's exit code.
+#
+# READINESS. For about 90 seconds after an API is enabled, creating anything
+# through it fails with "Caller does not have required permission to use
+# project", naming serviceusage.serviceUsageConsumer, although the caller
+# holds owner. Reads on the same API succeed throughout, so a read cannot
+# detect the window: the probe has to be a create. When a subcommand enabled
+# its product's API in this run, it waits, bounded, until a create succeeds,
+# so the first command its summary prints does not hit the window. When the
+# API was already enabled, it does not probe, so a re-run costs nothing.
+#
+# Environment (tests): GCP_SANDBOX_TRIES (default 6), GCP_SANDBOX_SLEEP
+# (seconds between tries, default 10), GCP_SANDBOX_READY_TRIES (default 18,
+# with the same sleep: three minutes).
+#
+# Exit codes: 0 ready; 1 a gcloud call failed; 2 usage, no project, or a
+# region the location policy does not allow.
+
+set -eu
+
+TRIES=${GCP_SANDBOX_TRIES:-6}
+SLEEP=${GCP_SANDBOX_SLEEP:-10}
+READY_TRIES=${GCP_SANDBOX_READY_TRIES:-18}
+# Nobody can answer a prompt here.
+CLOUDSDK_CORE_DISABLE_PROMPTS=1
+export CLOUDSDK_CORE_DISABLE_PROMPTS
+
+PRODUCT=""
+START=$(date +%s)
+
+say() { echo "gcp-sandbox: $*" >&2; }
+die() { say "$*"; exit 1; }
+usage() { say "$*"; exit 2; }
+
+report() {
+  rc=$1
+  trap - EXIT
+  if [ -n "$PRODUCT" ] && command -v agent-telemetry >/dev/null 2>&1; then
+    if [ "$rc" -eq 0 ]; then outcome=ok; else outcome=failed; fi
+    agent-telemetry event gcp-sandbox "$PRODUCT" outcome="$outcome" \
+      exit_code="$rc" duration_s="$(($(date +%s) - START))" >/dev/null 2>&1 || true
+  fi
+  exit "$rc"
+}
+trap 'report $?' EXIT
+
+# retry <what> <command...> — run until it succeeds, at most $TRIES times.
+retry() {
+  retry_n "$TRIES" "$@"
+}
+
+# retry_n <tries> <what> <command...> — the same, with its own bound.
+retry_n() {
+  tries=$1
+  what=$2
+  shift 2
+  n=1
+  err=$(mktemp)
+  while :; do
+    if "$@" >/dev/null 2>"$err"; then
+      rm -f "$err"
+      return 0
+    fi
+    [ "$n" -lt "$tries" ] || break
+    say "$what failed (try $n of $tries); retrying in ${SLEEP}s"
+    sleep "$SLEEP"
+    n=$((n + 1))
+  done
+  say "$what failed after $tries tries:"
+  sed 's/^/  /' "$err" >&2
+  rm -f "$err"
+  return 1
+}
+
+project() {
+  p=$(gcloud config get-value project 2>/dev/null) || p=""
+  [ -n "$p" ] || usage "no project is set; get a grant with the gcp-credentials skill first"
+  echo "$p"
+}
+
+# allowed_region <project> <region> — refuse a region gcp.resourceLocations
+# does not allow, before anything is created. Exact values and the
+# in:<region>-locations value group are recognised; a broader group (in:eu-
+# locations covers the eu multi-region, not every European region) is not
+# expanded, so a region allowed only through one is refused with the list.
+allowed_region() {
+  values=$(gcloud resource-manager org-policies describe gcp.resourceLocations \
+    --project "$1" --effective --flatten listPolicy.allowedValues \
+    --format 'value(listPolicy.allowedValues)') \
+    || die "could not read the location policy for $1"
+  [ -n "$values" ] || return 0
+  for v in $values; do
+    case "$v" in
+      "$2" | "in:$2-locations") return 0 ;;
+    esac
+  done
+  usage "$2 is not an allowed location in $1. The policy allows: $(echo "$values" | tr '\n' ' ')"
+}
+
+enable_apis() {
+  retry "enabling $*" gcloud services enable "$@" --project "$P"
+}
+
+cloud_build() {
+  [ $# -eq 1 ] && [ -n "$1" ] || usage "usage: gcp-sandbox cloud-build <region>"
+  region=$1
+  case "$region" in
+    *[!a-z0-9-]*) usage "'$region' is not a region name" ;;
+  esac
+  P=$(project)
+  allowed_region "$P" "$region"
+
+  bucket="gs://${P}-cloudbuild-${region}"
+  bucket_name=${bucket#gs://}
+  [ "${#bucket_name}" -le 63 ] \
+    || usage "the staging bucket name $bucket_name is ${#bucket_name} characters; the limit is 63"
+  sa_name=cloud-build
+  sa="${sa_name}@${P}.iam.gserviceaccount.com"
+  repo=containers
+
+  was_enabled=$(gcloud services list --enabled --project "$P" \
+    --filter config.name=cloudbuild.googleapis.com --format 'value(config.name)') \
+    || die "could not list the enabled APIs in $P"
+  enable_apis cloudbuild.googleapis.com artifactregistry.googleapis.com iam.googleapis.com
+
+  if gcloud storage buckets describe "$bucket" >/dev/null 2>&1; then
+    say "exists  : bucket $bucket"
+  else
+    retry "creating bucket $bucket" gcloud storage buckets create "$bucket" \
+      --project "$P" --location "$region" --uniform-bucket-level-access
+    say "created : bucket $bucket"
+  fi
+
+  if gcloud iam service-accounts describe "$sa" --project "$P" >/dev/null 2>&1; then
+    say "exists  : service account $sa"
+  else
+    retry "creating service account $sa" gcloud iam service-accounts create "$sa_name" \
+      --project "$P" --display-name "Cloud Build (gcp-sandbox)"
+    say "created : service account $sa"
+  fi
+
+  if gcloud artifacts repositories describe "$repo" --project "$P" \
+    --location "$region" >/dev/null 2>&1; then
+    say "exists  : repository $repo ($region)"
+  else
+    retry "creating repository $repo" gcloud artifacts repositories create "$repo" \
+      --project "$P" --location "$region" --repository-format docker
+    say "created : repository $repo ($region)"
+  fi
+
+  retry "granting storage.objectViewer on $bucket" \
+    gcloud storage buckets add-iam-policy-binding "$bucket" \
+    --member "serviceAccount:$sa" --role roles/storage.objectViewer
+  retry "granting artifactregistry.writer on $repo" \
+    gcloud artifacts repositories add-iam-policy-binding "$repo" --project "$P" \
+    --location "$region" --member "serviceAccount:$sa" \
+    --role roles/artifactregistry.writer
+  retry "granting logging.logWriter on $P" \
+    gcloud projects add-iam-policy-binding "$P" \
+    --member "serviceAccount:$sa" --role roles/logging.logWriter --condition None
+  say "bound   : storage.objectViewer, artifactregistry.writer, logging.logWriter"
+
+  config_dir="${XDG_CACHE_HOME:-$HOME/.cache}/gcp-sandbox/$P"
+  mkdir -p "$config_dir"
+
+  # See READINESS above. The probe is a source-less build that runs
+  # `docker version` as the build account: submitted --async, so it is the
+  # create that is waited for, not the build. Seconds of build time, once.
+  if [ -z "$was_enabled" ]; then
+    probe="$config_dir/cloudbuild-probe.yaml"
+    cat >"$probe" <<'YAML'
+# Written by gcp-sandbox cloud-build: the readiness probe, run once.
+steps:
+  - name: gcr.io/cloud-builders/docker
+    args: ['version']
+options:
+  logging: CLOUD_LOGGING_ONLY
+YAML
+    retry_n "$READY_TRIES" "waiting for the just-enabled Cloud Build API to accept builds" \
+      gcloud builds submit --no-source --async --project "$P" --region "$region" \
+      --service-account "projects/${P}/serviceAccounts/${sa}" --config "$probe" \
+      || die "the Cloud Build API is enabled but still refusing builds; everything else is set up, so re-run in a few minutes"
+    say "ready   : the Cloud Build API accepts builds"
+  fi
+
+  # The build config the summary points at. A build that runs as its own
+  # service account must say where its logs go, and a --tag build has no file
+  # to say it in, so this is the --tag build written out once: docker with
+  # BuildKit (the builder's legacy default cannot parse FROM --platform), the
+  # image pushed by `images:`, logs to Cloud Logging only. Rewritten each run
+  # with the same bytes, so a re-run changes nothing.
+  config="$config_dir/cloudbuild-docker.yaml"
+  cat >"$config" <<'YAML'
+# Written by gcp-sandbox cloud-build. Pass the image as _IMAGE.
+steps:
+  - name: gcr.io/cloud-builders/docker
+    env: ['DOCKER_BUILDKIT=1']
+    args: ['build', '-t', '${_IMAGE}', '.']
+images: ['${_IMAGE}']
+options:
+  logging: CLOUD_LOGGING_ONLY
+YAML
+
+  image="${region}-docker.pkg.dev/${P}/${repo}"
+  cat <<EOF
+Cloud Build is ready in $P ($region).
+  service account : $sa
+  staging bucket  : $bucket
+  image path      : $image/<name>
+  build config    : $config
+Build the Dockerfile in <dir> and push it:
+  gcloud builds submit <dir> --region $region \\
+    --service-account projects/${P}/serviceAccounts/${sa} \\
+    --gcs-source-staging-dir ${bucket}/source \\
+    --config $config \\
+    --substitutions _IMAGE=$image/<name>
+With your own cloudbuild.yaml, keep the first three flags and set
+  options: { logging: CLOUD_LOGGING_ONLY }
+EOF
+}
+
+case "${1:-}" in
+  cloud-build)
+    PRODUCT=cloud-build
+    shift
+    cloud_build "$@"
+    ;;
+  *) usage "usage: gcp-sandbox <product> [args]   products: cloud-build" ;;
+esac

@@ -141,6 +141,24 @@ by. `refresh` is started by `request` and is not meant to be invoked directly.
 See `home/commands/gcp-credentials.md` for the flow, and ADR 021 in
 the private infrastructure repository for the design.
 
+### GCP sandbox kit
+
+- `Bash(gcp-sandbox *)`
+- `Bash(~/.claude/bin/gcp-sandbox *)`
+
+**Mutating, and allowed on purpose.** `gcp-sandbox <product>` enables APIs,
+creates a service account, a bucket and a repository, and binds roles to that
+account, all inside the one sandbox project the grant's gcloud configuration
+points at. It has no other target: it reads the project from that
+configuration and takes no project argument. Everything it does is
+create-if-absent with fixed names, so a second run changes nothing, and it
+deletes nothing. The grant is the human checkpoint: a person approved owner
+access to that project, and a prompt for each setup step would ask them again
+about something narrower. Same reasoning as `gcloud builds *` below, which
+spends money in the same project. Both spellings, because the bootstrap puts
+it on PATH in a sandbox and chezmoi puts it in `~/.claude/bin` on a
+workstation. See `home/skills/gcp-sandbox/SKILL.md`.
+
 ### Environment conformance
 
 - `Bash(~/.claude/bin/env-conformance)`

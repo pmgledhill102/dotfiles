@@ -1013,6 +1013,19 @@ log "helper  -> $BIN_DIR/agent-telemetry"
 mkdir -p "$CLAUDE_DIR/bin"
 ln -sf "$BIN_DIR/agent-telemetry" "$CLAUDE_DIR/bin/agent-telemetry"
 
+# gcp-sandbox, the gcp-sandbox skill's setup script: one subcommand per GCP
+# product, run after a gcp-credentials grant. On PATH like the credential
+# helper, because the skill and its product guides invoke it by bare name.
+fetch "$RAW/home/bin/gcp-sandbox" "$TMP/gcp-sandbox" \
+  || die "could not fetch gcp-sandbox from $REF"
+head -1 "$TMP/gcp-sandbox" | grep -q '^#!' \
+  || die "fetched gcp-sandbox is not a script — check that $REF exists"
+install -m 0755 "$TMP/gcp-sandbox" "$BIN_DIR/gcp-sandbox"
+log "helper  -> $BIN_DIR/gcp-sandbox"
+# And at the path chezmoi gives it on a workstation, so either spelling works
+# on both surfaces.
+ln -sf "$BIN_DIR/gcp-sandbox" "$CLAUDE_DIR/bin/gcp-sandbox"
+
 # The skill still spells its invocations ~/.claude/bin/gcp-credentials, because
 # that is where chezmoi puts the helper on a laptop. Nothing here creates that
 # path, so an agent following the documented command would hit "no such file"
@@ -1203,7 +1216,16 @@ fi
 # the same change (see home/retired-paths): once the Bundle Issue carries the
 # files, the gates and the stop rule, working one is ordinary session work.
 
-SKILLS="promote-journal-inbox bundle-issues env-conformance sandbox-docker"
+#
+# gcp-sandbox is the one skill with files beside its SKILL.md: an entry skill
+# that indexes a guide per GCP product (#873), so a session pays for one
+# description however many products are added. The raw host has no directory
+# listing, so those files are named in SKILL_FILES as <skill>/<file> and
+# fetched into the same directory. Keep it a named list: like SKILLS, it is
+# the review point for what reaches every sandbox.
+
+SKILLS="promote-journal-inbox bundle-issues env-conformance sandbox-docker gcp-sandbox"
+SKILL_FILES="gcp-sandbox/cloud-build.md gcp-sandbox/cloud-run.md"
 COMPOSED_SKILLS="retrospective start-session end-session"
 
 # Path-scoped rule files, for Claude profiles only: Claude Code loads
@@ -1321,6 +1343,20 @@ if [ "$HOME_RW" = yes ]; then
     dir="$AGENTS_DIR/skills/$skill"
     mkdir -p "$dir"
     cp "$TMP/$skill.SKILL.md" "$dir/SKILL.md"
+
+    for extra in $SKILL_FILES; do
+      case "$extra" in
+        "$skill"/*) ;;
+        *) continue ;;
+      esac
+      fetch "$RAW/home/skills/$extra" "$TMP/skill-extra" \
+        || die "could not fetch $extra for the $skill skill from $REF"
+      # A guide is markdown that opens with a heading; an HTML error page
+      # does not.
+      head -1 "$TMP/skill-extra" | grep -q '^#' \
+        || die "fetched $extra is not markdown — check that $REF exists"
+      cp "$TMP/skill-extra" "$dir/${extra#*/}"
+    done
 
     # Same canonical/adapter split as the credential skill above: the real file
     # lives in the vendor-neutral tree, each vendor path is a symlink that
@@ -2840,15 +2876,19 @@ fi
   # nothing is.
   if [ "$HOME_RW" = yes ]; then
     echo "skills=$SKILLS $COMPOSED_SKILLS"
+    echo "skill_files=$SKILL_FILES"
     echo "composed_skills=$COMPOSED_SKILLS"
   else
     echo "skills="
+    echo "skill_files="
     echo "composed_skills="
   fi
   # Path-scoped rule files under ~/.claude/rules/. Empty for a Codex profile
   # and for a read-only $HOME.
   echo "rules=$RULES_INSTALLED"
   echo "helpers=$BIN_SCRIPTS"
+  # On BIN_DIR rather than ~/.claude/bin, so invoked by bare name.
+  echo "bin_helpers=gcp-credentials agent-telemetry gcp-sandbox"
   # Where the commands went (system, user or an explicit prefix), and whether
   # the caller's PATH reaches them. `no` is the line to read when a session
   # cannot find a tool this run reports installing.

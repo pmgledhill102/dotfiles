@@ -267,6 +267,10 @@ Report only what the helper printed:
 configuration, which is activated. `~/.claude/bin/gcp-credentials release`
 restores the configuration that was active before.
 
+Before the first use of a GCP product in a sandbox, read the `gcp-sandbox`
+skill: it says what the sandbox's policies refuse and runs the setup script
+for that product.
+
 ### If the project was just created: early 403s are propagation
 
 When the sandbox was built by this very approval, the helper says so and warns
