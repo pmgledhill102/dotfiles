@@ -148,7 +148,7 @@ the private infrastructure repository for the design.
 
 **Mutating, and allowed on purpose.** `gcp-sandbox <product>` enables APIs,
 creates a service account, a bucket and a repository, and binds roles to that
-account, all inside the one sandbox project the grant's gcloud configuration
+account, or creates a Google service agent (`monitoring`), all inside the one sandbox project the grant's gcloud configuration
 points at. It has no other target: it reads the project from that
 configuration and takes no project argument. Everything it does is
 create-if-absent with fixed names, so a second run changes nothing, and it

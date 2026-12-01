@@ -1225,7 +1225,7 @@ fi
 # the review point for what reaches every sandbox.
 
 SKILLS="promote-journal-inbox bundle-issues env-conformance sandbox-docker gcp-sandbox"
-SKILL_FILES="gcp-sandbox/cloud-build.md gcp-sandbox/cloud-run.md"
+SKILL_FILES="gcp-sandbox/cloud-build.md gcp-sandbox/cloud-run.md gcp-sandbox/monitoring.md"
 COMPOSED_SKILLS="retrospective start-session end-session"
 
 # Path-scoped rule files, for Claude profiles only: Claude Code loads

@@ -76,6 +76,7 @@ will change. The check beside each is what to believe over this text.
 | --- | --- | --- |
 | Cloud Build: build and push a container image | `cloud-build.md` | `gcp-sandbox cloud-build <region>` |
 | Cloud Run: deploy a service | `cloud-run.md` | `gcp-sandbox cloud-build <region>`, then deploy |
+| Cloud Monitoring: alert to Pub/Sub, or grant its service agent anything | `monitoring.md` | `gcp-sandbox monitoring` |
 
 ## When the kit is missing something
 

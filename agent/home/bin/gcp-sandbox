@@ -2,6 +2,7 @@
 # gcp-sandbox — set a GCP sandbox project up for one product.
 #
 #   gcp-sandbox cloud-build <region>
+#   gcp-sandbox monitoring
 #
 # One subcommand per product; the gcp-sandbox skill indexes them and holds the
 # guide for each. A subcommand changes state only in the project the grant's
@@ -245,11 +246,56 @@ With your own cloudbuild.yaml, keep the first three flags and set
 EOF
 }
 
+# monitoring — the Monitoring notification service agent, created up front.
+# Google creates that account lazily: enabling the API does not create it, and
+# a grant naming it before it exists fails with a 400 that `terraform plan`
+# cannot predict. `services identity create` creates it, or returns it when it
+# already exists, so a re-run is the same call. The email is read from the
+# response, never built from the project number.
+# monitoring_agent <file> — the agent's email into <file>. retry() discards
+# stdout, so the answer has to land somewhere it can be read back.
+monitoring_agent() {
+  gcloud beta services identity create --service monitoring.googleapis.com \
+    --project "$P" --format 'value(email)' >"$1"
+}
+
+monitoring() {
+  [ $# -eq 0 ] || usage "usage: gcp-sandbox monitoring"
+  P=$(project)
+  enable_apis monitoring.googleapis.com pubsub.googleapis.com
+
+  identity=$(mktemp)
+  if ! retry "creating the Monitoring service agent" monitoring_agent "$identity"; then
+    rm -f "$identity"
+    exit 1
+  fi
+  agent=$(cat "$identity")
+  rm -f "$identity"
+  [ -n "$agent" ] || die "services identity create returned no email for monitoring.googleapis.com"
+  say "exists  : service agent $agent"
+
+  cat <<EOF
+Monitoring is ready in $P.
+  service agent : $agent
+  member        : serviceAccount:$agent
+Grant that member, never a hand-built email. For a pubsub notification channel:
+  gcloud pubsub topics add-iam-policy-binding <topic> --project $P \\
+    --member serviceAccount:$agent --role roles/pubsub.publisher
+In Terraform, create it with google_project_service_identity (google-beta)
+and grant its .member: see the gcp-sandbox skill's monitoring.md.
+EOF
+}
+
 case "${1:-}" in
   cloud-build)
     PRODUCT=cloud-build
     shift
     cloud_build "$@"
     ;;
-  *) usage "usage: gcp-sandbox <product> [args]   products: cloud-build" ;;
+  monitoring)
+    PRODUCT=monitoring
+    shift
+    monitoring "$@"
+    ;;
+  *) usage "usage: gcp-sandbox <product> [args]   products: cloud-build, monitoring" ;;
 esac
