@@ -68,53 +68,47 @@ Look up the latest release tag and use it for the `rev:` value.
 
 ### 4. GitHub Actions workflow
 
-Create or update the CI workflow to include Ruby linting and security scanning jobs that only run when Ruby files change. Use a separate workflow file (e.g., `.github/workflows/ruby.yml`) with path filters, or add jobs to an existing workflow.
+Create or update the CI workflow to include Ruby linting and security scanning checks, as one job that only runs when Ruby files change. Use a separate workflow file (e.g., `.github/workflows/ruby.yml`) with path filters, or add the job to an existing workflow.
+
+The checks run as named steps of **one job**, not a job each: GitHub bills every job in whole minutes, so a job per short check bills a minute for seconds of work. Every step after the first check carries `if: ${{ !cancelled() }}`, so one run shows every failing check and the job still fails. There is no `push` trigger: under the standard's strict ruleset the PR's last run tested the tree that lands on `main`, and `workflow_dispatch` gives a full run by hand. The rules, and the precondition that a repo whose ruleset is not strict restores `push: branches: [main]`, are in the standard's [Job shape and when checks run](../../standards/github-standards.md#job-shape-and-when-checks-run). If the repo already runs these checks as separate jobs, fold them into this one.
 
 ```yaml
 name: Ruby
 on:
-  push:
-    paths: ['**/*.rb', 'Gemfile', 'Gemfile.lock', '.rubocop.yml']
   pull_request:
     paths: ['**/*.rb', 'Gemfile', 'Gemfile.lock', '.rubocop.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  rubocop:
-    name: RuboCop
+  lint:
+    name: Ruby Lint
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@<full-sha> # <version>
       - uses: ruby/setup-ruby@<full-sha> # <version>
         with:
           bundler-cache: true
-      - run: bundle exec rubocop
-
-  brakeman:
-    name: Brakeman
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@<full-sha> # <version>
-      - uses: ruby/setup-ruby@<full-sha> # <version>
-        with:
-          bundler-cache: true
-      - run: gem install brakeman
-      - run: brakeman --no-pager
-
-  bundler-audit:
-    name: Bundler Audit
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@<full-sha> # <version>
-      - uses: ruby/setup-ruby@<full-sha> # <version>
-        with:
-          bundler-cache: true
-      - run: gem install bundler-audit
-      - run: bundle-audit check --update
+      - name: RuboCop
+        run: bundle exec rubocop
+      - name: Brakeman
+        if: ${{ !cancelled() }}
+        run: |
+          gem install brakeman
+          brakeman --no-pager
+      - name: Bundler Audit
+        if: ${{ !cancelled() }}
+        run: |
+          gem install bundler-audit
+          bundle-audit check --update
 ```
 
 Don't duplicate if Ruby lint jobs already exist. Look up latest action versions.
 
-Brakeman is only relevant for Rails applications. If the project is not a Rails app, skip the brakeman job.
+Brakeman is only relevant for Rails applications. If the project is not a Rails app, leave out the Brakeman step.
 
 ### 5. Dependabot ecosystem
 

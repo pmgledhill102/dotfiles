@@ -141,15 +141,20 @@ path makes both runs read the same config.
 
 ### 5. GitHub Actions workflow
 
-Create or update the CI workflow to include Terraform linting and security scanning jobs that only run when Terraform files change. Use a separate workflow file (e.g., `.github/workflows/terraform.yml`) with path filters, or add jobs to an existing workflow.
+Create or update the CI workflow to run the Terraform checks only when Terraform files change. Use a separate workflow file (e.g., `.github/workflows/terraform.yml`) with path filters, or add the job to an existing workflow.
+
+Every check here takes seconds, so they run as named steps of **one job**, not a job each: GitHub bills every job in whole minutes. Every step after the first check carries `if: ${{ !cancelled() }}`, so one run shows every failing check and the job still fails. The workflow has no `push` trigger, because under the standard's strict ruleset the PR's last run tested the tree that lands on `main`; `workflow_dispatch` gives a full run by hand. The rules, and the precondition that a repo without a strict ruleset restores `push`, are in the standard's [Job shape and when checks run](../../standards/github-standards.md#job-shape-and-when-checks-run). The trigger is path-filtered, so this job cannot be a required check.
 
 ```yaml
 name: Terraform
 on:
-  push:
-    paths: ['**/*.tf', '**/*.tfvars']
   pull_request:
-    paths: ['**/*.tf', '**/*.tfvars']
+    paths: ['**/*.tf', '**/*.tfvars', '**/.terraform.lock.hcl', '.tflint.hcl']
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   lint:
@@ -160,35 +165,57 @@ jobs:
       - uses: hashicorp/setup-terraform@<full-sha> # <version>
         with:
           terraform_version: <pin>  # the spec's terraform.pin, never unset
-      - run: terraform fmt -check -recursive
-      - run: terraform init -backend=false
-      - run: terraform validate
-
-  tflint:
-    name: TFLint
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@<full-sha> # <version>
       - uses: terraform-linters/setup-tflint@<full-sha> # <version>
-      - run: tflint --init
-      - run: tflint --recursive
 
-  security:
-    name: Security Scan
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@<full-sha> # <version>
-      - uses: aquasecurity/trivy-action@<full-sha> # <version>
+      - name: Terraform fmt
+        run: terraform fmt -check -recursive
+
+      # A root module is a directory with a committed lock file (step 3);
+      # a child module is validated through the roots that call it.
+      - name: Terraform validate
+        if: ${{ !cancelled() }}
+        run: |
+          roots=$(git ls-files '*.terraform.lock.hcl' | xargs -r -n1 dirname | sort -u)
+          [ -n "$roots" ] || roots=.
+          failed=0
+          for root in $roots; do
+            echo "::group::$root"
+            if ! { terraform -chdir="$root" init -backend=false -input=false &&
+                   terraform -chdir="$root" validate; }; then
+              echo "::error::terraform validate failed in $root"
+              failed=1
+            fi
+            echo "::endgroup::"
+          done
+          exit "$failed"
+
+      - name: TFLint
+        if: ${{ !cancelled() }}
+        run: |
+          tflint --init
+          tflint --recursive
+
+      - name: Trivy
+        if: ${{ !cancelled() }}
+        uses: aquasecurity/trivy-action@<full-sha> # <version>
         with:
           scan-type: config
           scan-ref: .
-      - uses: bridgecrewio/checkov-action@<full-sha> # <version>
+          exit-code: '1'
+
+      - name: Checkov
+        if: ${{ !cancelled() }}
+        uses: bridgecrewio/checkov-action@<full-sha> # <version>
         with:
           directory: .
           framework: terraform
 ```
 
-Don't duplicate if Terraform lint jobs already exist. Look up latest action versions.
+The validate loop keeps going after a failing root so that every broken root shows in one run, and fails the step at the end if any did. A repo with no lock file yet validates the repository root alone. If a repo's roots are laid out some other way (no committed locks, or roots under a fixed directory such as `envs/*`), change the `roots=` line to list them, rather than validating every directory with a `.tf` file in it: a child module validated on its own fails on the provider configuration its caller supplies.
+
+Trivy's config scan exits 0 on findings unless it is given `exit-code: '1'`, so without that line the step is decorative.
+
+Don't duplicate if Terraform lint jobs already exist; if the repo has separate `TFLint` or `Security Scan` jobs, fold them into this one, and update the ruleset if it required them. Look up latest action versions.
 
 ### 6. Dependabot ecosystem
 

@@ -451,9 +451,11 @@ as they are; standardising which contexts every repo must require is
 deferred until after the migration, so the two changes cannot be confused
 with each other when something breaks.
 
-Current practice, from `/setup-common`: every repo gets gitleaks, cspell
-and semgrep jobs plus actionlint; language skills add their gates; GitHub
-Actions are pinned to commit SHAs.
+Current practice, from `/setup-common`: every repo gets one `Checks` job
+that runs gitleaks, cspell, actionlint and semgrep as steps; language skills
+add a workflow of their own, path-filtered to their files; GitHub Actions are
+pinned to commit SHAs. How jobs are shaped, cancelled and triggered is in
+[Job shape and when checks run](#job-shape-and-when-checks-run).
 
 Two rules are estate-wide **now**, because they are safety invariants
 rather than conventions:
@@ -471,9 +473,11 @@ rather than conventions:
   **Success** — so "avoid requiring workflows that can be skipped", and
   filter at the job or step level when a build needs it. Measured
   2026-09-05: 19 of 21 required-check workflows already complied, and the
-  two that did not each had PRs that could never merge. `setup-common`'s
-  actionlint workflow is path-filtered by design and is therefore
-  ineligible as a required check. Two gotchas for anyone checking this:
+  two that did not each had PRs that could never merge. The language
+  workflows the `setup-*` skills write are path-filtered by design and are
+  therefore ineligible as required checks; `setup-common` runs actionlint
+  as a step of its unfiltered `Checks` job so that it can be required. Two
+  gotchas for anyone checking this:
   contexts key on the job's `name:` when set, otherwise the job id; and
   `on: [push, pull_request]` is unfiltered and fine, so a checker that
   looks only for a `pull_request:` mapping raises a false positive on it.
@@ -502,9 +506,112 @@ Deferred until after the migration, recorded so the discussion has a home:
   Required contexts are named by job, so renaming a job silently detaches
   it from the ruleset — a naming-stability convention is the prerequisite
   for requiring aggressively, and should be decided before contexts are
-  standardised.
+  standardised. The single-gate preference below is that convention for new
+  repos; existing repos keep their contexts until this is decided.
 - Whether a uniform minimum (lint + secrets) should be required on every
   active repo, with language gates required only where the language exists.
+
+### Job shape and when checks run
+
+GitHub bills every hosted job in whole minutes, so a check that takes ten
+seconds in a job of its own costs a minute. A template that writes one job
+per check bills each repo built from it several times its real CI time, and
+every new repo adds another. Four rules, which the `setup-*` templates
+follow:
+
+**Fold sub-minute checks into one job, with one named step per check.**
+Put the setup that every check needs first, and give every step after the
+first check `if: ${{ !cancelled() }}`, combined with that check's own
+condition where it has one. The default for a step is
+`success()`, which skips everything after the first red step, so without it
+a PR with three failures learns of them one push at a time. With it the job
+still fails, and every failing check shows in the one run. A failed setup
+step (an install, `npm ci`) then fails most of the checks after it too:
+read the first red step, not the last. A check earns a job of its own only when it:
+
+- does real work, roughly a minute or more;
+- needs a different runner, or a job-level `container:`; or
+- must run in parallel with the rest for wall-clock reasons.
+
+A short check that shares setup with a long one rides along in the long
+one's job, where it costs seconds rather than a minute.
+
+**Cancel superseded PR runs, never `main` runs.** Every check workflow
+carries:
+
+```yaml
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+```
+
+A fixup pushed to a PR then cancels the run it made stale. Outside a PR the
+group is the run's own id, so nothing shares it. The common `|| github.ref`
+fallback is wrong: it puts every run on `main` in one group, and a
+concurrency group cancels a *pending* run whenever a newer one joins, even
+with `cancel-in-progress: false`, so one run on `main` can cancel another
+and that state is never tested. This block is for check workflows only; a
+workflow that acts on `main`, such as a deploy or `setup-common`'s "Update
+auto-merge PRs", keeps its own serialised group.
+
+**Prefer requiring a single gate job.** For a new repo, require one context
+per required workflow. Where the workflow is one job, as `setup-common`'s
+`Checks` is, that job is the gate. Where it has several, add a final job
+that every other job feeds:
+
+```yaml
+  gate:
+    name: Gate
+    needs: [build, test]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-slim
+    steps:
+      - if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+        run: exit 1
+```
+
+The jobs behind it can then be merged, split or renamed without a ruleset
+change, which is the rename trap
+[`/setup-repo`](../skills/setup-repo/SKILL.md) warns about. Use
+`!cancelled()` rather than `always()`: `always()` runs the gate in a
+cancelled run too. The gate is itself a billed job, so it pays only where a
+workflow already has several. This is a preference for new repos, and it
+sits beside the 2026-08-29 decision above rather than reversing it:
+existing repos keep the contexts they require.
+
+**Checks that ran on the PR are not re-run on `main`.** Decided by the owner
+on 2026-12-01, and it holds only under a precondition: **the ruleset
+requires branches to be up to date before merging**
+(`strict_required_status_checks_policy: true`, which the spec's
+`protected` ruleset sets). Merge commits are already the only method
+allowed. Together they mean a PR merges only when its head contains the tip
+of `main`, so the merge commit's tree is the tree the PR's last run tested,
+and a second run on `main` tests nothing new. Check workflows therefore have
+no `push` trigger. They take `pull_request` and `workflow_dispatch`, so a
+full run on `main` is one click when one is wanted. Three exceptions keep
+running on `main`:
+
+- **Anything that acts on `main` rather than checking it**: deploys,
+  `terraform apply`, publishing, releases, and "Update auto-merge PRs".
+- **Scheduled runs**, such as the weekly gitleaks history scan. They test
+  what a PR run cannot: the same tree against a newer rule set or advisory
+  database.
+- **A repo whose ruleset is not strict.** There a PR can merge with a run
+  that predates the latest `main`, and the run on `main` is the only test
+  of the merged tree.
+
+**A repo that relaxes "require branches to be up to date" restores the
+`push: branches: [main]` trigger to its check workflows in the same
+change.** Otherwise it merges trees that nothing has tested. One
+consequence for
+[post-merge failure visibility](#post-merge-failure-visibility): with check
+workflows off `main`, the failure relay sees only runs that act on `main`
+and scheduled runs, which are the ones that fail with no PR open to show
+it.
+
+The spec in `github-repo.json` asserts none of these four, for the same
+reason as the branch-filter rule: a per-file pattern cannot tell a check
+workflow from a deploy. Detection lives in the estate sweep.
 
 ### Post-merge failure visibility
 

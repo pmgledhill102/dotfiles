@@ -108,40 +108,37 @@ The `additional_dependencies` list in the mypy hook should include any packages 
 
 ### 5. GitHub Actions workflow
 
-Create or update the CI workflow to include Python linting, type checking, and security scanning jobs that only run when Python files change. Use a separate workflow file (e.g., `.github/workflows/python.yml`) with path filters, or add jobs to an existing workflow.
+Create or update the CI workflow to include Python linting, type checking, and security scanning checks, as one job that only runs when Python files change. Use a separate workflow file (e.g., `.github/workflows/python.yml`) with path filters, or add the job to an existing workflow.
+
+The checks run as named steps of **one job**, not a job each: GitHub bills every job in whole minutes, so a job per short check bills a minute for seconds of work. Every step after the first check carries `if: ${{ !cancelled() }}`, so one run shows every failing check and the job still fails. There is no `push` trigger: under the standard's strict ruleset the PR's last run tested the tree that lands on `main`, and `workflow_dispatch` gives a full run by hand. The rules, and the precondition that a repo whose ruleset is not strict restores `push: branches: [main]`, are in the standard's [Job shape and when checks run](../../standards/github-standards.md#job-shape-and-when-checks-run). If the repo already runs these checks as separate jobs, fold them into this one.
 
 ```yaml
 name: Python
 on:
-  push:
-    paths: ['**/*.py', 'pyproject.toml', 'uv.lock']
   pull_request:
     paths: ['**/*.py', 'pyproject.toml', 'uv.lock']
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   lint:
-    name: Ruff
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@<full-sha> # <version>
-      - uses: astral-sh/ruff-action@<full-sha> # <version>
-
-  typecheck:
-    name: Mypy
+    name: Python Lint
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@<full-sha> # <version>
       - uses: astral-sh/setup-uv@<full-sha> # <version>
       - run: uv sync
-      - run: uv run mypy .
-
-  security:
-    name: Bandit
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@<full-sha> # <version>
-      - uses: astral-sh/setup-uv@<full-sha> # <version>
-      - run: uv tool run bandit -r . -c pyproject.toml
+      - name: Ruff
+        uses: astral-sh/ruff-action@<full-sha> # <version>
+      - name: Mypy
+        if: ${{ !cancelled() }}
+        run: uv run mypy .
+      - name: Bandit
+        if: ${{ !cancelled() }}
+        run: uv tool run bandit -r . -c pyproject.toml
 ```
 
 Don't duplicate if Python lint jobs already exist. Look up latest action versions.

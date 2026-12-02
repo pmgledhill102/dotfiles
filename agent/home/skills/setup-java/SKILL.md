@@ -120,13 +120,18 @@ For Maven projects, use `mvn spotless:check` as the entry instead.
 
 Create or update the CI workflow to include Java linting and dependency auditing jobs that only run when Java files change. Use a separate workflow file (e.g., `.github/workflows/java.yml`) with path filters, or add jobs to an existing workflow.
 
+These stay **two jobs**, the exception the standard allows: OWASP Dependency Check downloads the vulnerability database and runs for minutes, so it is real work, and running it beside the build saves wall-clock time. The short checks share the build's job instead, as named steps, and the second carries `if: ${{ !cancelled() }}` so both report in one run. There is no `push` trigger: under the standard's strict ruleset the PR's last run tested the tree that lands on `main`, and `workflow_dispatch` gives a full run by hand. The rules, and the precondition that a repo whose ruleset is not strict restores `push: branches: [main]`, are in the standard's [Job shape and when checks run](../../standards/github-standards.md#job-shape-and-when-checks-run).
+
 ```yaml
 name: Java
 on:
-  push:
-    paths: ['**/*.java', 'build.gradle*', 'pom.xml', 'settings.gradle*']
   pull_request:
     paths: ['**/*.java', 'build.gradle*', 'pom.xml', 'settings.gradle*']
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   lint:
@@ -138,8 +143,11 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '21'
-      - run: ./gradlew spotlessCheck
-      - run: ./gradlew check
+      - name: Spotless
+        run: ./gradlew spotlessCheck
+      - name: Gradle check
+        if: ${{ !cancelled() }}
+        run: ./gradlew check
 
   dependency-check:
     name: OWASP Dependency Check

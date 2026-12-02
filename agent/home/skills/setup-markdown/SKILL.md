@@ -81,8 +81,8 @@ Create or update the CI workflow to include a markdown lint job that only runs w
     name: Markdown Lint
     runs-on: ubuntu-latest
     if: >-
-      github.event_name == 'push' ||
-      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository
     steps:
       - uses: actions/checkout@<full-sha> # <version>
       - uses: DavidAnson/markdownlint-cli2-action@<full-sha> # <version>
@@ -92,13 +92,18 @@ Add a path filter on the workflow trigger so this job only runs when relevant fi
 
 ```yaml
 on:
-  push:
-    paths: ['**/*.md']
   pull_request:
     paths: ['**/*.md']
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 ```
 
-If there's already a CI workflow with broader triggers, add the job there and use a job-level `if` with `github.event.pull_request` changed files, or create a separate workflow file (e.g., `.github/workflows/markdown.yml`) with the path filter. Don't duplicate if a markdown lint job already exists.
+There is no `push` trigger: under the standard's strict ruleset the PR's last run tested the tree that lands on `main`, and `workflow_dispatch` gives a full run by hand. The rules, and the precondition that a repo whose ruleset is not strict restores `push: branches: [main]`, are in the standard's [Job shape and when checks run](../../standards/github-standards.md#job-shape-and-when-checks-run).
+
+If there's already a CI workflow with broader triggers, either add markdownlint there as a step of an existing short job, rather than a job of its own (GitHub bills every job in whole minutes), or create a separate workflow file (e.g., `.github/workflows/markdown.yml`) with the path filter. Don't duplicate if a markdown lint job already exists.
 
 ### 5. Verify
 

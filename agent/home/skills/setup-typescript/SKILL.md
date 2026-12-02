@@ -119,19 +119,24 @@ Append this repo to the existing `.pre-commit-config.yaml`. Use `repo: local` ho
 
 ### 6. GitHub Actions workflow
 
-Create or update the CI workflow to include TypeScript linting, type checking, and dependency auditing jobs that only run when TS files change. Use a separate workflow file (e.g., `.github/workflows/typescript.yml`) with path filters, or add jobs to an existing workflow.
+Create or update the CI workflow to include TypeScript linting, type checking, and dependency auditing checks, as one job that only runs when TS files change. Use a separate workflow file (e.g., `.github/workflows/typescript.yml`) with path filters, or add the job to an existing workflow.
+
+The checks run as named steps of **one job**, not a job each: GitHub bills every job in whole minutes, so a job per short check bills a minute for seconds of work. Every step after the first check carries `if: ${{ !cancelled() }}`, so one run shows every failing check and the job still fails. There is no `push` trigger: under the standard's strict ruleset the PR's last run tested the tree that lands on `main`, and `workflow_dispatch` gives a full run by hand. The rules, and the precondition that a repo whose ruleset is not strict restores `push: branches: [main]`, are in the standard's [Job shape and when checks run](../../standards/github-standards.md#job-shape-and-when-checks-run). If the repo already runs these checks as separate jobs, fold them into this one.
 
 ```yaml
 name: TypeScript
 on:
-  push:
-    paths: ['**/*.ts', '**/*.tsx', 'package.json', 'package-lock.json', 'tsconfig.json']
   pull_request:
     paths: ['**/*.ts', '**/*.tsx', 'package.json', 'package-lock.json', 'tsconfig.json']
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   lint:
-    name: Lint & Format
+    name: Lint & Type Check
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@<full-sha> # <version>
@@ -140,30 +145,17 @@ jobs:
           node-version-file: '.node-version'
           cache: 'npm'
       - run: npm ci
-      - run: npx prettier --check .
-      - run: npx eslint .
-
-  typecheck:
-    name: Type Check
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@<full-sha> # <version>
-      - uses: actions/setup-node@<full-sha> # <version>
-        with:
-          node-version-file: '.node-version'
-          cache: 'npm'
-      - run: npm ci
-      - run: npx tsc --noEmit
-
-  audit:
-    name: npm Audit
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@<full-sha> # <version>
-      - uses: actions/setup-node@<full-sha> # <version>
-        with:
-          node-version-file: '.node-version'
-      - run: npm audit --audit-level=high
+      - name: Prettier
+        run: npx prettier --check .
+      - name: ESLint
+        if: ${{ !cancelled() }}
+        run: npx eslint .
+      - name: Type Check
+        if: ${{ !cancelled() }}
+        run: npx tsc --noEmit
+      - name: npm Audit
+        if: ${{ !cancelled() }}
+        run: npm audit --audit-level=high
 ```
 
 If the project doesn't have `.node-version`, use a fixed `node-version: '22'` (or whatever the project uses). Don't duplicate if TypeScript lint jobs already exist. Look up latest action versions.

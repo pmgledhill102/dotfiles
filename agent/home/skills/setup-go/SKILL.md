@@ -94,15 +94,20 @@ Look up the latest release tag and use it for the `rev:` value. All three hooks 
 
 ### 4. GitHub Actions workflow
 
-Create or update the CI workflow to include Go lint and vulnerability scanning jobs that only run when Go files change. Use a separate workflow file (e.g., `.github/workflows/go.yml`) with path filters, or add jobs to an existing workflow.
+Create or update the CI workflow to include Go lint and vulnerability scanning checks, as one job that only runs when Go files change. Use a separate workflow file (e.g., `.github/workflows/go.yml`) with path filters, or add the job to an existing workflow.
+
+The checks run as named steps of **one job**, not a job each: GitHub bills every job in whole minutes, so a job per short check bills a minute for seconds of work. Every step after the first check carries `if: ${{ !cancelled() }}`, so one run shows every failing check and the job still fails. There is no `push` trigger: under the standard's strict ruleset the PR's last run tested the tree that lands on `main`, and `workflow_dispatch` gives a full run by hand. The rules, and the precondition that a repo whose ruleset is not strict restores `push: branches: [main]`, are in the standard's [Job shape and when checks run](../../standards/github-standards.md#job-shape-and-when-checks-run). If the repo already runs these checks as separate jobs, fold them into this one.
 
 ```yaml
 name: Go
 on:
-  push:
-    paths: ['**/*.go', 'go.mod', 'go.sum']
   pull_request:
     paths: ['**/*.go', 'go.mod', 'go.sum']
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   lint:
@@ -113,24 +118,26 @@ jobs:
       - uses: actions/setup-go@<full-sha> # <version>
         with:
           go-version-file: go.mod
-      - uses: golangci/golangci-lint-action@<full-sha> # <version>
-
-  govulncheck:
-    name: Govulncheck
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@<full-sha> # <version>
-      - uses: actions/setup-go@<full-sha> # <version>
+      - name: golangci-lint
+        uses: golangci/golangci-lint-action@<full-sha> # <version>
+      # Switches the job to the newest toolchain for govulncheck; see below.
+      - name: Set up Go stable
+        if: ${{ !cancelled() }}
+        uses: actions/setup-go@<full-sha> # <version>
         with:
           go-version: stable
-      - name: Install govulncheck
-        run: go install golang.org/x/vuln/cmd/govulncheck@latest
-      - name: Run govulncheck
-        run: govulncheck ./...
+          cache: false
+      - name: Govulncheck
+        if: ${{ !cancelled() }}
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          govulncheck ./...
 ```
 
-The two jobs deliberately select the toolchain differently, so keep them as
-written. Lint asks "does this code hold up under the version the module claims
+The two checks deliberately select the toolchain differently, so keep the
+steps in this order: golangci-lint runs under the first `setup-go`, and the
+second one switches the job to `stable` for govulncheck. Its `cache: false`
+leaves the module cache to the first. Lint asks "does this code hold up under the version the module claims
 to support?", which is `go-version-file: go.mod` — the module's compatibility
 floor. Govulncheck asks "is anything here known-vulnerable today?", and it
 scans the standard library of whatever toolchain it runs under: pointed at the

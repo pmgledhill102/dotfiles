@@ -104,52 +104,43 @@ Append this repo to the existing `.pre-commit-config.yaml`:
 
 ### 6. GitHub Actions workflow
 
-Create or update the CI workflow to include Rust linting, formatting, and security scanning jobs that only run when Rust files change. Use a separate workflow file (e.g., `.github/workflows/rust.yml`) with path filters, or add jobs to an existing workflow.
+Create or update the CI workflow to include Rust linting, formatting, and security scanning checks, as one job that only runs when Rust files change. Use a separate workflow file (e.g., `.github/workflows/rust.yml`) with path filters, or add the job to an existing workflow.
+
+The checks run as named steps of **one job**, not a job each: GitHub bills every job in whole minutes, so a job per short check bills a minute for seconds of work. Every step after the first check carries `if: ${{ !cancelled() }}`, so one run shows every failing check and the job still fails. There is no `push` trigger: under the standard's strict ruleset the PR's last run tested the tree that lands on `main`, and `workflow_dispatch` gives a full run by hand. The rules, and the precondition that a repo whose ruleset is not strict restores `push: branches: [main]`, are in the standard's [Job shape and when checks run](../../standards/github-standards.md#job-shape-and-when-checks-run). If the repo already runs these checks as separate jobs, fold them into this one.
 
 ```yaml
 name: Rust
 on:
-  push:
-    paths: ['**/*.rs', 'Cargo.toml', 'Cargo.lock']
   pull_request:
     paths: ['**/*.rs', 'Cargo.toml', 'Cargo.lock']
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  fmt:
-    name: Rustfmt
+  lint:
+    name: Rust Lint
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@<full-sha> # <version>
       - uses: dtolnay/rust-toolchain@stable
         with:
-          components: rustfmt
-      - run: cargo fmt --all --check
-
-  clippy:
-    name: Clippy
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@<full-sha> # <version>
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy
-      - run: cargo clippy --all-targets --all-features -- -D warnings
-
-  audit:
-    name: Security Audit
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@<full-sha> # <version>
-      - uses: rustsec/audit-check@<full-sha> # <version>
+          components: rustfmt, clippy
+      - name: Rustfmt
+        run: cargo fmt --all --check
+      - name: Clippy
+        if: ${{ !cancelled() }}
+        run: cargo clippy --all-targets --all-features -- -D warnings
+      - name: Security Audit
+        if: ${{ !cancelled() }}
+        uses: rustsec/audit-check@<full-sha> # <version>
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
-
-  deny:
-    name: Cargo Deny
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@<full-sha> # <version>
-      - uses: EmbarkStudios/cargo-deny-action@<full-sha> # <version>
+      - name: Cargo Deny
+        if: ${{ !cancelled() }}
+        uses: EmbarkStudios/cargo-deny-action@<full-sha> # <version>
 ```
 
 Don't duplicate if Rust lint jobs already exist. Look up latest action versions.

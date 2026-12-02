@@ -70,10 +70,10 @@ Keep `pass_filenames: false` on the hook. Without it, pre-commit appends the sta
 This hook is one of three gitleaks layers. Keep all three. On a personal account, GitHub's secret scanning and push protection are not available on private repos, so gitleaks is the only secret control those repos have:
 
 - **The hook gives fast feedback.** It stops a secret before it becomes a commit, which is the only point where removing it is free. It only runs where pre-commit runs, though. A web edit on github.com, a fresh clone, or a `--no-verify` commit never meets it.
-- **The CI job (step 7) is the layer that can't be skipped.** It runs on the server for every push and PR, whatever the committer's machine had installed. It scans only the commits being pushed, though.
+- **The CI step (step 7) is the layer that can't be skipped.** It runs on the server for every PR, and the ruleset sends every change to `main` through one, whatever the committer's machine had installed. It scans only the PR's commits, though.
 - **The scheduled history scan (step 7) covers what both of those miss.** A secret committed before the hook existed, or one that got past both layers and was later deleted, is in history but not in any diff. So the diff-shaped layers report the repo as clean.
 
-Do **not** run `pre-commit install` — nothing should write to `.git/hooks`. The config file is the source of truth, and it is enforced from two directions: a global pre-tool hook runs pre-commit on every `git commit`/`git push` the agent makes, and CI runs the same scanners as jobs of their own on every push (step 7). CI does not run pre-commit itself, so a `-system` hook needs nothing installed on the runner. Manual terminal commits are CI-backed. Mention this model in the closing summary so the user knows why no git hook was installed.
+Do **not** run `pre-commit install` — nothing should write to `.git/hooks`. The config file is the source of truth, and it is enforced from two directions: a global pre-tool hook runs pre-commit on every `git commit`/`git push` the agent makes, and CI runs the same scanners as steps of its `Checks` job on every PR (step 7). CI does not run pre-commit itself, so a `-system` hook needs nothing installed on the runner. Manual terminal commits are CI-backed. Mention this model in the closing summary so the user knows why no git hook was installed.
 
 If `pre-commit` is not installed, tell the user to install it (`brew install pre-commit`) and stop.
 
@@ -110,6 +110,7 @@ Create `cspell.json` in the project root (if it doesn't already exist). If one e
     "dependabot",
     "dotnet",
     "editorconfig",
+    "endgroup",
     "errcheck",
     "eslint",
     "footgun",
@@ -247,59 +248,84 @@ Read any existing `.gitignore` first and only add lines that are missing.
 
 ### 7. GitHub Actions workflows
 
-Create or update CI workflows. Gitleaks, cspell, and semgrep run on all files (no path filter). Actionlint only needs to run when workflow files change.
+Create or update CI workflows. Every check here takes seconds, so they run as named steps of **one `Checks` job** rather than a job each: GitHub bills every job in whole minutes, so a job per check bills several minutes for one minute's work. The standard's [Job shape and when checks run](../../standards/github-standards.md#job-shape-and-when-checks-run) carries the rules this file follows. Gitleaks, cspell and semgrep scan all files, and actionlint is cheap enough to run on every PR, so nothing in the job is path-filtered and `Checks` can be the repo's one required context.
 
-Add to `.github/workflows/ci.yml` (or create if needed). The trigger below is part of the snippet, not a placeholder: if the repo's existing `ci.yml` carries `branches:` under `pull_request`, drop it. A branch filter on `pull_request` gives a stacked PR (one whose base is another feature branch) no run at all, while GitHub still reports every check passing (the standard's Checks and CI section carries the rule). The `branches:` filter on `push` stays, because it only limits post-merge runs:
+Add to `.github/workflows/ci.yml` (or create if needed). The trigger below is part of the snippet, not a placeholder. Three things about it are load-bearing:
+
+- **No `branches:` under `pull_request`.** A branch filter there gives a stacked PR (one whose base is another feature branch) no run at all, while GitHub still reports every check passing (the standard's Checks and CI section carries the rule). If the repo's existing `ci.yml` carries one, drop it.
+- **No `push` trigger.** The PR's last run already tested the tree that lands on `main`, because the standard ruleset requires branches to be up to date and allows only merge commits. `workflow_dispatch` gives a full run by hand. This holds only while the ruleset is strict: if the repo's ruleset does not require branches to be up to date, add `push: branches: [main]` back, because there the run on `main` is the only test of the merged tree.
+- **The `concurrency` block cancels a superseded PR run and never a run outside a PR.** Do not change its fallback to `github.ref`: that puts every run on `main` in one group, and a newer run cancels a pending one even with `cancel-in-progress: false`.
 
 ```yaml
 name: CI
 
 on:
-  push:
-    branches: [main]
   pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  gitleaks:
-    name: Gitleaks
+  checks:
+    name: Checks
     runs-on: ubuntu-latest
     permissions:
       contents: read
       pull-requests: read
+    env:
+      ACTIONLINT_VERSION: <actionlint version, no leading v>
+      ACTIONLINT_SHA256: <sha256 of actionlint_<version>_linux_amd64.tar.gz>
+      SEMGREP_VERSION: <semgrep version>
     steps:
       - uses: actions/checkout@<full-sha> # <version>
         with:
           fetch-depth: 0
-      - uses: gitleaks/gitleaks-action@<full-sha> # <version>
+
+      # Every step after the first runs whatever failed before it, so one
+      # run shows every failing check, and the job still fails.
+      - name: Gitleaks
+        uses: gitleaks/gitleaks-action@<full-sha> # <version>
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # Same value as gitleaks-history.yml, whose canary vouches for it.
           GITLEAKS_VERSION: <gitleaks version, no leading v>
 
-  cspell:
-    name: Spell Check
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@<full-sha> # <version>
-      - uses: streetsidesoftware/cspell-action@<full-sha> # <version>
+      - name: Spell Check
+        if: ${{ !cancelled() }}
+        uses: streetsidesoftware/cspell-action@<full-sha> # <version>
         with:
           files: '**/*.{md,txt,rst,yaml,yml}'
 
-  semgrep:
-    name: Semgrep
-    runs-on: ubuntu-latest
-    container:
-      image: semgrep/semgrep
-    steps:
-      - uses: actions/checkout@<full-sha> # <version>
-      - run: semgrep scan --config auto --error
+      - name: Actionlint
+        if: ${{ !cancelled() }}
+        run: |
+          file="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          curl -fsSL -o "$RUNNER_TEMP/$file" \
+            "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/$file"
+          echo "$ACTIONLINT_SHA256  $RUNNER_TEMP/$file" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$file" -C "$RUNNER_TEMP" actionlint
+          "$RUNNER_TEMP/actionlint" -color
+
+      - name: Semgrep
+        if: ${{ !cancelled() }}
+        run: |
+          pipx install --quiet "semgrep==${SEMGREP_VERSION}"
+          semgrep scan --config auto --error
 ```
 
-(`--error` for the same reason as the hook: without it findings don't fail the job.)
+(`--error` on semgrep for the same reason as the hook: without it findings don't fail the step.)
 
-The gitleaks job's `permissions:` block is required: the default `GITHUB_TOKEN` no longer grants `pull-requests: read`, and `gitleaks-action` needs it in PR context to fetch the PR's commit list — without it, the first PR run fails with `403 Resource not accessible by integration`. Job-level rather than workflow-level keeps it least-privilege; cspell and semgrep don't need it.
+The job's `permissions:` block is required: the default `GITHUB_TOKEN` no longer grants `pull-requests: read`, and `gitleaks-action` needs it in PR context to fetch the PR's commit list. Without it, the first PR run fails with `403 Resource not accessible by integration`. Job-level rather than workflow-level keeps any job added later least-privilege.
 
-The gitleaks job scans only the pushed or PR commits; `fetch-depth: 0` gives it the history but does not make it scan that history. Create `.github/workflows/gitleaks-history.yml` to scan every ref's full history once a week. Before the scan, the workflow runs a canary to prove the scanner can still find a secret. A scanner that has stopped matching, because of a rule change, a config that allowlists too much, or a broken install, reports a repo with secrets in it as clean. The canary is what tells those two results apart:
+`if: ${{ !cancelled() }}` on every step after the first is what keeps the fold from costing visibility. A step's default condition is `success()`, so without it the first red check would hide every check after it. With it, each check reports, and the job fails if any did.
+
+Pin the two tools that are not actions at setup time. Take `ACTIONLINT_VERSION` from the actionlint hook's `rev:` in step 4 and `ACTIONLINT_SHA256` from that release's `actionlint_<version>_checksums.txt`. A checksum fetched from the same release in the same run only checks that the download completed. Take `SEMGREP_VERSION` from the latest semgrep release on PyPI. Neither is a Dependabot ecosystem here, so bump them by hand. Semgrep installs with `pipx`, which the hosted Ubuntu runners carry, rather than running the job in the `semgrep/semgrep` container: a job-level container would apply to every step, so semgrep would need a second billed job.
+
+**Migrating an existing repo.** If it already has separate `Gitleaks`, `Spell Check` or `Semgrep` jobs, or its own `.github/workflows/actionlint.yml`, replace them with the job above rather than adding it alongside, and delete `actionlint.yml`. If the ruleset requires any of the old job names, change its contexts to `Checks` in the same change: a required context that no longer reports blocks every PR (`/setup-repo` step 5).
+
+The Gitleaks step scans only the PR's commits; `fetch-depth: 0` gives it the history but does not make it scan that history. Create `.github/workflows/gitleaks-history.yml` to scan every ref's full history once a week. Before the scan, the workflow runs a canary to prove the scanner can still find a secret. A scanner that has stopped matching, because of a rule change, a config that allowlists too much, or a broken install, reports a repo with secrets in it as clean. The canary is what tells those two results apart:
 
 ```yaml
 name: Gitleaks history
@@ -371,31 +397,7 @@ The canary has to be a **history-only**, **high-entropy** secret. It is history-
 
 A finding from this workflow is a secret already in history. The fix is to rotate the secret, not to rewrite history: once a secret has been pushed, it has been exposed. Add an entry to `.gitleaksignore` only after the secret has been rotated. GitHub notifies whoever last edited the `cron` line when a scheduled run fails. On a public repo, it also disables scheduled workflows after 60 days with no activity, so re-enable this one if a quiet repo goes silent.
 
-Create a separate `.github/workflows/actionlint.yml` with a path filter. Because the filter is at the trigger, this workflow is **ineligible as a required check**: a required context whose workflow a PR's paths skip stays Pending forever and blocks the merge (the standard's Checks and CI section carries the rule), so keep `Actionlint` out of the ruleset's contexts list. `rhysd/actionlint` publishes no GitHub Action to pin, so use the official download script rather than `rhysd/actionlint@main` (a mutable branch reference that fails the repo's own semgrep gate):
-
-```yaml
-name: Actionlint
-# Path-filtered at the trigger: never add this context to the ruleset's
-# required checks — a PR that skips it would block on a Pending check forever.
-on:
-  push:
-    paths: ['.github/workflows/**']
-  pull_request:
-    paths: ['.github/workflows/**']
-
-jobs:
-  actionlint:
-    name: Actionlint
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@<full-sha> # <version>
-      - name: Download actionlint
-        run: bash <(curl https://raw.githubusercontent.com/rhysd/actionlint/main/scripts/download-actionlint.bash)
-      - name: Run actionlint
-        run: ./actionlint -color
-```
-
-Don't duplicate if any of these jobs already exist. Every `uses:` reference must be pinned to a full commit SHA with a version comment — look up the latest release of each action and substitute the real SHA for `<full-sha>`, e.g.:
+Don't duplicate if any of these checks already exist. Every `uses:` reference must be pinned to a full commit SHA with a version comment — look up the latest release of each action and substitute the real SHA for `<full-sha>`, e.g.:
 
 ```yaml
 - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2

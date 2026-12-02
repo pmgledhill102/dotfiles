@@ -99,7 +99,7 @@ Determine the CI status check names to require. Prefer deriving them from an **a
 Two hazards to warn the user about while doing this:
 
 - **Required checks are a rename trap.** Rules store check names as opaque strings. Rename or remove a CI job and the old name is required forever, never reports, and every PR is blocked with no failing check to point at — nothing warns you. Whenever a CI job is renamed, removed, or a language port swaps one check for another, the required contexts must be updated in the same change.
-- **Path-filtered jobs cannot be required checks.** A job behind a `paths:` filter never reports on PRs it skips, so PRs touching other files block forever. `setup-common` and the language skills deliberately suggest path filters — those jobs are ineligible; only require checks that run on every PR.
+- **Path-filtered jobs cannot be required checks.** A job behind a `paths:` filter never reports on PRs it skips, so PRs touching other files block forever. The language skills deliberately write path-filtered workflows — those jobs are ineligible; only require checks that run on every PR. `setup-common`'s `Checks` job is unfiltered for this reason.
 
 **Assert the contexts list; never merge it with what is already required.**
 The list derived from live runs is authoritative — apply it as the complete
@@ -111,10 +111,13 @@ accumulate silently and only surface as a blocked PR: one repo required both
 composite when it runs), so **no possible PR could merge** — and nothing
 caught it until the next PR, months after the rename that caused it.
 
-Whether required contexts should be one aggregate gate rather than per-job
-names is deferred estate-wide
-(tracked in the private infrastructure repository);
-until that lands, require the per-job names a real run reports.
+**For a new repo, prefer requiring one gate context per required
+workflow** (the standard's
+[Job shape and when checks run](../../standards/github-standards.md#job-shape-and-when-checks-run)):
+for a repo set up by `setup-common`, that is `Checks` alone. Jobs behind a
+gate can then be merged, split or renamed with no ruleset change. On a repo
+that already requires per-job names, keep them: standardising existing
+repos' contexts is deferred estate-wide.
 
 Apply **one ruleset** targeting the default branch. Create it with
 `gh api -X POST repos/{owner}/{repo}/rulesets --input <file>`; if step 1 found
@@ -153,7 +156,7 @@ published copy, `agent/home/standards/github-repo.json` on `main` of
 
 - Approvals are 0 because this is a single-human estate: requiring an approval the same human must give adds a click, not a control — the PR and its CI are the control
 - The **empty bypass list is what `enforce_admins` bought under classic protection**: with no bypass actors the rules bind admin-level tokens and coding agents too. Add the narrowest actor only when something concretely breaks without it
-- `strict_required_status_checks_policy: true` requires the branch to be up-to-date before merging
+- `strict_required_status_checks_policy: true` requires the branch to be up-to-date before merging. **Keep it on.** The `setup-*` check workflows have no `push` trigger, because under this rule a PR's last run tested the exact tree that lands on `main`. Turning it off makes that untrue: a repo that does so must restore `push: branches: [main]` to its check workflows in the same change
 - **Never add a `required_linear_history` rule.** Linear history forbids merge commits on the branch regardless of the repo-level toggles from step 2, so a repo with both applied cannot merge a PR at all by the sanctioned route — and the failure appears at merge time on an approved, green PR, long after the setting that caused it. It reads like a tidy-up worth restoring; it isn't
 
 If the repo has no CI workflows, omit the `required_status_checks` rule

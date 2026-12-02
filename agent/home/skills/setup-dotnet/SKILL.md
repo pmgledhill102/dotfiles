@@ -97,15 +97,20 @@ If no pre-commit hook is available for `dotnet format`, use a local hook instead
 
 ### 5. GitHub Actions workflow
 
-Create or update the CI workflow to include .NET build, lint, and security scanning jobs that only run when C# files change. Use a separate workflow file (e.g., `.github/workflows/dotnet.yml`) with path filters, or add jobs to an existing workflow.
+Create or update the CI workflow to include .NET build, lint, and security scanning checks, as one job that only runs when C# files change. Use a separate workflow file (e.g., `.github/workflows/dotnet.yml`) with path filters, or add the job to an existing workflow.
+
+The checks run as named steps of **one job**, not a job each: GitHub bills every job in whole minutes, so a job per short check bills a minute for seconds of work. Every step after the first check carries `if: ${{ !cancelled() }}`, so one run shows every failing check and the job still fails. There is no `push` trigger: under the standard's strict ruleset the PR's last run tested the tree that lands on `main`, and `workflow_dispatch` gives a full run by hand. The rules, and the precondition that a repo whose ruleset is not strict restores `push: branches: [main]`, are in the standard's [Job shape and when checks run](../../standards/github-standards.md#job-shape-and-when-checks-run). If the repo already runs these checks as separate jobs, fold them into this one.
 
 ```yaml
 name: .NET
 on:
-  push:
-    paths: ['**/*.cs', '**/*.csproj', '**/*.sln', 'Directory.Build.props']
   pull_request:
     paths: ['**/*.cs', '**/*.csproj', '**/*.sln', 'Directory.Build.props']
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build-and-lint:
@@ -117,19 +122,16 @@ jobs:
         with:
           dotnet-version: '8.0.x'
       - run: dotnet restore
-      - run: dotnet build --no-restore /p:TreatWarningsAsErrors=true
-      - run: dotnet format --verify-no-changes --verbosity minimal
-
-  outdated:
-    name: Dependency Audit
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@<full-sha> # <version>
-      - uses: actions/setup-dotnet@<full-sha> # <version>
-        with:
-          dotnet-version: '8.0.x'
-      - run: dotnet tool install --global dotnet-outdated-tool
-      - run: dotnet outdated
+      - name: Build
+        run: dotnet build --no-restore /p:TreatWarningsAsErrors=true
+      - name: Format
+        if: ${{ !cancelled() }}
+        run: dotnet format --verify-no-changes --verbosity minimal
+      - name: Dependency Audit
+        if: ${{ !cancelled() }}
+        run: |
+          dotnet tool install --global dotnet-outdated-tool
+          dotnet outdated
 ```
 
 Adjust `dotnet-version` to match the project. Don't duplicate if .NET build jobs already exist. Look up latest action versions.

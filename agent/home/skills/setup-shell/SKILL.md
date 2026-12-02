@@ -60,13 +60,18 @@ Use the `rev:` shown, not the latest tag. It is the estate pin from agentic-codi
 
 Create or update the CI workflow to include a ShellCheck job that only runs when shell files change. Use a separate workflow file (e.g., `.github/workflows/shell.yml`) with path filters, or add a job to an existing workflow.
 
+There is no `push` trigger: under the standard's strict ruleset the PR's last run tested the tree that lands on `main`, and `workflow_dispatch` gives a full run by hand. The rules, and the precondition that a repo whose ruleset is not strict restores `push: branches: [main]`, are in the standard's [Job shape and when checks run](../../standards/github-standards.md#job-shape-and-when-checks-run). If the repo has other short checks in their own jobs, fold ShellCheck in as a step rather than adding a job: GitHub bills every job in whole minutes.
+
 ```yaml
 name: Shell
 on:
-  push:
-    paths: ['**/*.sh', '**/*.bash']
   pull_request:
     paths: ['**/*.sh', '**/*.bash']
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   shellcheck:

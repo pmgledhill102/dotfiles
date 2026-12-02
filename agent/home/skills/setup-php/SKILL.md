@@ -83,19 +83,24 @@ Append these repos to the existing `.pre-commit-config.yaml`:
 
 ### 5. GitHub Actions workflow
 
-Create or update the CI workflow to include PHP linting and dependency auditing jobs that only run when PHP files change. Use a separate workflow file (e.g., `.github/workflows/php.yml`) with path filters, or add jobs to an existing workflow.
+Create or update the CI workflow to include PHP linting and dependency auditing checks, as one job that only runs when PHP files change. Use a separate workflow file (e.g., `.github/workflows/php.yml`) with path filters, or add the job to an existing workflow.
+
+The checks run as named steps of **one job**, not a job each: GitHub bills every job in whole minutes, so a job per short check bills a minute for seconds of work. Every step after the first check carries `if: ${{ !cancelled() }}`, so one run shows every failing check and the job still fails. There is no `push` trigger: under the standard's strict ruleset the PR's last run tested the tree that lands on `main`, and `workflow_dispatch` gives a full run by hand. The rules, and the precondition that a repo whose ruleset is not strict restores `push: branches: [main]`, are in the standard's [Job shape and when checks run](../../standards/github-standards.md#job-shape-and-when-checks-run). If the repo already runs these checks as separate jobs, fold them into this one.
 
 ```yaml
 name: PHP
 on:
-  push:
-    paths: ['**/*.php', 'composer.json', 'composer.lock', 'phpstan.neon']
   pull_request:
     paths: ['**/*.php', 'composer.json', 'composer.lock', 'phpstan.neon']
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   lint:
-    name: PHP-CS-Fixer
+    name: PHP Lint
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@<full-sha> # <version>
@@ -103,28 +108,14 @@ jobs:
         with:
           php-version: '8.3'
       - run: composer install --no-progress
-      - run: vendor/bin/php-cs-fixer fix --dry-run --diff
-
-  phpstan:
-    name: PHPStan
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@<full-sha> # <version>
-      - uses: shivammathur/setup-php@<full-sha> # <version>
-        with:
-          php-version: '8.3'
-      - run: composer install --no-progress
-      - run: vendor/bin/phpstan analyse
-
-  audit:
-    name: Composer Audit
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@<full-sha> # <version>
-      - uses: shivammathur/setup-php@<full-sha> # <version>
-        with:
-          php-version: '8.3'
-      - run: composer audit
+      - name: PHP-CS-Fixer
+        run: vendor/bin/php-cs-fixer fix --dry-run --diff
+      - name: PHPStan
+        if: ${{ !cancelled() }}
+        run: vendor/bin/phpstan analyse
+      - name: Composer Audit
+        if: ${{ !cancelled() }}
+        run: composer audit
 ```
 
 Adjust `php-version` to match the project. Don't duplicate if PHP lint jobs already exist. Look up latest action versions.

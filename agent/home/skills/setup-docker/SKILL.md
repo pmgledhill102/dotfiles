@@ -51,36 +51,41 @@ just the Dockerfile check.
 
 ### 4. GitHub Actions workflow
 
-Create or update the CI workflow to include Docker linting and security scanning jobs that only run when Dockerfiles change. Use a separate workflow file (e.g., `.github/workflows/docker.yml`) with path filters, or add jobs to an existing workflow.
+Create or update the CI workflow to include Docker linting and security scanning checks, as one job that only runs when Dockerfiles change. Use a separate workflow file (e.g., `.github/workflows/docker.yml`) with path filters, or add the job to an existing workflow.
+
+The checks run as named steps of **one job**, not a job each: GitHub bills every job in whole minutes, so a job per short check bills a minute for seconds of work. Every step after the first check carries `if: ${{ !cancelled() }}`, so one run shows every failing check and the job still fails. There is no `push` trigger: under the standard's strict ruleset the PR's last run tested the tree that lands on `main`, and `workflow_dispatch` gives a full run by hand. The rules, and the precondition that a repo whose ruleset is not strict restores `push: branches: [main]`, are in the standard's [Job shape and when checks run](../../standards/github-standards.md#job-shape-and-when-checks-run). If the repo already runs these checks as separate jobs, fold them into this one.
 
 ```yaml
 name: Docker
 on:
-  push:
-    paths: ['**/Dockerfile*', '**/docker-compose*.yml']
   pull_request:
     paths: ['**/Dockerfile*', '**/docker-compose*.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  hadolint:
-    name: Hadolint
+  lint:
+    name: Docker Lint
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@<full-sha> # <version>
-      - uses: hadolint/hadolint-action@<full-sha> # <version>
+      - name: Hadolint
+        uses: hadolint/hadolint-action@<full-sha> # <version>
         with:
           dockerfile: Dockerfile
-
-  trivy:
-    name: Trivy
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@<full-sha> # <version>
-      - uses: aquasecurity/trivy-action@<full-sha> # <version>
+      - name: Trivy
+        if: ${{ !cancelled() }}
+        uses: aquasecurity/trivy-action@<full-sha> # <version>
         with:
           scan-type: 'fs'
           scanners: 'misconfig'
+          exit-code: '1'
 ```
+
+Trivy exits 0 on findings unless it is given `exit-code: '1'`, so without that line the step is decorative.
 
 Don't duplicate if Docker lint jobs already exist. Look up latest action versions.
 
