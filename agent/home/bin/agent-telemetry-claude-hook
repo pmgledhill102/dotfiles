@@ -7,8 +7,8 @@
 #                   made one, and clears the previous session's shim state.
 #   prompt-submit   one `hook prompt-submit` event. Wired to UserPromptSubmit.
 #   stop            one `hook stop` event per turn; at most once every 5
-#                   minutes, also a `session shape` snapshot, a ship and a
-#                   transcript-tail upload. Wired to the Stop hook.
+#                   minutes, also a `session shape` snapshot, a ship and, in a
+#                   container, a transcript-tail upload. Wired to the Stop hook.
 #   skill           one `skill invoke` event carrying the skill's name and how
 #                   it was invoked: via=tool from PreToolUse on the Skill tool,
 #                   via=slash from UserPromptExpansion, the path a typed
@@ -35,6 +35,7 @@ HELPER="$(dirname "$0")/agent-telemetry"
 SHIMS="$(dirname "$0")/shims"
 STATE="${AGENT_TELEMETRY_HOME:-$HOME/.agents/telemetry}"
 MARKER="${AGENT_TELEMETRY_MARKER:-$HOME/.agents/.session-marker}"
+MANIFEST="${AGENT_TELEMETRY_MANIFEST:-$HOME/.agents/.bootstrap-manifest}"
 # Seconds between Stop-hook shipments. Stop fires after every turn; shipping on
 # each would be a process spawn and a request per turn for no gain.
 STOP_EVERY="${AGENT_TELEMETRY_STOP_EVERY:-300}"
@@ -58,6 +59,18 @@ detach() {
 
 [ -x "$HELPER" ] || exit 0
 
+# Every record a hook spools carries the payload's session id rather than the
+# marker's (agent-telemetry, session_id()). Only an id the ingest would accept
+# is passed on; anything else leaves the marker to answer.
+sid=$(field session_id)
+case "$sid" in
+    "" | *[!A-Za-z0-9-]*) sid="" ;;
+    *)
+        AGENT_TELEMETRY_SESSION_ID=$sid
+        export AGENT_TELEMETRY_SESSION_ID
+        ;;
+esac
+
 case "$event" in
     session-start)
         # Inline, not detached: Claude Code reads CLAUDE_ENV_FILE once the
@@ -72,7 +85,6 @@ case "$event" in
         fi
         # First-use stamps are per session; a resume starts a new one.
         rm -rf "$STATE/shims" 2> /dev/null || true
-        sid=$(field session_id)
         # The marker is written by session-cache-verdict, a separate hook that
         # runs alongside this one with no ordering guarantee. Wait for it in the
         # background rather than here, so the session never waits on telemetry.
@@ -86,8 +98,9 @@ case "$event" in
                 sleep 0.2
                 i=$((i + 1))
             done
-            # A marker that never appeared is a workstation, or a container with no
-            # manifest: there is simply nothing to record.
+            # A marker that never appeared is a machine with no
+            # session-cache-verdict, or one that could not write it: there is
+            # simply nothing to record.
             # SessionStart also fires on resume, clear and compact, and the
             # marker is written once per session, so record it only when its
             # session_id/observed_at differ from the last one recorded.
@@ -157,6 +170,16 @@ case "$event" in
         echo "$now" > "$stamp" 2> /dev/null || exit 0
         # The shape before the ship, so this ship carries it.
         ( trap '' HUP; "$HELPER" session-shape; "$HELPER" ship ) < /dev/null > /dev/null 2>&1 &
+        # Transcripts are uploaded from a container, which is reclaimed with
+        # its disk, and not from a workstation, where the file survives on
+        # disk already (#903). The bootstrap manifest is what tells the two
+        # apart, as in session-cache-verdict; AGENT_TELEMETRY_TRANSCRIPTS=1
+        # opts a workstation in, =0 opts a container out.
+        case "${AGENT_TELEMETRY_TRANSCRIPTS:-}" in
+            1) ;;
+            0) exit 0 ;;
+            *) [ -f "$MANIFEST" ] || exit 0 ;;
+        esac
         transcript=$(field transcript_path)
         [ -z "$transcript" ] || "$HELPER" upload-transcript "$transcript" --background
         ;;

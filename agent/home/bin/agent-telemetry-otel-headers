@@ -1,0 +1,52 @@
+#!/bin/sh
+# agent-telemetry-otel-headers — Claude Code's `otelHeadersHelper` on a
+# workstation: print the OTLP exporter's Authorization header, read from the
+# telemetry write key file, as the JSON object Claude Code expects.
+#
+#   {"Authorization":"Bearer <key>"}
+#
+# Claude Code runs it at startup and every 29 minutes after, and sends what it
+# prints as headers on every OTLP export. That is the whole interface: stdout is
+# consumed by the exporter and never reaches a transcript or a log.
+#
+# Why a helper and not OTEL_EXPORTER_OTLP_HEADERS: settings.json is published,
+# and anything in its `env` block reaches every subprocess Claude Code starts.
+# The key stays in one 0600 file, the same one agent-telemetry reads.
+#
+# STDOUT CARRIES THE KEY AND NOTHING ELSE. With no usable key it prints nothing
+# and exits 1, and Claude Code reports the helper as failed and exports nothing
+# for the session (`/status` shows it). That is the right outcome: an export
+# without the key is a 401 at the ingest, and a header built from a malformed
+# key could break out of the JSON string. Never a word on stderr either, so no
+# caller can end up logging a fragment of the file.
+#
+# Configuration
+#   AGENT_TELEMETRY_CONFIG   directory holding `key` (default
+#                            ~/.config/claude/telemetry), as for agent-telemetry
+#
+# Must parse under bash 3.2, macOS's /bin/sh (tests/sh-parse-test.sh).
+
+set -u
+
+KEY_FILE="${AGENT_TELEMETRY_CONFIG:-$HOME/.config/claude/telemetry}/key"
+
+[ -f "$KEY_FILE" ] && [ -r "$KEY_FILE" ] || exit 1
+
+# A key file anyone else can read is not one to keep using: refuse it, as ssh
+# does a private key, so the mistake is noticed at the first export. GNU stat
+# first, BSD second.
+mode=$(stat -c %a "$KEY_FILE" 2> /dev/null || stat -f %Lp "$KEY_FILE" 2> /dev/null) || exit 1
+case "$mode" in
+    600 | 400) ;;
+    *) exit 1 ;;
+esac
+
+key=$(head -1 "$KEY_FILE" 2> /dev/null | tr -d '[:space:]')
+
+# The same charset agent-telemetry accepts. Nothing in it needs escaping inside
+# a JSON string, which is what makes printf safe here without jq.
+case "$key" in
+    "" | *[!A-Za-z0-9_.~+/=-]*) exit 1 ;;
+esac
+
+printf '{"Authorization":"Bearer %s"}\n' "$key"

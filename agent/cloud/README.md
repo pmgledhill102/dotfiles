@@ -573,6 +573,10 @@ Two things observed on 2026-09-30:
 
 ### 5. Telemetry (optional)
 
+This step is the cloud side. A workstation is enrolled differently, with its
+own key, a headers helper and no environment variables to set:
+[`docs/runbooks/workstation-telemetry.md`](https://github.com/pmgledhill102/agentic-coding-config/blob/main/docs/runbooks/workstation-telemetry.md).
+
 Agent sessions can ship metadata about themselves to the telemetry ingest
 (ADR 026 in the private infrastructure repository, #631): bootstrap manifest and timings, the
 cache-hit marker, skill step records, an end-of-session record, the transcript
@@ -685,7 +689,10 @@ defaults without reading its cost model.
 `OTEL_LOG_RAW_API_BODIES`, `OTEL_LOG_MANAGED_SETTINGS`. They put prompts, tool
 input or whole API bodies into telemetry. Traces
 (`OTEL_TRACES_EXPORTER`, `CLAUDE_CODE_ENHANCED_TELEMETRY_BETA`) are beta and
-are not configured here. `otelHeadersHelper` is not used: the key is static.
+are not configured here. `otelHeadersHelper` is not used in cloud: the key is
+static, and the environment's variables are the only channel. A workstation uses
+it instead, with the same values for everything else
+(`home/settings.json.md`, "Telemetry exporter").
 
 Exporter writes carry no `X-Session-Id` (the exporter's headers are fixed at
 launch, before a session id exists), so they land under `_nosession/` in the

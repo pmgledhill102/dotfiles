@@ -181,10 +181,15 @@ now_s() { date +%s 2> /dev/null || echo 0; }
 
 ensure_state() { mkdir -p "$STATE" 2> /dev/null; }
 
-# The session id the marker recorded, restricted to what the ingest accepts, or
-# _nosession. The ingest sanitises again; this keeps a bad value out of a header.
+# The session id, restricted to what the ingest accepts, or _nosession. The
+# ingest sanitises again; this keeps a bad value out of a header.
+# AGENT_TELEMETRY_SESSION_ID wins over the marker: the Claude hooks set it from
+# their payload, which is exact, where the marker holds one id per home
+# directory, and on a workstation running two sessions that is whichever
+# started last.
 session_id() {
-    _sid=$(sed -n 's/^session_id=//p' "$MARKER" 2> /dev/null | head -1)
+    _sid=${AGENT_TELEMETRY_SESSION_ID:-}
+    [ -n "$_sid" ] || _sid=$(sed -n 's/^session_id=//p' "$MARKER" 2> /dev/null | head -1)
     case "$_sid" in
         "" | unknown | *[!A-Za-z0-9-]*) echo _nosession ;;
         *) printf '%s' "$_sid" | cut -c1-64 ;;

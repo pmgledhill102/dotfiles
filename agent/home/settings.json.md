@@ -1100,10 +1100,17 @@ and #788).
    Prints nothing, because a SessionStart hook's stdout reaches the agent's
    context.
 2. **Stop**, throttled to once per five minutes by a timestamp file (Stop fires
-   after every turn). Ships the spool and uploads the transcript tail, both
-   detached. The transcript path comes from `transcript_path` in the hook
-   payload, which is why the Claude-specific parsing lives in a wrapper and the
-   helper itself stays vendor-neutral.
+   after every turn). Ships the spool and, in a container, uploads the
+   transcript tail, both detached. The transcript path comes from
+   `transcript_path` in the hook payload, which is why the Claude-specific
+   parsing lives in a wrapper and the helper itself stays vendor-neutral.
+
+   **No transcript upload on a workstation** (#903). A container's disk is
+   reclaimed with it, so the upload is the only copy; a workstation's
+   transcript survives on disk, so uploading it would only buy a single store.
+   The bootstrap manifest tells the two apart, as it does for
+   `session-cache-verdict`. `AGENT_TELEMETRY_TRANSCRIPTS=1` in the environment
+   opts a machine in, and `=0` opts a container out.
 
    It also records a `hook stop` event on **every** turn, unthrottled, and on
    the throttled path a `session shape` snapshot before the ship (#625).
@@ -1148,6 +1155,14 @@ made by the cloud bootstrap) ahead on the Bash tool's `PATH`, by appending to
 `CLAUDE_ENV_FILE`. That is how a hook changes the agent's environment without
 a second SessionStart entry or a `PATH` in `env`, which cannot reference the
 inherited value. No shims directory, no line: laptops are unaffected.
+
+Every hook passes the payload's `session_id` to the helper as
+`AGENT_TELEMETRY_SESSION_ID`, which wins over the session marker's. The marker
+holds one id per home directory: in a container that is the one session, but on
+a workstation running two sessions at once it is whichever started last, and
+records would be filed under the wrong one. Records written by hand from the
+Bash tool (skill step records, `session-end`) still read the marker, and carry
+that ambiguity.
 
 All exit 0 unconditionally: instrumentation must never be why a session fails
 to start, a turn fails to end or a skill fails to run. With no `TELEMETRY_INGEST_URL` they spool and
@@ -1266,6 +1281,64 @@ there is one copy, and the dispatcher went with it.
 `$(dirname "$0")/gh-pr-checks-wait` rather than at a fixed `~/.claude/bin` path.
 That was what let one file serve both channels; it now simply keeps the hook
 working from wherever it was installed, which is what the sandbox needs.
+
+## Telemetry exporter: `env` and `otelHeadersHelper`
+
+```json
+"env": {
+  "OTEL_METRICS_EXPORTER": "otlp",
+  "OTEL_LOGS_EXPORTER": "otlp",
+  "OTEL_EXPORTER_OTLP_PROTOCOL": "http/protobuf",
+  "OTEL_METRIC_EXPORT_INTERVAL": "30000",
+  "OTEL_LOGS_EXPORT_INTERVAL": "5000"
+},
+"otelHeadersHelper": "~/.claude/bin/agent-telemetry-otel-headers"
+```
+
+Claude Code's own OpenTelemetry export from a workstation, to the same ingest as
+the cloud sessions (#903; ADR 026 in the private infrastructure repository).
+The values are the cloud table's (`cloud/README.md`, "Exporter configuration"),
+checked against the [monitoring docs](https://code.claude.com/docs/en/monitoring-usage)
+on 2026-12-01; the reasons for each are there. The workstation enrolment steps
+are [`docs/runbooks/workstation-telemetry.md`](https://github.com/pmgledhill102/agentic-coding-config/blob/main/docs/runbooks/workstation-telemetry.md).
+
+**Two variables are deliberately not here**, and both come from the
+workstation's enrolment, in the shell's environment:
+
+- `CLAUDE_CODE_ENABLE_TELEMETRY=1`, the switch. With it absent the variables
+  above do nothing and the helper never runs, so a machine that has not been
+  enrolled is exactly as it was: no export, and no "otelHeadersHelper failed"
+  warning in every session. Settings `env` cannot be conditional, and the
+  shell can (`[ -r key ] && export …`).
+- `OTEL_EXPORTER_OTLP_ENDPOINT`, the ingest's URL. This file is published, and
+  the URL is in no published file. `env` values are copied as written, with no
+  expansion and no way to read a file, so the URL cannot be pointed at
+  `~/.config/claude/telemetry/url` from here.
+
+A process variable is only overridden by `env` when `env` sets the same name,
+so the two shell exports pass through untouched. The consequence of that
+route: a session launched other than from an enrolled shell (the desktop app,
+an editor started from the Dock) has no switch and exports nothing. Its hooks
+still spool and ship through `agent-telemetry`, which reads the files directly.
+
+**The key is never in this file.** `otelHeadersHelper` names a script that
+prints `{"Authorization":"Bearer <key>"}` from the mode-0600 key file
+`~/.config/claude/telemetry/key`, the one `agent-telemetry` also reads. Claude
+Code runs it at startup and every 29 minutes, and sends the result only as
+export headers, so the key reaches neither argv, `env`, nor a subprocess.
+`OTEL_EXPORTER_OTLP_HEADERS`, the cloud route, would put it in every
+subprocess's environment. The helper prints nothing and exits 1 when the file
+is missing, empty, readable by others, or holds a character a key never has;
+Claude Code then exports nothing for that session and says so in `/status`.
+
+Cloud sessions are unaffected: `cloud/bootstrap.sh --with-hooks` merges only
+`.hooks` from this file, so a container keeps its environment's own exporter
+variables and static header.
+
+**Content opt-ins stay unset**, as in cloud: `OTEL_LOG_USER_PROMPTS`,
+`OTEL_LOG_ASSISTANT_RESPONSES`, `OTEL_LOG_TOOL_DETAILS`, `OTEL_LOG_TOOL_CONTENT`,
+`OTEL_LOG_RAW_API_BODIES` and `OTEL_LOG_MANAGED_SETTINGS`. Adding one here
+would turn it on for every enrolled machine at once.
 
 ## StatusLine
 
