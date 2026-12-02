@@ -10,6 +10,9 @@
 #       gets in by naming a new key, and values are charset-restricted and
 #       length-capped, so a prompt cannot be smuggled through a permitted one.
 #       Costs a few milliseconds: one jq, no per-value forks.
+#       `event session outcome` (the retrospective's) is held tighter: each
+#       value must be in its list (OUTCOME_* below), outcome and satisfaction
+#       default to unclear, and ccr_session is added from the environment.
 #   record <kind> <file>
 #       Append a file to the spool under <kind>. A key=value file (the
 #       bootstrap manifest, the session marker) becomes ONE record with a
@@ -112,6 +115,24 @@ ALLOWED_KEYS="$ALLOWED_KEYS via blocked_ms session_source bootstrap_duration_sec
 # Which client started the session (#788): one of the fixed tokens
 # session-cache-verdict writes to the marker.
 ALLOWED_KEYS="$ALLOWED_KEYS entrypoint"
+# The retrospective's `session outcome` event (#904): what the session was for and
+# how it went, in /insights' terms, plus the keys that join it to otel_events.
+# Each value is checked against its list below; ccr_session is never taken from
+# the caller.
+ALLOWED_KEYS="$ALLOWED_KEYS goal satisfaction friction session_type primary_success ccr_session children"
+
+# Value lists for `session outcome`. The telemetry digest's views and the
+# journal backfill (paul-context#530) read these exact tokens; change them in
+# step with both.
+OUTCOME_GOAL="feature bug_fix refactor infra ci docs investigation config review planning ops other"
+OUTCOME_OUTCOME="fully_achieved mostly_achieved partially_achieved not_achieved unclear"
+OUTCOME_SATISFACTION="happy satisfied likely_satisfied dissatisfied frustrated unclear"
+OUTCOME_FRICTION="misunderstood_request wrong_approach buggy_code user_rejected_action excessive_changes environment ci other"
+OUTCOME_SESSION_TYPE="single_task multi_task iterative_refinement exploration quick_question"
+OUTCOME_PRIMARY_SUCCESS="none fast_accurate_search correct_code_edits good_explanations proactive_help multi_file_changes good_debugging"
+# children holds several ids, so it gets a longer cap than other values: eight
+# cse_ ids fit. The digest keeps a value up to 256.
+CHILDREN_MAX_LEN=250
 
 umask 077
 
@@ -201,6 +222,82 @@ spool_has_room() {
     return 1
 }
 
+# --- session outcome ----------------------------------------------------------
+
+# in_list <token> <list> — the token is one word of the list. A token with a
+# space or any character outside [a-z_] never matches, so "a b" cannot match two
+# adjacent words.
+in_list() {
+    case "$1" in "" | *[!a-z_]*) return 1 ;; esac
+    case " $2 " in *" $1 "*) return 0 ;; esac
+    return 1
+}
+
+# `none`, or a comma list of type:count with each type from OUTCOME_FRICTION.
+outcome_friction() {
+    [ "$1" = none ] && { printf none; return 0; }
+    case "$1" in "" | *[!a-z_:0-9,]* | ,* | *, | *,,*) return 1 ;; esac
+    _rest=$1
+    while [ -n "$_rest" ]; do
+        _f=${_rest%%,*}
+        case "$_rest" in *,*) _rest=${_rest#*,} ;; *) _rest="" ;; esac
+        _t=${_f%%:*}
+        _c=${_f#*:}
+        [ "$_t" != "$_f" ] || return 1
+        in_list "$_t" "$OUTCOME_FRICTION" || return 1
+        case "$_c" in "" | *[!0-9]* | 0*) return 1 ;; esac
+        [ "${#_c}" -le 3 ] || return 1
+    done
+    printf '%s' "$1"
+}
+
+# A comma list of cloud session ids. list_sessions names them session_<id> and
+# otel_events.ccr_session_id holds cse_<id>, with the same <id>, so each is
+# written as cse_<id> for the join. Ids past CHILDREN_MAX_LEN are dropped whole.
+outcome_children() {
+    case "$1" in "" | *[!A-Za-z0-9_,]* | ,* | *, | *,,*) return 1 ;; esac
+    _rest=$1
+    _out=""
+    while [ -n "$_rest" ]; do
+        _id=${_rest%%,*}
+        case "$_rest" in *,*) _rest=${_rest#*,} ;; *) _rest="" ;; esac
+        case "$_id" in session_*) _id="cse_${_id#session_}" ;; esac
+        case "$_id" in cse_?*) ;; *) return 1 ;; esac
+        case "${_id#cse_}" in *[!A-Za-z0-9]*) return 1 ;; esac
+        if [ $((${#_out} + ${#_id} + 1)) -gt "$CHILDREN_MAX_LEN" ]; then
+            warn "children: kept the first ids that fit in $CHILDREN_MAX_LEN characters"
+            break
+        fi
+        _out="${_out:+$_out,}$_id"
+    done
+    printf '%s' "$_out"
+}
+
+# outcome_value <key> <value> — the value to record, or exit 1 to refuse it.
+outcome_value() {
+    case "$1" in
+        goal) _l=$OUTCOME_GOAL ;;
+        outcome) _l=$OUTCOME_OUTCOME ;;
+        satisfaction) _l=$OUTCOME_SATISFACTION ;;
+        session_type) _l=$OUTCOME_SESSION_TYPE ;;
+        primary_success) _l=$OUTCOME_PRIMARY_SUCCESS ;;
+        friction) outcome_friction "$2"; return ;;
+        children) outcome_children "$2"; return ;;
+    esac
+    in_list "$2" "$_l" || return 1
+    printf '%s' "$2"
+}
+
+# The cloud session id, from the environment the platform sets, or nothing. A
+# local session has none, and the key is then absent rather than invented.
+ccr_session_id() {
+    _c=${CLAUDE_CODE_REMOTE_SESSION_ID:-}
+    case "$_c" in cse_?*) ;; *) return 1 ;; esac
+    case "${_c#cse_}" in *[!A-Za-z0-9]*) return 1 ;; esac
+    [ "${#_c}" -le 64 ] || return 1
+    printf '%s' "$_c"
+}
+
 # --- event --------------------------------------------------------------------
 
 # emit <kind> <source> <name> [key=value ...]  — shared by event and session-end.
@@ -213,8 +310,16 @@ emit() {
     ensure_state || { warn "cannot create $STATE"; return 0; }
     spool_has_room || return 0
 
+    # `session outcome` values are checked against their lists, and the two the
+    # owner confirms default to unclear: a missing answer is never a guess.
+    _so=""
+    [ "$_src $_name" = "session outcome" ] && _so=1
+    _have_outcome=""
+    _have_satisfaction=""
+
     # Rotate the arguments: keep allowlisted pairs as alternating key, value at
-    # the end of the positional list. Pure shell, so no fork per pair.
+    # the end of the positional list. Pure shell, so no fork per pair outside
+    # `session outcome`.
     _n=$#
     _i=0
     _kept=0
@@ -238,19 +343,50 @@ emit() {
                 continue
                 ;;
         esac
+        if [ "$_k" = ccr_session ]; then
+            warn "dropped key 'ccr_session' (read from the environment, never passed)"
+            continue
+        fi
+        if [ -n "$_so" ]; then
+            case "$_k" in
+                goal | outcome | satisfaction | friction | session_type | primary_success | children)
+                    if ! _v=$(outcome_value "$_k" "$_v"); then
+                        case "$_k" in
+                            outcome | satisfaction)
+                                warn "$_k: value not in its list; recorded as unclear"
+                                _v=unclear
+                                ;;
+                            *)
+                                warn "dropped key '$_k' (value not in its list)"
+                                continue
+                                ;;
+                        esac
+                    fi
+                    ;;
+            esac
+            [ "$_k" = outcome ] && _have_outcome=1
+            [ "$_k" = satisfaction ] && _have_satisfaction=1
+        fi
         [ "$_kept" -lt 24 ] || { warn "dropped key '$_k' (more than 24 pairs)"; continue; }
         set -- "$@" "$_k" "$_v"
         _kept=$((_kept + 1))
     done
+    if [ -n "$_so" ]; then
+        [ -n "$_have_outcome" ] || set -- "$@" outcome unclear
+        [ -n "$_have_satisfaction" ] || set -- "$@" satisfaction unclear
+        if _ccr=$(ccr_session_id); then set -- "$@" ccr_session "$_ccr"; fi
+    fi
 
     # Values: unsafe characters become _, 120 characters at most, and a short
     # integer is a number. Done in jq so it costs no extra process.
+    # children, already checked id by id, is the one value allowed past 120.
     _line=$(jq -cn --arg kind "$_kind" --arg ts "$(now_iso)" --arg sid "$(session_id)" \
-        --arg src "$_src" --arg name "$_name" '
-        def clean: gsub("[^A-Za-z0-9._:/@+,#=-]"; "_") | .[0:120];
-        def val: clean | if test("^-?[0-9]{1,15}$") then tonumber else . end;
+        --arg src "$_src" --arg name "$_name" --arg wide "$_so" --argjson widecap "$CHILDREN_MAX_LEN" '
+        def clean($n): gsub("[^A-Za-z0-9._:/@+,#=-]"; "_") | .[0:$n];
+        def val($k): clean(if $k == "children" and $wide != "" then $widecap else 120 end)
+            | if test("^-?[0-9]{1,15}$") then tonumber else . end;
         {kind: $kind, ts: $ts, session_id: $sid, source: $src, name: $name}
-        + ([$ARGS.positional as $p | range(0; $p | length; 2) | {($p[.]): ($p[. + 1] | val)}] | add // {})
+        + ([$ARGS.positional as $p | range(0; $p | length; 2) | $p[.] as $k | {($k): ($p[. + 1] | val($k))}] | add // {})
         ' --args "$@" 2> /dev/null) || { warn "could not build the record"; return 0; }
     [ -n "$_line" ] || return 0
     printf '%s\n' "$_line" >> "$SPOOL" 2> /dev/null || warn "could not write $SPOOL"

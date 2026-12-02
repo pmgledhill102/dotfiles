@@ -227,9 +227,25 @@ When a finding clearly mentions a target, route there. Otherwise apply this defa
 
 Show the user a single table of proposed artifacts. **Do not create anything yet.** The journal entry is **always row 1** unless the session was uneventful (in which case the table has just one observation row and the flow stops). At most 3 rows are agent/workflow proposals, or step 5's raised cap where children reported costs; each names its lever and tier price. Product findings (step 5) get their own rows beyond that cap, with `product` in the Lever / Tier column.
 
-Emit the closed-loop lines as prose, then the proposals as a **markdown table** — not as hand-aligned columns inside a fence:
+#### The outcome line
+
+Above everything else, put the session's outcome to the owner in **one line**, because you are marking your own work and they are not:
 
 ```markdown
+Outcome: I'd record this as mostly_achieved, satisfaction unclear (you said nothing either way). Right?
+```
+
+- **`outcome`**, one of `fully_achieved mostly_achieved partially_achieved not_achieved unclear`: how far the session got with what the owner asked for, not with what you chose to do on the way.
+- **`satisfaction`**, one of `happy satisfied likely_satisfied dissatisfied frustrated unclear`: **only from the owner's own words** in this session ("great", "that's not what I asked", "try again"). Your view of your own work is not evidence. No such words → propose `unclear`, and say so in the bracket.
+- **The reply decides both.** `yes` to the whole reply confirms the line as proposed; `outcome: <value>` or `satisfaction: <value>` corrects one. A reply that passes over the line, or no reply, records **`unclear` for both**. Never fill the gap with your proposal.
+
+The line is put on **every** retro, the uneventful one included: step 10 records it whether or not anything else is created.
+
+Then emit the closed-loop lines as prose, then the proposals as a **markdown table** — not as hand-aligned columns inside a fence:
+
+```markdown
+Outcome: I'd record this as fully_achieved, satisfaction satisfied ("great, ship it"). Right?
+
 Closed loop: 4 accepted (2 paid off, 2 no evidence yet), 3 rejected, 1 pending.
 Rejection record: MCP-opportunity findings 0/4 accepted — category retired this retro.
 Always-loaded ledger: +4 lines proposed, -7 named to go, net -3.
@@ -244,8 +260,9 @@ Proposed retrospective output:
 | 4 | issue | *current repo* | Serve `/static/` with caching headers | product, no context cost | P2 bug |
 | 5 | observation | — | CI green first try; no friction | — | — |
 
-Reply 'yes' to create all, override per-item ('3: priority=2, type=bug'),
-'skip <n>' to drop, or 'cancel' to abort.
+Reply 'yes' to create all and confirm the outcome line, override per-item
+('3: priority=2, type=bug', 'outcome: partially_achieved'), 'skip <n>' to drop,
+or 'cancel' to abort.
 ```
 
 **A markdown table, deliberately — do not tidy it back into aligned columns.** The previous format hand-aligned the columns inside a `text` fence, which fixed the header row at exactly 136 characters, so every row wrapped and interleaved at terminal width — and it stayed that way from #263 until #437. Letting the renderer own the wrapping is the whole point: a narrow terminal degrades the table instead of destroying it, and issue references render as links rather than as inert text competing for column space.
@@ -324,7 +341,27 @@ If any single create fails, surface the error and continue with the rest. Don't 
 
 #### 8a. Journal entry format
 
+The entry opens with YAML front matter: the outcome record of step 10, plus `date` and `repo`, so a journal entry joins to telemetry on `ccr_session`. paul-context's backfill of older entries (paul-context#530) writes the same shape, so keep the keys and values exactly as step 10 lists them:
+
+- `repo` is `<owner>/<name>` of the current cwd's origin.
+- `ccr_session` is **read, never typed**: take the output of `printf '%s' "${CLAUDE_CODE_REMOTE_SESSION_ID:-}"`. Empty (a local session) → leave the key out.
+- `friction` is the same comma list as the event, or `none`. `children` is a YAML list of `cse_<id>` ids (a `session_<id>` from `list_sessions` becomes `cse_<id>`, same `<id>`), `[]` when there are none.
+- `outcome` and `satisfaction` are what step 7's reply settled, `unclear` included.
+
 ```markdown
+---
+date: YYYY-MM-DD
+repo: <owner>/<name>
+goal: <goal>
+outcome: <outcome>
+satisfaction: <satisfaction>
+friction: <type:count,...|none>
+session_type: <session_type>
+primary_success: <primary_success>
+ccr_session: <from the environment; omit on a local session>
+children: [<cse_id>, ...]
+---
+
 # YYYY-MM-DD — <session summary>
 
 **Project**: <repo or context>
@@ -406,6 +443,24 @@ Then one run record, counts and tokens only (`issues_filed_refs` like `a-c-c#630
 
 The `reviewed_*` counts are step 1's closed-loop Issues by state. If the helper is absent, skip silently; never relay its output.
 
+Then the **outcome record**, once per retro, on every retro, the uneventful one included. It is the same fields as the journal's front matter (step 8a), in the terms Claude Code's `/insights` uses so the two stay comparable:
+
+```sh
+~/.claude/bin/agent-telemetry event session outcome goal=<goal> outcome=<outcome> satisfaction=<satisfaction> friction=<friction> session_type=<session_type> primary_success=<primary_success> children=<children>
+```
+
+| Key | One of | Rule |
+| --- | --- | --- |
+| `goal` | `feature bug_fix refactor infra ci docs investigation config review planning ops other` | What the **owner explicitly asked for**, not work you chose on the way. Several asks: the one the session spent most on |
+| `outcome` | `fully_achieved mostly_achieved partially_achieved not_achieved unclear` | As step 7's reply settled it |
+| `satisfaction` | `happy satisfied likely_satisfied dissatisfied frustrated unclear` | As step 7's reply settled it; only ever from the owner's words |
+| `friction` | `none`, or a comma list of `type:count`, types `misunderstood_request wrong_approach buggy_code user_rejected_action excessive_changes environment ci other` | Step 3's costs, counted: `wrong_approach:1,ci:2` |
+| `session_type` | `single_task multi_task iterative_refinement exploration quick_question` | |
+| `primary_success` | `none fast_accurate_search correct_code_edits good_explanations proactive_help multi_file_changes good_debugging` | What most helped, or `none` |
+| `children` | a comma list of the ids step 2 read | Leave the key out when there are none |
+
+Every value is a single token with no spaces. **Do not pass `ccr_session`**: the helper adds the cloud session id from the environment itself, refuses one passed to it, and leaves the key out on a local session. It also refuses any value outside its list, and records a missing or unlisted `outcome` or `satisfaction` as `unclear`, so a guess cannot get in by spelling.
+
 **No label gutter, deliberately — do not pad the values back into a column.** The previous form aligned every value at column 31, which pushed the longest line to 143 characters, so the block wrapped and interleaved at terminal width. That is the same failure the step 7 table fixed, at 136 characters — this one was worse. Six wrap-up lines have no columns to compare down, so alignment buys nothing and costs the width that breaks it; leave the labels ragged and keep every line short enough to survive a narrow terminal.
 
 ## Guidelines
@@ -414,4 +469,4 @@ The `reviewed_*` counts are step 1's closed-loop Issues by state. If the helper 
 - Use exact tool patterns for permission recommendations, e.g., `Bash(chezmoi apply)`.
 - Reference specific errors, file paths, and issue numbers in artifact descriptions where relevant.
 - For Issue descriptions, cross-reference the relevant decision record or principle in `paul-context` if the action is implementing a decided direction (e.g. "see paul-context/decisions/2026-05-03-...md").
-- If the session was uneventful with no notable friction, say so briefly in step 7's table as a single observation row, and stop. Don't manufacture artifacts — an empty retro is a valid retro.
+- If the session was uneventful with no notable friction, say so briefly in step 7's table as a single observation row under the outcome line, record the outcome (step 10's `session outcome` event), and stop. Don't manufacture artifacts — an empty retro is a valid retro.
