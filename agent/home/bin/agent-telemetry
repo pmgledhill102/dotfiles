@@ -123,8 +123,8 @@ ALLOWED_KEYS="$ALLOWED_KEYS goal satisfaction friction session_type primary_succ
 
 # Value lists for `session outcome`. The telemetry digest's views and the
 # journal backfill (paul-context#530) read these exact tokens; change them in
-# step with both.
-OUTCOME_GOAL="feature bug_fix refactor infra ci docs investigation config review planning ops other"
+# step with both, and with the definitions in the retrospective's outcome table.
+OUTCOME_GOAL="feature bug_fix refactor infra ci docs investigation config review planning ops personal other"
 OUTCOME_OUTCOME="fully_achieved mostly_achieved partially_achieved not_achieved unclear"
 OUTCOME_SATISFACTION="happy satisfied likely_satisfied dissatisfied frustrated unclear"
 OUTCOME_FRICTION="misunderstood_request wrong_approach buggy_code user_rejected_action excessive_changes environment ci other"
@@ -256,6 +256,24 @@ outcome_friction() {
     printf '%s' "$1"
 }
 
+# A comma list of 1-3 distinct OUTCOME_GOAL tokens, the main ask first.
+outcome_goal() {
+    case "$1" in "" | *[!a-z_,]* | ,* | *, | *,,*) return 1 ;; esac
+    _rest=$1
+    _seen=" "
+    _n=0
+    while [ -n "$_rest" ]; do
+        _g=${_rest%%,*}
+        case "$_rest" in *,*) _rest=${_rest#*,} ;; *) _rest="" ;; esac
+        in_list "$_g" "$OUTCOME_GOAL" || return 1
+        case "$_seen" in *" $_g "*) return 1 ;; esac
+        _seen="$_seen$_g "
+        _n=$((_n + 1))
+        [ "$_n" -le 3 ] || return 1
+    done
+    printf '%s' "$1"
+}
+
 # A comma list of cloud session ids. list_sessions names them session_<id> and
 # otel_events.ccr_session_id holds cse_<id>, with the same <id>, so each is
 # written as cse_<id> for the join. Ids past CHILDREN_MAX_LEN are dropped whole.
@@ -281,7 +299,7 @@ outcome_children() {
 # outcome_value <key> <value> — the value to record, or exit 1 to refuse it.
 outcome_value() {
     case "$1" in
-        goal) _l=$OUTCOME_GOAL ;;
+        goal) outcome_goal "$2"; return ;;
         outcome) _l=$OUTCOME_OUTCOME ;;
         satisfaction) _l=$OUTCOME_SATISFACTION ;;
         session_type) _l=$OUTCOME_SESSION_TYPE ;;

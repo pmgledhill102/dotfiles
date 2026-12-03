@@ -345,6 +345,7 @@ The entry opens with YAML front matter: the outcome record of step 10, plus `dat
 
 - `repo` is `<owner>/<name>` of the current cwd's origin.
 - `ccr_session` is **read, never typed**: take the output of `printf '%s' "${CLAUDE_CODE_REMOTE_SESSION_ID:-}"`. Empty (a local session) → leave the key out.
+- `goal` is the same comma list as the event, 1–3 values with the main ask first (`goal: infra,ci`), from step 10's list and definitions.
 - `friction` is the same comma list as the event, or `none`. `children` is a YAML list of `cse_<id>` ids (a `session_<id>` from `list_sessions` becomes `cse_<id>`, same `<id>`), `[]` when there are none.
 - `outcome` and `satisfaction` are what step 7's reply settled, `unclear` included.
 
@@ -352,7 +353,7 @@ The entry opens with YAML front matter: the outcome record of step 10, plus `dat
 ---
 date: YYYY-MM-DD
 repo: <owner>/<name>
-goal: <goal>
+goal: <goal,...>
 outcome: <outcome>
 satisfaction: <satisfaction>
 friction: <type:count,...|none>
@@ -451,7 +452,7 @@ Then the **outcome record**, once per retro, on every retro, the uneventful one 
 
 | Key | One of | Rule |
 | --- | --- | --- |
-| `goal` | `feature bug_fix refactor infra ci docs investigation config review planning ops other` | What the **owner explicitly asked for**, not work you chose on the way. Several asks: the one the session spent most on |
+| `goal` | 1–3 of `feature bug_fix refactor infra ci docs investigation config review planning ops personal other`, comma-separated, no repeats | What the **owner explicitly asked for**, not work you chose on the way. The main ask first, then up to two further asks the session worked on, by time spent: `infra,ci`. Definitions below |
 | `outcome` | `fully_achieved mostly_achieved partially_achieved not_achieved unclear` | As step 7's reply settled it |
 | `satisfaction` | `happy satisfied likely_satisfied dissatisfied frustrated unclear` | As step 7's reply settled it; only ever from the owner's words |
 | `friction` | `none`, or a comma list of `type:count`, types `misunderstood_request wrong_approach buggy_code user_rejected_action excessive_changes environment ci other` | Step 3's costs, counted: `wrong_approach:1,ci:2` |
@@ -459,7 +460,25 @@ Then the **outcome record**, once per retro, on every retro, the uneventful one 
 | `primary_success` | `none fast_accurate_search correct_code_edits good_explanations proactive_help multi_file_changes good_debugging` | What most helped, or `none` |
 | `children` | a comma list of the ids step 2 read | Leave the key out when there are none |
 
-Every value is a single token with no spaces. **Do not pass `ccr_session`**: the helper adds the cloud session id from the environment itself, refuses one passed to it, and leaves the key out on a local session. It also refuses any value outside its list, and records a missing or unlisted `outcome` or `satisfaction` as `unclear`, so a guess cannot get in by spelling.
+What each `goal` means; the line that matters is `infra` (cloud) against `config` (agent and developer tooling):
+
+| `goal` | Means |
+| --- | --- |
+| `feature` | New behaviour in a product or tool |
+| `bug_fix` | Making existing behaviour correct again |
+| `refactor` | Restructuring with no change in behaviour, including splitting or merging repos |
+| `infra` | Cloud resources and their IaC: Terraform, IAM, networking, deployed services and images |
+| `ci` | GitHub Actions workflows, required checks and rulesets, pre-commit gates |
+| `config` | Agent and developer tooling setup: agent context, skills, settings, sandbox bootstrap, dotfiles |
+| `docs` | Writing or correcting documentation, ADRs and reference content |
+| `investigation` | Finding out how something behaves, or why; the answer is the output |
+| `review` | Reviewing code, a PR, or a design or estate |
+| `planning` | Designing, deciding, or breaking work down (bundles, ADR decisions) |
+| `ops` | Running or operating something live: verifying deploys, running events, triage |
+| `personal` | Non-engineering work: applications, training, personal records |
+| `other` | None of the above |
+
+Every value is a single token with no spaces; a comma list (`goal`, `friction`, `children`) has none either. **Do not pass `ccr_session`**: the helper adds the cloud session id from the environment itself, refuses one passed to it, and leaves the key out on a local session. It also refuses any value outside its list, and records a missing or unlisted `outcome` or `satisfaction` as `unclear`, so a guess cannot get in by spelling.
 
 **No label gutter, deliberately — do not pad the values back into a column.** The previous form aligned every value at column 31, which pushed the longest line to 143 characters, so the block wrapped and interleaved at terminal width. That is the same failure the step 7 table fixed, at 136 characters — this one was worse. Six wrap-up lines have no columns to compare down, so alignment buys nothing and costs the width that breaks it; leave the labels ragged and keep every line short enough to survive a narrow terminal.
 
