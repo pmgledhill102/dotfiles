@@ -23,10 +23,11 @@ This command was redesigned by #263 around one measurement: the owner accepted 2
 ## Steps
 
 The journal entry is written **straight to `journal/` on `paul-context`
-`main`** through the GitHub contents API, on every surface: no clone, no
-branch, no PR and no draft Issue. Step 1 reads history back the same way. A
-`journal-draft` Issue is only the **fallback**, for when that write cannot
-happen (step 8).
+`main`**, on every surface: no branch, no PR and no draft Issue. The GitHub
+contents API is tried first because it needs no clone; where it is refused, a
+shallow clone and a `git push` to `main` carry the same commit. Step 1 reads
+history back through the contents API. A `journal-draft` Issue is only the
+**fallback**, for when neither write can happen (step 8).
 
 One store is the point. An entry used to be a draft Issue or a `journal/` file
 depending on whether a promotion had run. On a cloud session the promotion
@@ -302,15 +303,38 @@ Wait for explicit confirmation. Don't proceed on ambiguous input.
    - **Derive the filename.** `<source-repo-slug>` = sanitised basename of `git remote get-url origin` from the current cwd (lowercase, `[a-z0-9-]+`). If no git remote, use `basename "$PWD"`. `<topic-slug>` = kebab-cased session summary, ≤5 words. `<filename>` = `<YYYY-MM-DD>-<source-repo-slug>-<topic-slug>.md`.
    - **Resolve same-project same-day collisions** at write-time: if `journal/<filename>` already exists on `paul-context` `main` (step 1's listing, or a `get_file_contents` on the path), or an open `journal-draft` Issue has the same title, append `-2`, `-3`, … before `.md` until unique. Rare in practice — same project, same day, same topic — but the suffix prevents silently merging two distinct retros. The write below creates a file and never passes a `sha`, so it cannot overwrite one either.
    - **Stage the draft first, always.** `Write` the journal markdown to `/tmp/<filename>`, ending in exactly one newline (`paul-context`'s `end-of-file-fixer` requires it). `Edit(/tmp/**)` is auto-allowed on every surface (and `Edit` rules cover the `Write` tool), so this write always succeeds and the draft exists on disk before any network call. Nothing below can lose it.
-   - **Gate it for personal data before it leaves.** A contents-API write skips `paul-context`'s pre-commit, so run its gitleaks check here instead. Fetch `.gitleaks.toml` from `pmgledhill102/paul-context` `main` with `get_file_contents`, write it to `/tmp/paul-context.gitleaks.toml`, then:
+   - **Gate it for personal data before it leaves.** A contents-API write skips `paul-context`'s pre-commit, and a fresh clone has no hooks installed, so run its gitleaks check here instead, before either write. Fetch `.gitleaks.toml` from `pmgledhill102/paul-context` `main` with `get_file_contents`, write it to `/tmp/paul-context.gitleaks.toml`, then:
 
      ```sh
      gitleaks dir --no-banner --redact --config /tmp/paul-context.gitleaks.toml /tmp/<filename>
      ```
 
      **Exit 0 is the only pass.** Any other outcome takes the fallback below: a finding, a config that could not be fetched, or no `gitleaks` on `PATH`. Never write the entry without the gate having passed. Do not quote a finding into the session log or any Issue; say only that the gate fired.
-   - **Write it to `journal/` on `main` — on every surface, with no branch.** `mcp__github__create_or_update_file` with `owner: pmgledhill102`, `repo: paul-context`, `branch: main`, `path: journal/<filename>`, the staged file as `content` and `message: journal: <YYYY-MM-DD> <source-repo-slug>-<topic-slug>`. That is the same message `promote-journal-inbox` uses, so history reads the same either way. The `gh` form is `gh api -X PUT repos/pmgledhill102/paul-context/contents/journal/<filename> --input <json>`, where the JSON carries `message`, `branch` and the base64 `content`. Capture the commit SHA. This is the direct-commit exception the agent policy names for a journal entry. An assigned branch in another repo does not change it. **If this session is itself working in `paul-context` on an assigned branch**, commit the file to that branch instead, so it lands with the session's PR.
-   - **Fallback: file it as a draft Issue.** When the gate did not pass, or the write was refused (no push access, a ruleset, offline), do not retry and do not block `end-session`. Create the issue on `pmgledhill102/paul-context` with the `journal-draft` and `P4` labels and the title `journal: <filename-without-.md>`, body taken from the staged file. `/promote-journal-inbox` drains it later. A gate finding is the one case to also tell the user, since the draft holds what the gate flagged. Prefer `mcp__github__issue_write`; the `gh` form is the portable fallback:
+   - **Write it to `journal/` on `main` — on every surface, with no branch.** `mcp__github__create_or_update_file` with `owner: pmgledhill102`, `repo: paul-context`, `branch: main`, `path: journal/<filename>`, the staged file as `content` and `message: journal: <YYYY-MM-DD> <source-repo-slug>-<topic-slug>`. That is the same message `promote-journal-inbox` uses, so history reads the same either way. The `gh` form is `gh api -X PUT repos/pmgledhill102/paul-context/contents/journal/<filename> --input <json>`, where the JSON carries `message`, `branch` and the base64 `content`. Capture the commit SHA. If the write is refused (the cloud proxy refuses the `gh` form with a 403 by path, and that refusal is not transient), do not retry it: take the git route below. This is the direct-commit exception the agent policy names for a journal entry. An assigned branch in another repo does not change it. **If this session is itself working in `paul-context` on an assigned branch**, commit the file to that branch instead, so it lands with the session's PR.
+   - **Else push it with git — when the API write was refused or no API route exists.** Same file, same message, same branch; only the transport differs. Step 1 already attached `paul-context` with push access. Use a dedicated scratch clone, never a checkout the user works in:
+
+     ```sh
+     d=/tmp/paul-context-journal
+     if [ -d "$d/.git" ]; then
+       [ -z "$(git -C "$d" status --porcelain)" ] &&
+         git -C "$d" fetch --depth 1 origin main && git -C "$d" switch -C main FETCH_HEAD
+     else
+       git clone --depth 1 --branch main https://github.com/pmgledhill102/paul-context "$d"
+     fi
+     ```
+
+     A scratch clone with local changes, or any step here that fails, is a failed route: take the fallback rather than discard anything. Then re-check the collision against this fresh tree: if `$d/journal/<filename>` exists, apply the same `-2`, `-3` suffix rule as above and rename the staged file to match, so the gate's file and the pushed file are one file. Copy it in, commit and push:
+
+     ```sh
+     cp /tmp/<filename> "$d/journal/<filename>"
+     git -C "$d" add "journal/<filename>"
+     git -C "$d" commit -m "journal: <YYYY-MM-DD> <source-repo-slug>-<topic-slug>"
+     git -C "$d" -c push.negotiate=true push origin HEAD:refs/heads/main
+     git -C "$d" ls-remote origin refs/heads/main   # must equal: git -C "$d" rev-parse HEAD
+     ```
+
+     `push.negotiate=true` lets a shallow clone push without the server asking for history it lacks. A push rejected as non-fast-forward means another entry landed meanwhile: fetch again (`fetch --depth 1 origin main`), `git -C "$d" reset --hard FETCH_HEAD` (the scratch clone holds nothing unpushed but this one commit, and the staged file is the source), re-check the collision, then copy, commit and push once more. Do not `rebase` here: across a shallow boundary it replays the boundary commit as if it were yours. Any other refusal — a ruleset, no push access, offline — takes the fallback. The push is done only when `ls-remote` shows the new commit as `main`'s head; capture that SHA.
+   - **Fallback: file it as a draft Issue.** When the gate did not pass, or both writes were refused (no push access, a ruleset, offline), do not retry further and do not block `end-session`. Create the issue on `pmgledhill102/paul-context` with the `journal-draft` and `P4` labels and the title `journal: <filename-without-.md>`, body taken from the staged file. `/promote-journal-inbox` drains it later. A gate finding is the one case to also tell the user, since the draft holds what the gate flagged. Prefer `mcp__github__issue_write`; the `gh` form is the portable fallback:
 
      ```sh
      gh issue create --repo pmgledhill102/paul-context \
