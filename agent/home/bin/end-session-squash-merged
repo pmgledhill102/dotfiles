@@ -61,7 +61,7 @@ gh_merged_pr_state() {
                --json headRefOid --jq '.[].headRefOid' 2>/dev/null) \
         || { echo unchecked; return; }
     [ -n "$oids" ] || { echo none; return; }
-    if printf '%s\n' "$oids" | grep -qxF "$tip"; then
+    if grep -qxF "$tip" <<<"$oids"; then
         echo sha-match
     else
         echo newer-commits
