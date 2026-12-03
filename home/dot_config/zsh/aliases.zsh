@@ -22,3 +22,8 @@ if command -v bat >/dev/null 2>&1; then
   export PAGER="bat"
   export MANPAGER="sh -c 'col -bx | bat -l man -p'"
 fi
+
+# gcloud: log in and refresh application-default credentials in one step
+if command -v gcloud >/dev/null 2>&1; then
+  alias gal='gcloud auth login --update-adc'
+fi
