@@ -1,0 +1,92 @@
+#!/bin/sh
+# setup-claude-telemetry — write this workstation's Claude Code telemetry
+# ingest URL and write key from Bitwarden, once. Personal machines only.
+#
+# run_after_ rather than run_once_: a run_once_ script that skips because the
+# shell is non-interactive never retries. Once both files exist this
+# exits in milliseconds, so running on every apply costs nothing. It never
+# fails the apply.
+#
+# Bitwarden item, one per workstation: a Login item named
+# "claude-telemetry workstation-<host>", username = the key name, password =
+# the key, first URI = the ingest's base URL. <host> is the macOS
+# LocalHostName (`scutil --get LocalHostName`), else `hostname -s`,
+# lowercased, with anything outside a-z0-9- replaced by "-". A machine
+# without the item is simply not enrolled.
+#
+# The key goes from bw's stdout through a pipe into a 0600 file: it never
+# reaches argv, the terminal or a log.
+# chezmoi:template:left-delimiter="# {{" right-delimiter="}}"
+set -u
+
+# {{ if ne .machine_type "personal" }}
+exit 0
+# {{ end }}
+
+dir="$HOME/.config/claude/telemetry"
+[ -s "$dir/key" ] && [ -s "$dir/url" ] && exit 0
+
+# bw and jq come from Homebrew, which may not be on the PATH chezmoi inherited
+# when this same apply installed it.
+for brew_bin in /opt/homebrew/bin/brew /usr/local/bin/brew /home/linuxbrew/.linuxbrew/bin/brew; do
+    if [ -x "$brew_bin" ]; then
+        eval "$("$brew_bin" shellenv)"
+        break
+    fi
+done
+command -v bw >/dev/null 2>&1 || { echo "claude telemetry: no Bitwarden CLI; skipping"; exit 0; }
+command -v jq >/dev/null 2>&1 || { echo "claude telemetry: no jq; skipping"; exit 0; }
+[ -t 0 ] || { echo "claude telemetry: not enrolled; run 'chezmoi apply' in a terminal to fetch it"; exit 0; }
+
+# Key names must match ^[a-z0-9][a-z0-9-]{0,62}$; "workstation-" is 12 of them.
+# On macOS, hostname -s can come from DHCP or reverse DNS when HostName is
+# unset, so one laptop would look for a different item on each network. The
+# LocalHostName is set in System Settings and does not move.
+host=$(scutil --get LocalHostName 2>/dev/null || hostname -s 2>/dev/null)
+host=$(printf '%s\n' "$host" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9\n' '-' | cut -c1-51)
+[ -n "$host" ] || { echo "claude telemetry: no hostname; skipping"; exit 0; }
+item="claude-telemetry workstation-$host"
+
+# Same session handling as setup-secrets: reuse an unlocked BW_SESSION,
+# else unlock or log in once. --raw keeps the session key off the terminal.
+# Lock again at the end only if this script did the unlocking.
+we_unlocked=1
+case "$(bw status 2>/dev/null | jq -r .status 2>/dev/null)" in
+    unlocked) we_unlocked=0 ;;
+    locked)
+        if ! BW_SESSION=$(bw unlock --raw); then
+            echo "claude telemetry: unlock failed (stale login?); logging in again"
+            bw logout >/dev/null 2>&1 || true
+            BW_SESSION=$(bw login --raw) || exit 0
+        fi
+        ;;
+    *) BW_SESSION=$(bw login --raw) || exit 0 ;;
+esac
+export BW_SESSION
+
+bw_done() {
+    [ "$we_unlocked" -eq 1 ] && bw lock >/dev/null 2>&1
+    return 0
+}
+
+if ! json=$(bw get item "$item" 2>/dev/null); then
+    echo "claude telemetry: no Bitwarden item '$item'; this machine is not enrolled"
+    bw_done
+    exit 0
+fi
+
+umask 077
+mkdir -p "$dir" && chmod 700 "$dir"
+if printf '%s' "$json" | jq -r '.login.password // empty' >"$dir/key.tmp" &&
+    printf '%s' "$json" | jq -r '.login.uris[0].uri // empty' >"$dir/url.tmp" &&
+    [ -s "$dir/key.tmp" ] && [ -s "$dir/url.tmp" ] &&
+    mv "$dir/key.tmp" "$dir/key" && mv "$dir/url.tmp" "$dir/url" &&
+    chmod 600 "$dir/key" "$dir/url"; then
+    echo "claude telemetry: enrolled as workstation-$host"
+else
+    echo "claude telemetry: item '$item' lacks a password or URI; not enrolled"
+fi
+rm -f "$dir/key.tmp" "$dir/url.tmp"
+json=""
+bw_done
+exit 0

@@ -74,6 +74,8 @@ run_after_prune-retired-claude-files.sh
 prune-retired-claude-files.sh
 run_once_after_setup-secrets.sh
 setup-secrets.sh
+run_after_setup-claude-telemetry.sh
+setup-claude-telemetry.sh
 {{- end }}
 
 # Only apply Windows files on Windows (ignore on Unix)
