@@ -613,6 +613,30 @@ The spec in `github-repo.json` asserts none of these four, for the same
 reason as the branch-filter rule: a per-file pattern cannot tell a check
 workflow from a deploy. Detection lives in the estate sweep.
 
+### Proving a check can fail
+
+A folded job that is green says only that nothing it noticed was wrong.
+Proving each step can still go red ("failure proof") means planting a
+violation per step and watching the job fail for that reason. **The
+violations go on a throwaway branch, never on the PR branch:**
+
+1. Cut a separate branch from the PR branch, plant the violations there,
+   and open a **draft PR marked do-not-merge** from it. Never push a
+   planted violation to the real PR branch, not even as a commit to drop
+   or revert afterwards.
+2. From the job logs, record which step failed for which planted reason,
+   and put that record in the real PR's description. Then close the
+   throwaway PR.
+3. List the throwaway branches for the owner to delete. The sandbox git
+   proxy refuses remote ref deletion, so an agent session cannot delete
+   them itself.
+
+The PR branch is off limits because a revert does not undo a push.
+Gitleaks scans every commit in the PR, so a fake token pushed there keeps
+the `Gitleaks` step red after it is reverted. Only rewriting the branch
+clears it, and the sandbox refuses force-pushes, so the PR is stuck until
+the owner rewrites it by hand.
+
 ### Post-merge failure visibility
 
 **Pre-merge gates are not the whole story.** A workflow that runs on push

@@ -215,6 +215,8 @@ The validate loop keeps going after a failing root so that every broken root sho
 
 Trivy's config scan exits 0 on findings unless it is given `exit-code: '1'`, so without that line the step is decorative.
 
+To prove each step of `Terraform Lint` can still fail, plant one violation per step (unformatted code, an invalid reference, a tflint finding, a misconfigured resource for Trivy and Checkov) on a **separate throwaway branch** cut from the PR branch, and open a do-not-merge draft PR from it. Never push them to the real PR branch, not even as a commit to drop or revert later: the PR's history keeps them, and the sandbox refuses the force-push that would remove them. Record which step failed for which planted reason from the job logs, close the throwaway PR, and list its branch for the owner to delete, because the sandbox cannot delete a remote branch. The standard's [Proving a check can fail](../../standards/github-standards.md#proving-a-check-can-fail) carries the rule.
+
 Don't duplicate if Terraform lint jobs already exist; if the repo has separate `TFLint` or `Security Scan` jobs, fold them into this one, and update the ruleset if it required them. Look up latest action versions.
 
 ### 6. Dependabot ecosystem
