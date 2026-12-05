@@ -66,17 +66,26 @@ git rev-parse --short HEAD
 
 ## 2. Fetch every open issue, with bodies (Tier 1)
 
-Prefer `mcp__github__list_issues`; fall back to `gh issue list --json`.
+Use `gh api` REST, which works on every surface; `gh issue list` is GraphQL
+porcelain and is refused in a cloud sandbox, which has no GitHub MCP server
+either. A workstation with one may use `mcp__github__list_issues` for the same
+fields instead.
 
-```text
-mcp__github__list_issues(owner, repo, state: "OPEN", perPage: 100,
-                         fields: ["number", "title", "body", "labels", "assignees"])
+```sh
+gh api 'repos/{owner}/{repo}/issues?state=open&per_page=100&page=1' \
+  --jq '[.[] | select(.pull_request | not)
+        | {number, title, body, comments,
+           labels: [.labels[].name], assignees: [.assignees[].login]}]' \
+  > issues-page-1.json
 ```
 
-Paginate until `hasNextPage` is false. `body` is what makes this session
+The issues endpoint returns pull requests too; the `select` drops them. Page by
+hand, raising `page=` until a page comes back with fewer than 100 entries
+before filtering: `--paginate` can stop silently after the first page. Then
+read the page files. `body` is what makes this session
 expensive and what makes it worth running — do not drop it to save room.
 
-**Ask for `comments` as well, and note what comes back: a per-issue count, not
+**Take `comments` as well, and note what comes back: a per-issue count, not
 the threads.** One extra field decides whether reading them is affordable rather
 than guessing. Then read the threads on every issue that has any, if the total
 is small enough not to crowd out the bodies — 44 open issues on `paul-context`
@@ -101,9 +110,9 @@ One listing each, both filtered client-side:
 git branch -r
 ```
 
-```text
-mcp__github__list_pull_requests(owner, repo, state: "open",
-                                fields: ["number", "title", "head"])
+```sh
+gh api 'repos/{owner}/{repo}/pulls?state=open&per_page=100' \
+  --jq '.[] | [.number, .title, .head.ref] | @tsv'
 ```
 
 An issue with an open PR, or with a branch whose name references it, is

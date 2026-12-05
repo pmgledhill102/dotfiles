@@ -75,15 +75,23 @@ For each `<filename>` in the sorted list:
 List open issues on `pmgledhill102/paul-context` labelled `journal-draft`,
 with their number, title, body and creation time.
 
-Prefer `mcp__github__list_issues` (`labels=["journal-draft"]`, `state=OPEN`)
-when the MCP server is connected. The `gh` form is the portable fallback, for
-sandbox and headless runs where a token is more reliably present than an
-interactively-authenticated MCP server:
+Use `gh api` REST, which works on every surface; `gh issue list` is GraphQL
+porcelain and is refused in a cloud sandbox, which has no GitHub MCP server
+either. A workstation with one may use `mcp__github__list_issues`
+(`labels=["journal-draft"]`, `state=OPEN`) instead.
 
 ```sh
-gh issue list --repo pmgledhill102/paul-context \
-    --label journal-draft --state open --limit 100 \
-    --json number,title,body,createdAt
+gh api 'repos/pmgledhill102/paul-context/issues?state=open&labels=journal-draft&per_page=100&page=1' \
+    --jq '.[] | select(.pull_request | not) | [.number, .created_at, .title] | @tsv'
+```
+
+The issues endpoint returns pull requests too; the `select` drops them. A
+full page of 100 means there may be more: raise `page=` by hand, since
+`--paginate` can stop silently after the first page. Read each body when you
+reach that Issue, rather than listing them all:
+
+```sh
+gh api repos/pmgledhill102/paul-context/issues/<N> --jq .body
 ```
 
 If empty, skip to Phase 3.
@@ -144,15 +152,23 @@ If push succeeds, proceed to Phase 4.
 
 The entry is live. For each Issue captured in Phase 2:
 
-1. Add a back-link comment via `mcp__github__add_issue_comment`:
+1. Add a back-link comment:
 
-   ```text
-   Promoted to paul-context/journal/<filename> (commit <short-sha>). Closing.
+   ```sh
+   gh api -X POST repos/pmgledhill102/paul-context/issues/<N>/comments \
+       -f body='Promoted to paul-context/journal/<filename> (commit <short-sha>). Closing.'
    ```
 
    (Capture the commit sha from `git rev-parse HEAD~<N+offset>` or by walking the recent log — straightforward when each draft is its own commit.)
 
-2. Close the Issue via `mcp__github__issue_write` with `method=update`, `state=closed`, `state_reason=completed`.
+2. Close the Issue as completed:
+
+   ```sh
+   gh api -X PATCH repos/pmgledhill102/paul-context/issues/<N> \
+       -f state=closed -f state_reason=completed
+   ```
+
+   A workstation with a GitHub MCP server may use `mcp__github__add_issue_comment` and `mcp__github__issue_write` for these two steps instead.
 
 If a comment or close fails, surface the failure and continue with the rest. The draft has already been promoted (the journal entry is live on `main`), so a missed close is a recoverable bookkeeping issue — re-running `promote-journal-inbox` will re-enumerate the still-open Issues, find the journal entries already exist, surface them as conflicts, and the user can close manually.
 
