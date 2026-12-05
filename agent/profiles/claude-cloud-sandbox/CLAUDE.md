@@ -176,11 +176,11 @@ There is no chezmoi here, and `~/.claude/` is not chezmoi-managed.
 launcher writes there too and refreshes its files each session, so presence
 says nothing about age or owner — `~/.agents/.bootstrap-manifest` lists ours.
 
-Anything installed by hand dies with the container and is invisible to the
-next session. What must survive belongs in the repo or the setup script.
-
 - **A session may start in the parent of its attached repos**, which are the subject:
   list and `git grep` them for the topic before answering from live probes or memory.
+- **One assigned branch, many pull requests: ask once for suffixed branches.** Where the harness allows pushing one branch per repo,
+  the first time work needs a PR of its own (a diff-depth change, a change after review), ask once for `<assigned-branch>-<topic>`
+  branches, one per PR, for the rest of the session. Never push one unasked, nor add an unrelated change to an open PR to avoid asking.
 
 ### Capabilities available here
 
