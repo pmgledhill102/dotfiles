@@ -75,11 +75,24 @@ bw_done() {
     return 0
 }
 
-if ! json=$(bw get item "$item" 2>/dev/null); then
-    echo "claude telemetry: no Bitwarden item '$item'; this machine is not enrolled"
-    bw_done
-    exit 0
-fi
+# Exact name only. `bw get item NAME` treats NAME as a search term: it returns
+# whichever single item contains it, so workstation-puppc would find
+# workstation-puppc-wsl, and both existing makes it refuse (#548).
+matches=$(bw list items --search "$item" 2>/dev/null | jq -c --arg n "$item" 'map(select(.name == $n))' 2>/dev/null) || matches=""
+count=$(printf '%s' "${matches:-[]}" | jq length)
+case "$count" in
+    1) json=$(printf '%s' "$matches" | jq -c '.[0]') ;;
+    0)
+        echo "claude telemetry: no Bitwarden item '$item'; this machine is not enrolled"
+        bw_done
+        exit 0
+        ;;
+    *)
+        echo "claude telemetry: $count Bitwarden items are named '$item'; keep one. Not enrolled"
+        bw_done
+        exit 0
+        ;;
+esac
 
 umask 077
 mkdir -p "$dir" && chmod 700 "$dir"

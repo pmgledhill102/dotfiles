@@ -85,6 +85,10 @@ _claudeup_bw_get() {
     echo "Error: Bitwarden CLI not found — install with 'brew install bitwarden-cli'" >&2
     return 1
   fi
+  if ! command -v jq >/dev/null 2>&1; then
+    echo "Error: jq not found — install with 'brew install jq'" >&2
+    return 1
+  fi
 
   # Login if needed
   if ! bw login --check >/dev/null 2>&1; then
@@ -99,5 +103,8 @@ _claudeup_bw_get() {
     export BW_SESSION
   fi
 
-  bw get notes "$item_name" --session "$BW_SESSION" 2>/dev/null
+  # Exact name only: `bw get notes NAME` searches, and returns whichever
+  # single item contains NAME (#548). Anything but one match prints nothing.
+  bw list items --search "$item_name" --session "$BW_SESSION" 2>/dev/null |
+    jq -r --arg n "$item_name" 'map(select(.name == $n)) | if length == 1 then .[0].notes // empty else empty end' 2>/dev/null
 }
