@@ -11,8 +11,8 @@
 # "claude-telemetry workstation-<host>", username = the key name, password =
 # the key, first URI = the ingest's base URL. <host> is the macOS
 # LocalHostName (`scutil --get LocalHostName`), else `hostname -s`,
-# lowercased, with anything outside a-z0-9- replaced by "-". A machine
-# without the item is simply not enrolled.
+# lowercased, with anything outside a-z0-9- replaced by "-", and "-wsl"
+# appended on WSL. A machine without the item is simply not enrolled.
 #
 # The key goes from bw's stdout through a pipe into a 0600 file: it never
 # reaches argv, the terminal or a log.
@@ -38,13 +38,19 @@ command -v bw >/dev/null 2>&1 || { echo "claude telemetry: no Bitwarden CLI; ski
 command -v jq >/dev/null 2>&1 || { echo "claude telemetry: no jq; skipping"; exit 0; }
 [ -t 0 ] || { echo "claude telemetry: not enrolled; run 'chezmoi apply' in a terminal to fetch it"; exit 0; }
 
-# Key names must match ^[a-z0-9][a-z0-9-]{0,62}$; "workstation-" is 12 of them.
+# Key names must match ^[a-z0-9][a-z0-9-]{0,62}$; "workstation-" and a
+# possible "-wsl" take 16 of them, leaving 47 for the host.
 # On macOS, hostname -s can come from DHCP or reverse DNS when HostName is
 # unset, so one laptop would look for a different item on each network. The
 # LocalHostName is set in System Settings and does not move.
 host=$(scutil --get LocalHostName 2>/dev/null || hostname -s 2>/dev/null)
-host=$(printf '%s\n' "$host" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9\n' '-' | cut -c1-51)
+host=$(printf '%s\n' "$host" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9\n' '-' | cut -c1-47)
 [ -n "$host" ] || { echo "claude telemetry: no hostname; skipping"; exit 0; }
+# WSL reports the Windows computer name, so without a suffix it would share a
+# key with a native-Windows enrolment on the same PC.
+if grep -qi microsoft /proc/sys/kernel/osrelease 2>/dev/null; then
+    host="$host-wsl"
+fi
 item="claude-telemetry workstation-$host"
 
 # Same session handling as setup-secrets: reuse an unlocked BW_SESSION,
