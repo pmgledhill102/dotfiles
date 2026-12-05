@@ -348,8 +348,8 @@ So the auto-merge workflow's *contents* are not checked here. Its load-bearing p
 
 ```sh
 # Route in order of preference: mcp__github__* where the MCP server is
-# connected, then `gh api` where the CLI is present, then this script. The last
-# one works in a cloud sandbox, which has no `gh`.
+# connected, then `gh api` where the CLI is present (a cloud sandbox has it and
+# serves its REST calls), then this script, which needs only a token.
 #
 # The token is read inside the script, never built into a command line: a
 # header passed to `curl -H` is in argv, which every process on the machine can
@@ -423,7 +423,7 @@ Note the limit rather than implying coverage: a fine-grained PAT's repository li
 
 ### Degradation
 
-**`gh` being absent is not the same as the API being unreachable, and conflating them is how this phase came to stand down on checks it could run.** A cloud sandbox has no `gh` and *can* reach `api.github.com`: `/user` resolves the right identity, and both F1 calls return `200`. Gate each check on a response, never on `command -v gh`.
+**`gh` being absent is not the same as the API being unreachable, and conflating them is how this phase came to stand down on checks it could run.** A machine without `gh` can still reach `api.github.com`: `/user` resolves the right identity, and both F1 calls return `200`. Gate each check on a response, never on `command -v gh`.
 
 Four refusals, each meaning something different. The body says which:
 
