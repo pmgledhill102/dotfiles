@@ -44,22 +44,17 @@ surface it is running on, and nothing below describes a machine this is not.
 `~/.claude/bin/`, which is where every surface now keeps them:
 `~/.claude/bin/<script>`.
 
-**How GitHub is reached: the MCP server, not `gh`.** The gather script's GitHub
-sections do not work on this surface and are not expected to. `gh` is either
-absent or, on an Anthropic-hosted sandbox, present but unable to list PRs or
-issues: `gh pr list` and `gh issue list` go through GraphQL, which the egress
-proxy blocks for every Claude Code session. Repo-scoped REST paths are a
-separate lane, and the proxy has both 403ed them
-([#273](https://github.com/pmgledhill102/agentic-coding-config/issues/273),
-[#276](https://github.com/pmgledhill102/agentic-coding-config/issues/276)) and
-allowed them, so the script's REST probe may pass and a `gh_*` section can then
-carry a raw GraphQL 403 body, even under `exit=0`
+**How GitHub is reached: `gh api` REST, not `gh` porcelain.** There is no
+GitHub MCP server on this surface. The gather script's GitHub sections do not
+work here and are not expected to: `gh pr list` and `gh issue list` go through
+GraphQL, which the egress proxy blocks for every Claude Code session.
+Repo-scoped REST paths (`gh api repos/{owner}/{repo}/...`) are a separate lane
+that does work, so the script's REST probe may pass and a `gh_*` section can
+then carry a raw GraphQL 403 body, even under `exit=0`
 ([#600](https://github.com/pmgledhill102/agentic-coding-config/issues/600)).
-Ignore those sections whatever they contain: the MCP server is the route for issues and PRs here (`gh api` REST works for repo-scoped reads and writes, but GraphQL-backed `gh` subcommands do not). Step 1 therefore issues the MCP queries as a
-matter of course rather than waiting to see a sentinel and recovering from it.
-Tool names below are Claude Code's spelling (`mcp__github__list_issues`); a
-client that namespaces MCP tools differently is naming the same server and the
-same tool.
+Ignore those sections whatever they contain. Step 1 therefore issues the REST
+queries as a matter of course rather than waiting to see a sentinel and
+recovering from it.
 
 **Walking away from a container is not walking away from a machine.** The
 container is reclaimed after a period of inactivity, and everything not pushed
@@ -73,10 +68,9 @@ failure to try harder:
 
 - **Remote ref deletion.** The git proxy refuses it. `git push origin --delete
   <branch>` dies with a generic `unexpected disconnect` that looks like a
-  network blip, and the MCP server has no delete-branch tool
+  network blip, and the REST `git/refs` delete is refused too
   ([#252](https://github.com/pmgledhill102/agentic-coding-config/issues/252)).
-  Branch cleanup at merge time (`delete_branch: true` on the merge call) is the
-  route that works.
+  The repository's delete-branch-on-merge setting is the route that works.
 - **chezmoi.** There is none here, so step 11 has nothing to check.
 
 ## Phase 1 — Tidy-up
@@ -84,10 +78,10 @@ failure to try harder:
 First, `~/.claude/bin/agent-telemetry event end-session start`: its timestamp is
 where the phase's duration is measured from. Step 15a has the rest.
 
-### 1. Gather state (Tier 1 — one script call, two MCP queries, one attempt)
+### 1. Gather state (Tier 1 — one script call, two REST queries, one attempt)
 
 Three things run here: the gather script, which answers everything local; two
-GitHub MCP queries, which answer everything about issues and PRs; and one
+GitHub REST queries, which answer everything about issues and PRs; and one
 attempt at the armed-trigger listing, which may not be available. Neither the
 script nor the queries substitutes for the other, and all of them always run.
 
@@ -110,35 +104,36 @@ Output is a sectioned stream. Each section starts with `===<name> (exit=<N>)===`
 | `stale_claude_files` | — | `chezmoi-unavailable` on this surface, every time. Silent skip; step 11 says why. |
 | `gcp_projects` | 14 | Always exit 0. First line is `state=` (`no-grant` / `grant` / `helper-unavailable`); `created=` lines follow only when this session's approval built the repo's sandbox project. Step 14 has the mapping, including why `no-grant` and `none` are different answers. |
 
-**(b) The GitHub queries.** Two calls, sendable together as soon as you have
-`<owner>/<repo>` from the `---origin---` line:
+**(b) The GitHub queries.** Two listings and the login, sendable together as
+soon as you have `<owner>/<repo>` from the `---origin---` line:
 
-```text
-mcp__github__list_issues(owner, repo, state: "OPEN", perPage: 100,
-                         fields: ["number", "title", "labels", "assignees", "state"])
-mcp__github__list_pull_requests(owner, repo, state: "open", perPage: 20,
-                                fields: ["number", "title", "state", "draft", "mergeable_state",
-                                         "html_url", "user", "head"])
+```sh
+gh api "repos/<owner>/<repo>/issues?state=open&per_page=100&page=1" --jq '.[]
+  | select(.pull_request == null)
+  | [.number, ([.labels[].name] | join(",")), ([.assignees[].login] | join(",")), .title] | @tsv'
+gh api "repos/<owner>/<repo>/pulls?state=open&per_page=20" \
+  --jq '.[] | [.number, .draft, .user.login, .head.ref, .html_url, .title] | @tsv'
+gh api user --jq .login
 ```
 
-`fields` on the issue call is what keeps it affordable — around 750 tokens for
-a 36-issue repo, against orders of magnitude more unfiltered. Do not omit it,
-and do not add `body`. The same holds for the PR call: one Dependabot group PR's
-body cost ~20K tokens, so never add `body` there either.
+The `--jq` projections are what keep these affordable: never drop them, and
+never add `.body` — one Dependabot group PR's body cost ~20K tokens. The issues
+endpoint returns pull requests too, which is what the `select` removes, and it
+pages by hand (`--paginate` is refused): when the page held 100 rows before the
+`select`, fetch `page=2`.
 
-- **Issues assigned to you** (step 10) — filter the issue response client-side
-  to issues whose `assignees` include the authenticated login.
-  `mcp__github__get_me` supplies that login and can go in the same message; on
-  a personal repo the owner is the same person. Verified on a live sandbox
-  2026-08-21: 36 open issues came back in one page with `assignees` populated
-  ([#277](https://github.com/pmgledhill102/agentic-coding-config/issues/277)).
-- **Open PRs** (step 8) — the PR response directly. One honest difference from
-  the `gh` route: it filters to `--author @me` and `list_pull_requests` has no
-  author filter (`user` in `fields` allows a client-side one), so this lists **all** open PRs on the repo. Equivalent on a
-  personal repo; worth a caveat line anywhere it is not.
+- **Issues assigned to you** (step 10) — filter the issue rows client-side to
+  those whose assignees include the login `gh api user` returned; on a
+  personal repo the owner is the same person.
+- **Open PRs** (step 8) — the PR rows directly. One honest difference from
+  the `gh` route: it filters to `--author @me` and this listing has no author
+  filter (the `user.login` field allows a client-side one), so it lists **all**
+  open PRs on the repo. Equivalent on a personal repo; worth a caveat line
+  anywhere it is not. A row's mergeability is not in the listing: step 8 reads
+  `mergeable_state` from `gh api repos/<owner>/<repo>/pulls/<n>` per PR.
 
-If the MCP server is unavailable too, both summary lines read `n/a (no GitHub
-route)`. An unchecked list must never render as "none".
+If the REST calls fail too, both summary lines read `n/a (no GitHub route)`. An
+unchecked list must never render as "none".
 
 **(c) Armed check-in triggers.** One listing, plus the call that says which
 session you are:
@@ -197,7 +192,7 @@ Apply when **all** of the following hold (single-pass check over already-collect
 
 Three sections the workstation predicate checks are absent here, because the steps that consume them do no work on this surface: `merged_brs` (step 6), `worktrees` (step 12) and `stale_claude_files` (step 11). A predicate term whose step is skipped can only make the fast-path fire less often, never more correctly.
 
-**Step 1's MCP calls run before this predicate is evaluated, not instead of it.** They are step 1's work, not a recovery path, so "the query was skipped" is never a reason a line is empty. A line whose query genuinely failed reads `n/a (no GitHub route)` and **fails** the predicate — the fast-path is a narration optimisation, not permission to report an unchecked section as clean.
+**Step 1's REST queries run before this predicate is evaluated, not instead of it.** They are step 1's work, not a recovery path, so "the query was skipped" is never a reason a line is empty. A line whose query genuinely failed reads `n/a (no GitHub route)` and **fails** the predicate — the fast-path is a narration optimisation, not permission to report an unchecked section as clean.
 
 If the predicate holds:
 
@@ -218,9 +213,15 @@ Folded into step 1's gather. The `fetch` section contains the output. If its exi
 
 ### 3. Check CI on the PRs you touched — on demand (Tier 1 — surface)
 
-**Repo-wide default-branch CI is deliberately not gathered (#273):** the only route without `gh` is `mcp__github__actions_list`, which dumps every run unreduced (~104K tokens, overflows context), to answer a question `end-session` rarely acts on. What matters at walk-away is whether the PR(s) you pushed this session are green — a scoped, cheap query.
+**Repo-wide default-branch CI is deliberately not gathered (#273):** it would list every run to answer a question `end-session` rarely acts on. What matters at walk-away is whether the PR(s) you pushed this session are green — a scoped, cheap query.
 
-For each PR you created or pushed to this run, check it with `mcp__github__pull_request_read` method `get_check_runs` (Actions report as check runs; `get_status` returns `total_count: 0` and is the wrong call). Summarise to pass/fail:
+For each PR you created or pushed to this run, check its head commit's check runs (Actions report as check runs; the legacy `commits/<sha>/status` returns `total_count: 0` and is the wrong call). Summarise to pass/fail:
+
+```sh
+sha=$(gh api repos/<owner>/<repo>/pulls/<n> --jq .head.sha)
+gh api "repos/<owner>/<repo>/commits/$sha/check-runs?per_page=100" \
+  --jq '.check_runs[] | [.name, .status, .conclusion, .html_url] | @tsv'
+```
 
 - **Failed**: flag loudly with `<workflow name>: <run URL>` on its own line, and carry it into the walk-away summary — a red PR you own is unfinished work, not a clean exit. It does not defer the retrospective: that runs either way (Phase 2), and a failure worth acting on is worth the retro noticing.
 - **In progress**: note it as running; the PR isn't confirmed green yet.
@@ -266,8 +267,8 @@ One thing that is not skipped, because it is not local cleanup: if a **remote**
 branch genuinely needs deleting, say so in the summary rather than attempting
 it. The sandbox git proxy refuses ref deletion (§Surface,
 [#252](https://github.com/pmgledhill102/agentic-coding-config/issues/252)), so
-the attempt fails in a way that reads like a network blip. Branch cleanup at
-merge time (`delete_branch: true` on the merge call) is the route that works.
+the attempt fails in a way that reads like a network blip. The repository's
+delete-branch-on-merge setting is the route that works.
 
 ### 7. Push main if ahead (Tier 2 — prompt)
 
@@ -369,7 +370,8 @@ Two properties worth naming rather than discovering later:
 
 ### 8. Open PRs needing your action (Tier 3 — surface only)
 
-From the `list_pull_requests` response gathered in step 1(b). Remember it has
+From the PR listing gathered in step 1(b), plus `mergeable_state` from
+`gh api repos/<owner>/<repo>/pulls/<n>` and step 3's check-runs call per PR. Remember it has
 no author filter, so on a shared repo it lists everyone's open PRs — say so
 rather than implying they are all yours. On a personal repo the two are the
 same set.
@@ -390,11 +392,11 @@ From gather section `stashes`. If non-empty, surface count + entries. Don't drop
 
 ### 10. Open issues assigned to you (Tier 3 — surface)
 
-From the `list_issues` response gathered in step 1(b), filtered client-side to issues whose `assignees` include the authenticated login. Surface count + numbers/titles. User decides which to close — common forgetfulness pattern.
+From the issue listing gathered in step 1(b), filtered client-side to issues whose `assignees` include the authenticated login. Surface count + numbers/titles. User decides which to close — common forgetfulness pattern.
 
-Report the real answer, including `none` when the filter genuinely returned nothing. This line reads `n/a (no GitHub route)` **only** when the MCP call itself failed — an unchecked list must never read as "nothing assigned".
+Report the real answer, including `none` when the filter genuinely returned nothing. This line reads `n/a (no GitHub route)` **only** when the REST call itself failed — an unchecked list must never read as "nothing assigned".
 
-Issues whose work merged this session via a `Closes #<n>` reference in the PR body are closed automatically by GitHub on merge, so they won't appear here. Anything listed is genuinely still outstanding — if a listed issue actually shipped without the `Closes #<n>` trailer, suggest closing it with `mcp__github__add_issue_comment` followed by `mcp__github__issue_write` (method `update`, `state: "closed"`, `state_reason: "completed"`).
+Issues whose work merged this session via a `Closes #<n>` reference in the PR body are closed automatically by GitHub on merge, so they won't appear here. Anything listed is genuinely still outstanding — if a listed issue actually shipped without the `Closes #<n>` trailer, suggest closing it with a comment (`gh api repos/<owner>/<repo>/issues/<n>/comments -f body=...`) followed by `gh api -X PATCH repos/<owner>/<repo>/issues/<n> -f state=closed -f state_reason=completed`.
 
 ### 11. Stale Claude commands/bin files (n/a here)
 

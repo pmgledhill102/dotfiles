@@ -199,18 +199,18 @@ says nothing about age or owner — `~/.agents/.bootstrap-manifest` lists ours.
 
 ### `gh` is a property of the setup line
 
-Prefer the GitHub MCP tools; otherwise `gh api repos/{owner}/{repo}/...` (REST) works for reads and issue, PR and comment writes
-on `add_repo`-attached repos, but refuses settings, secrets, variables, alerts, Dependabot, keys, hooks, environments,
-collaborators, contents and `git/refs` writes (use MCP), and `--paginate` (page by hand); GraphQL-backed subcommands
-(`gh issue list`, `gh pr list`, `gh pr view`, search), `/user/*` and `/orgs/*` are blocked. The config sources are private, so a
-link into their `docs/` or issues needs `add_repo`. A denied `add_repo` is the owner's call: ask once, naming the repo and what it
-unlocks, and do not proceed without it. Verify, never assume. Confidently wrong here: **every GitHub request carries credentials,
-even a bare `curl`**, so a 200 says nothing about visibility (read `.private`); **`git push --delete` prints "Everything
-up-to-date" and deletes nothing** (check `git ls-remote --heads`); **a bot command in a comment (`@dependabot rebase`) is
-split with `·` in transit, by MCP and `gh` alike**: ask the owner to post it. `gh`-backed helpers report `gh-unavailable` or
-`gh-unauthorized`: say what was not gathered, never a clean result; a skill's `gh` command names the *operation*, so use the MCP
-call. `claude-code-remote` works here; judge it by what a call returns, not by which kind of session you are. On an
-approval-binding failure (anthropics/claude-code#90127, reported for child sessions), fall back to event-driven wakes via `github`.
+No GitHub MCP server here: use `gh api repos/{owner}/{repo}/...` REST on `add_repo`-attached repos, for reads and issue, label, sub-issue,
+blocked-by, PR and comment writes; CI is `commits/{sha}/check-runs`, review threads `pulls/{n}/ccr/`. It refuses settings, secrets,
+variables, alerts, Dependabot, keys, hooks, environments, collaborators, contents and `git/refs` writes (`git push` from a clone instead),
+and `--paginate` (page by hand); GraphQL, so all porcelain (`gh issue`, `gh pr`, search), `/user/*` and `/orgs/*` are blocked. Pick
+listing fields with `--jq`, never bodies. The config sources are private, so a link into their `docs/` or issues needs `add_repo`. A
+denied `add_repo` is the owner's call: ask once, naming the repo and what it unlocks, and do not proceed without it. Verify, never assume.
+Confidently wrong here: **every GitHub request carries credentials, even a bare `curl`**, so a 200 says nothing about visibility (read
+`.private`); **`git push --delete` prints "Everything up-to-date" and deletes nothing** (check `git ls-remote --heads`); **a bot command
+in a comment (`@dependabot rebase`) is split with `·` in transit**: ask the owner to post it. `gh`-backed helpers report `gh-unavailable`
+or `gh-unauthorized`: say what was not gathered, never a clean result; a skill's `gh` or `mcp__github__*` call names the *operation*: do
+it in REST. `claude-code-remote` works here; judge it by what a call returns, not by which kind of session you are. On an approval-binding
+failure (anthropics/claude-code#90127, reported for child sessions), fall back to event-driven wakes via `github`.
 
 ## Claude Code adapter
 
@@ -220,12 +220,6 @@ would be meaningless to Codex or OpenCode — Claude Code tool names, and the
 MCP servers configured on this surface.
 
 Anything portable belongs in the core fragment, not here.
-
-### GitHub MCP
-
-- **Prefer `mcp__github__*` tools over the `gh` CLI for all GitHub operations** when the GitHub MCP server is connected. Only fall back to `gh` if the MCP server is unavailable or a specific capability is missing
-- **Three of them overflow the context limit unless called carefully.** `list_issues` must always be given `fields` — `["number", "title", "labels", "assignees", "state"]` costs around 750 tokens for a 36-issue repo, where an unfiltered call blows the limit somewhere past roughly 25 issues; never add `body`. One page of it is not the full list a dedup needs: filter server-side with `labels` to the candidate's `type:` label, or page to exhaustion via `pageInfo.endCursor`/`after`. `list_pull_requests` takes `fields` too: give it one and never include `body`, and pull detail for a single PR with `pull_request_read`. Their `state` values also differ in case — `list_issues` takes `"OPEN"`, `list_pull_requests` takes `"open"`. `issue_read` with method `get_sub_issues` has no field filter either, and every row carries a full body plus a full `repository` object, so `perPage` bounds the page but cannot make a row cheap; to count children, a plain `get` on the parent returns `sub_issues_summary` without fetching any
-- **`gh` commands written into a skill or slash command are illustrative, not prescriptive.** Use the `mcp__github__*` equivalent when the MCP server is connected; fall back to `gh` where the MCP server is unavailable and `gh` is present. Which of the two exists is a property of the surface, so the environment fragment states it rather than this one. A literal command in an instruction otherwise overrides this preference at execution time, which is how a session ends up doing every discretionary GitHub op through MCP and every skill-driven one through the CLI
 
 ### Editing files
 

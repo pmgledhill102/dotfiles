@@ -36,24 +36,18 @@ surface it is running on, and nothing below describes a machine this is not.
 ~/.claude/bin/<script>
 ```
 
-**How GitHub is reached: the MCP server, not `gh`.** The gather script's
-GitHub issue sections do not work on this surface and are not expected to.
-`gh` is either absent or, on an Anthropic-hosted sandbox, present but unable to
-list issues: `gh issue list` goes through GraphQL, which the egress proxy
-blocks for every Claude Code session. Repo-scoped REST paths are a separate
-lane, and the proxy has both 403ed them
-([#273](https://github.com/pmgledhill102/agentic-coding-config/issues/273),
-[#276](https://github.com/pmgledhill102/agentic-coding-config/issues/276)) and
-allowed them, so the script's REST probe may pass. The script probes GraphQL
-separately before the issue sections run, so here they return a
-`gh-unavailable` / `gh-unauthorized` sentinel and never usable data — the
-GitHub MCP server is the route for issue data (`gh api` REST is repo-scoped and works, but the listing subcommands are GraphQL-backed).
+**How GitHub is reached: `gh api` REST, not `gh` porcelain.** There is no
+GitHub MCP server on this surface. The gather script's GitHub issue sections do
+not work here and are not expected to: `gh issue list` goes through GraphQL,
+which the egress proxy blocks for every Claude Code session. Repo-scoped REST
+paths are a separate lane that does work (`gh api repos/{owner}/{repo}/...`).
+The script probes GraphQL separately before the issue sections run, so here
+they return a `gh-unavailable` / `gh-unauthorized` sentinel and never usable
+data.
 
 That is a settled property of the container, not a failure to detect. Step 1
-therefore issues the MCP queries as ordinary work of its own, rather than
-waiting to see a sentinel and recovering from it. Tool names below are Claude
-Code's spelling (`mcp__github__list_issues`); a client that namespaces MCP
-tools differently is naming the same server and the same tool.
+therefore issues the REST query as ordinary work of its own, rather than
+waiting to see a sentinel and recovering from it.
 
 **No chezmoi here.** `cloud/bootstrap.sh` wrote most of `~/.claude/` at build
 time and the platform launcher writes there too, so there is no source tree to
@@ -101,10 +95,10 @@ From gather section `repo_archived`.
 Everything starts with one script call. The pre-flight check is inside it — including working out which repo this session is in when cwd is their parent — so
 this command makes **no standalone Bash calls before the gather**.
 
-### 1. Gather state (Tier 1 — one script call, one MCP call)
+### 1. Gather state (Tier 1 — one script call, one REST query)
 
 Two things run here: the gather script, which answers everything local, and one
-GitHub MCP query, which answers everything about issues. Neither substitutes for
+GitHub REST query, which answers everything about issues. Neither substitutes for
 the other, and both always run.
 
 **(a) The gather script.** It does `git fetch --all --prune --tags` first, resolves the repo's default branch, then fans out its read-only queries in parallel. The script compacts each section's output to keep model-visible context cost low: `fetch`'s body is suppressed on success. Default-branch CI is deliberately **not** gathered here — see step 4 for why, and for the on-demand alternative.
@@ -131,21 +125,25 @@ Output is a sectioned stream. Each section starts with `===<name> (exit=<N>)===`
 | `bootstrap_currency` | 5b, 7 | `state=failed` = the bootstrap died partway and the container is missing an unknown subset of its toolkit; report it first, alone, and above everything else, quoting `step=`, `exit_code=` and `log=`. `state=current` = silent skip. `state=no-manifest` = a container built before manifests existed; silent, and it self-heals when the snapshot next expires. `state=pinned` names the ref the environment froze to — report only if something else looks stale. `state=behind` gives `installed=`, `head=` and a `remedy=` line: surface it, because everything the container ships is that old. `state=unknown` = the ref could not be resolved (no network); mention once, do not retry. A `degraded=` line may accompany any of these and names Tier 2 capabilities that did not install — the toolkit is fine, a toolchain is missing; surface it under Needs attention. |
 | `conformance` | 5d, 7 | Always exit 0; the verdict is the first line's `state=`. `ok` and `not-applicable` (a surface the matrix has no entries for, e.g. Codex) are silent. `mismatch` is followed by `FAIL <id> observed=… expected=…` blocks, each with an `invalidates:` line; `unproven`, `unknown` and `invalid` by one line per entry. `state=absent` = a container older than the helper; silent. |
 
-**(b) The issue query.** One MCP call answers both issue sections of the brief.
-Send it as soon as you have `<owner>/<repo>` — from the `---origin---` line above, or
-from what you already know about the session, in which case it can go in the
-same message as the script:
+**(b) The issue query.** One REST listing answers every issue section of the
+brief. Send it as soon as you have `<owner>/<repo>` — from the `---origin---`
+line above, or from what you already know about the session, in which case it
+can go in the same message as the script, with the login lookup beside it:
 
-```text
-mcp__github__list_issues(owner, repo, state: "OPEN", perPage: 100,
-                         fields: ["number", "title", "labels", "assignees", "state",
-                                 "updated_at"])
+```sh
+gh api "repos/<owner>/<repo>/issues?state=open&per_page=100&page=1" --jq '.[]
+  | select(.pull_request == null)
+  | [.number, ([.labels[].name] | join(",")), ([.assignees[].login] | join(",")),
+     .issue_dependencies_summary.blocked_by, .updated_at[:10], .title] | @tsv'
+gh api user --jq .login
 ```
 
-`fields` is what keeps this affordable: the full response for a 36-issue repo is
-around 750 tokens, where an unfiltered one is orders of magnitude larger. Do not
-omit it, and do not add `body`. `updated_at` is one short string per row; it is
-what the brief turns into each row's age.
+The `--jq` projection is what keeps this affordable: a 60-issue repo comes back
+in under 9 KB, where the raw page carries every body. Do not drop it, and do
+not add `.body`. The endpoint returns pull requests too, which is what the
+`select` removes. It pages by hand (`--paginate` is refused): when the page held
+100 rows before the `select`, fetch `page=2`, and so on. One row per issue,
+tab-separated: number, labels, assignees, open blockers, last update, title.
 
 From that one response:
 
@@ -157,24 +155,18 @@ From that one response:
 - **Needs another place** — the issues labelled `needs: local` or
   `needs: decision`, counted per label for the brief. This surface cannot move
   either kind, so they are a count, not rows.
-- **Ready to pick up** — every returned issue, sorted by its `P0`–`P4` label
-  (`-` when it has none), top 5 into the brief. Exclude the `Bundle:` rows,
-  which have their own section and would otherwise appear twice, and the
-  `needs:` rows, which a session here would pick and then stop on.
+- **Ready to pick up** — every returned issue with no open blocker (the fourth
+  field is `0`), sorted by its `P0`–`P4` label (`-` when it has none), top 5
+  into the brief. Exclude the `Bundle:` rows, which have their own section and
+  would otherwise appear twice, and the `needs:` rows, which a session here
+  would pick and then stop on. The blocker count is direct blocks only, the
+  same as `-is:blocked` on the `gh` route.
 - **In progress** — the same list filtered client-side to issues whose
-  `assignees` include the authenticated login. `mcp__github__get_me` supplies
-  that login and can be sent in the same message; on a personal repo the owner
-  is the same person. Verified on a live sandbox 2026-08-21: 36 open issues
-  came back in one page with `assignees` populated
-  ([#277](https://github.com/pmgledhill102/agentic-coding-config/issues/277)).
+  assignees include the login `gh api user` returned; on a personal repo the
+  owner is the same person.
 
-**The one thing this query cannot express** is `-is:blocked`, which the `gh`
-route uses to drop blocked issues. So the ready list here is **unfiltered for
-blocks** and the brief must say so (step 7) rather than presenting it as a
-filtered ready list. Everything else is equivalent.
-
-If the MCP server is unavailable too, both brief lines read `n/a (no GitHub
-route)`. An unchecked list must never render as "none".
+If the REST call fails too, both brief lines read `n/a (no GitHub route)`. An
+unchecked list must never render as "none".
 
 Rules for interpreting the script's exit codes:
 
@@ -212,12 +204,19 @@ Don't switch branches outside of the auto-switch case above.
 
 ### 4. CI status — on demand, not gathered (Tier 1)
 
-**Default-branch CI is deliberately not fetched at session start (#273).** It was the least-actionable line in the brief — a gated default branch is rarely red, and a push surfaces a break within one cycle anyway — yet the most expensive to gather: the only route on a surface without `gh` is `mcp__github__actions_list`, which dumps every workflow run unreduced (~104K tokens, enough to overflow context) because it has no server-side field selection. Paying that every session to pre-answer a question nobody usually acts on is the opposite of what this gather is for.
+**Default-branch CI is deliberately not fetched at session start (#273).** It was the least-actionable line in the brief — a gated default branch is rarely red, and a push surfaces a break within one cycle anyway — yet it costs a call and a reduction every session. Paying that to pre-answer a question nobody usually acts on is the opposite of what this gather is for.
 
 So the brief carries no CI line. When CI status actually matters — you are about to build on the default branch and want to know it is green, or you are checking a PR you just pushed — query it **scoped, on demand**:
 
-- **A specific PR** (the common case): `mcp__github__pull_request_read` with method `get_check_runs` (GitHub Actions report as check runs, not the legacy combined status, so `get_status` shows `total_count: 0` and is the wrong call here). One PR's check runs are a few KB — summarise to pass/fail counts and surface only failures.
-- **The default branch with no PR**: the head commit's checks via the same tool against the relevant PR, or `mcp__github__actions_list` filtered to a single workflow if you genuinely need the repo-wide picture — but reach for that only when asked, given its cost.
+- **A specific PR** (the common case): its head commit's check runs. GitHub Actions report as check runs, not the legacy combined status, so `commits/<sha>/status` shows `total_count: 0` and is the wrong call. One PR's check runs are a few KB — summarise to pass/fail counts and surface only failures:
+
+  ```sh
+  sha=$(gh api repos/<owner>/<repo>/pulls/<n> --jq .head.sha)
+  gh api "repos/<owner>/<repo>/commits/$sha/check-runs?per_page=100" \
+    --jq '.check_runs[] | [.name, .status, .conclusion, .html_url] | @tsv'
+  ```
+
+- **The default branch with no PR**: the same `check-runs` call against `origin/<default>`'s head SHA.
 
 ### 5. Recent merges to `<default>` (Tier 1 — surface)
 
@@ -442,7 +441,7 @@ Ready bundles:                                      (omit when none)
 In progress (assigned to you):
   #<n>  P<pri>  <title>   (<age>)  (or "none")
 
-Open issues (blocked filter unavailable):
+Ready to pick up next:
   #<n>  P<pri>  <title>   (<age>)  (top 5 by priority; or "none — backlog empty")
   …
   <N> issues need a local session (not listed above); <M> need a decision from you.
@@ -479,10 +478,10 @@ Rules:
 - Sections with nothing to say collapse to a single `none` line; "Needs attention" is omitted entirely when empty.
 - **Rows in the issue list are open issues, which describe the world when they were filed.** Before acting on one — or citing it as a reason something will fail — verify its premises against current source. An issue is often fixed by adjacent work that never referenced it, and a body can be reversed by its own newest comment, so read the comments before implementing.
 - Each issue row ends with its age, `(<N>d)` — whole days since `updated_at`. A row untouched for more than about 14 days is the one the verify-premises rule above most likely applies to: apply it before presenting that row as the next thing to work on.
-- The issue list is titled **"Open issues (blocked filter unavailable)"**, not "Ready to pick up next". That is not a cosmetic difference: the query in step 1(b) cannot express `-is:blocked`, so some rows may be blocked. Titling it as a ready list would assert a filter that was never applied. Sort by priority label (P0 first, `-` last), emit the top 5, and check an issue's blockers before claiming it.
-- **"Ready bundles" comes first among the work sections**, above "In progress" and "Open issues". That ordering is the point of the section: a bundle is triaged and verified work, where the open-issue list below it is neither. Sourced from the `Bundle:`-titled rows of step 1(b)'s response, and omitted entirely when there are none.
+- "Ready to pick up next" is the open issues with no open blocker from step 1(b). Sort by priority label (P0 first, `-` last) and emit the top 5. The filter is direct blocks only, so check an issue's blockers before claiming it.
+- **"Ready bundles" comes first among the work sections**, above "In progress" and "Ready to pick up next". That ordering is the point of the section: a bundle is triaged and verified work, where the lists below it are neither. Sourced from the `Bundle:`-titled rows of step 1(b)'s response, and omitted entirely when there are none.
 - The `needs:` line closes the issue list and is a count only: `needs: local` and `needs: decision` issues are never rows here, because this surface cannot move them. Drop a clause whose count is 0.
-- "In progress" is the same response filtered client-side to the authenticated login. Report the real answer — including `none` when the filter genuinely returned nothing. It reads `n/a (no GitHub route)` **only** when the MCP call itself failed.
+- "In progress" is the same response filtered client-side to the authenticated login. Report the real answer — including `none` when the filter genuinely returned nothing. It reads `n/a (no GitHub route)` **only** when the REST call itself failed.
 - "Recent merges" is sourced from gather section `recent_main_commits`. Omit the entire section when `count=0`.
 - "Parallel work" is sourced from gather section `unmerged_branches` (step 5c). Omit it when `count=0`. Where a branch touches more paths than fit on its line, name the ones in this session's working set first, then `+<k> more`. An overlap with the working set is never only a row here — it also gets its own "Needs attention" line, because that is the line that stops a duplicate edit.
 - If the repo has no GitHub origin, drop both issue sections silently (the brief still shows git lines).
