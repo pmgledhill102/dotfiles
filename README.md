@@ -360,7 +360,8 @@ Each personal workstation can hold its own telemetry write key. On apply,
 `run_after_setup-claude-telemetry.sh` looks for a Bitwarden Login item named
 `claude-telemetry workstation-<host>`, where `<host>` is the Mac's
 `scutil --get LocalHostName` (elsewhere `hostname -s`), lowercased with
-anything outside `a-z0-9-` replaced by `-`. Its password is the key and its first URI is the ingest's base URL; the script writes them to
+anything outside `a-z0-9-` replaced by `-`, plus `-wsl` on WSL so it never
+shares a key with Windows on the same PC. Its password is the key and its first URI is the ingest's base URL; the script writes them to
 `~/.config/claude/telemetry/{key,url}` at mode 0600, and `.zshrc` then exports
 `CLAUDE_CODE_ENABLE_TELEMETRY` and `OTEL_EXPORTER_OTLP_ENDPOINT`. It fetches
 only from an interactive `chezmoi apply`, and only until the files exist. A
