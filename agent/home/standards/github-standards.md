@@ -155,11 +155,13 @@ into every open PR that has auto-merge armed and is behind it. Parallel PRs
 then land one after another with nobody clicking **Update branch**.
 
 - **Arming auto-merge is the approval.** The ruleset requires no approving
-  review, so an armed PR merges as soon as its checks pass. An agent never
-  arms auto-merge on its own pull request, because that would be an agent
-  merging its own work. Dependabot's patch and minor bumps are the one
-  standing exception, armed by their own workflow under the gates in
-  [Dependabot](#dependabot).
+  review, so an armed PR merges as soon as its checks pass. An agent arms
+  its own pull request at title and description depth, where CI is the gate;
+  at diff depth, or in a repo whose `AGENTS.md` says `Merge: owner only`, the
+  owner arms or merges it
+  ([ADR-0025](https://github.com/pmgledhill102/dotfiles/blob/main/agent/adrs/0025-review-depth-sets-the-workflow.md) section 4).
+  Dependabot's patch and minor bumps are armed by their own workflow under
+  the gates in [Dependabot](#dependabot).
 - **It pushes with `AUTOMERGE_PAT`, never `GITHUB_TOKEN`.** A push made with
   `GITHUB_TOKEN` starts no `pull_request` workflow, so the required checks
   would never run on the updated head and the PR would wait forever. A

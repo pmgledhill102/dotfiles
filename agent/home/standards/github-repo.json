@@ -186,7 +186,7 @@
             {
               "id": "updates-only-armed-prs",
               "pattern": "auto_merge\\s*!=\\s*null",
-              "why": "arming is the owner's approval. Updating an unarmed PR spends a CI run nobody approved, and merges the base into a branch someone may be rewriting."
+              "why": "arming is the approval (an agent at title and description depth, the owner at diff depth). Updating an unarmed PR spends a CI run nobody approved, and merges the base into a branch someone may be rewriting."
             },
             {
               "id": "skips-fork-heads",

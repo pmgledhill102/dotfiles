@@ -1,6 +1,7 @@
 # ADR-0017: Agent identity, repository guardrails, and access control as code
 
-- **Status**: Proposed (2026-08-16)
+- **Status**: Proposed (2026-08-16); [The gate](#the-gate) superseded by
+  ADR-0025 section 4 (2026-12-06, [#929](https://github.com/pmgledhill102/agentic-coding-config/issues/929))
 - **Date**: 2026-08-16
 - **Tags**: security, github, agents, identity, access-control
 - **Scope**: user (applies to all personal repos and agent surfaces)
@@ -66,6 +67,15 @@ client-side rules bind only the cooperative.** Everything in
 `settings.json` and `home/bin/*` is the second kind.
 
 ## The gate
+
+> **Superseded (2026-12-06).** A human decision point on every change no
+> longer holds. At title and description depth an agent arms auto-merge on
+> its own pull request and CI is the gate
+> ([ADR-0025](0025-review-depth-sets-the-workflow.md) section 4). The gate
+> below now covers diff depth only, and there it is a rule the agent follows,
+> not one GitHub enforces: with one identity, GitHub cannot hold a diff-depth
+> pull request back (code owners would need a second). The options and the
+> decision below are otherwise unchanged and still Proposed.
 
 The requirement is a human decision point on every change reaching
 `main`. The mechanism is negotiable — a submitted approval, a merge

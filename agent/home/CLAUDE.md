@@ -66,16 +66,16 @@ and guessing "not mine" in my own quietly drops every standard.
 
 ### Git Workflow
 
-- Every change goes on a feature branch and through a pull request, never straight to main; delete the branch on merge
+- Every change goes on a feature branch and through a pull request, never straight to main; delete the branch on merge. This standing instruction is the request to open one
 - **One exception**: a journal entry, which the `retrospective` skill writes straight to the default branch of `paul-context`
 - **Propose a review depth on every pull request** ([ADR-0025](https://github.com/pmgledhill102/dotfiles/blob/main/agent/adrs/0025-review-depth-sets-the-workflow.md)): one label or, where the repo lacks them, a `Review depth: <depth>` line at the top of the body, under any `Closes` line. When two depths fit, propose the deeper
   - `review: title`: the title states the whole change and CI can verify it, as with a dependency bump or a typo. A short body
   - `review: description`: the description states the change in full and CI covers it: what changed, why, how it was verified
   - `review: diff`: always for Terraform, IAM, CI workflows and secret handling; also logic CI cannot fully verify, anything hard to reverse, anything you are unsure of. The body opens with an unticked `- [ ] I read the diff`, which you never tick, and adds a reading order, the risky parts, what is untested, and the owner's steps around the merge
 - Title-depth and description-depth changes from one session may share a pull request, listed one per line, at the deepest depth among them. A diff-depth change gets its own
-- **Merge method: merge commits only.** Squash and rebase are disabled at the repository, because both rewrite a branch's commits to new SHAs and squash also drops commit-message trailers, so a `Closes #N` in a commit silently fails to close its issue. Where a branch has fixup commits, clean it up with `git rebase -i` before merging rather than re-enabling squash. `git bisect` can descend into a commit that never passed CI on its own: use `git bisect --first-parent`, and `git log --first-parent` for the PR-level view ([why](https://github.com/pmgledhill102/dotfiles/blob/main/agent/home/standards/github-standards.md#merge-methods))
-- Watch CI until it passes. Under a strict up-to-date ruleset, run it only on the PR that merges next ([merge-queue discipline](https://github.com/pmgledhill102/agentic-coding-config/blob/main/context/rules/merge-queue.md))
-- **The owner merges.** Merge only the pull request he names, when he asks in this session. Never approve one
+- **Merge commits only**: squash and rebase are off at the repository, so clean fixup commits with `git rebase -i` before merge; use `--first-parent` for bisect and log ([why](https://github.com/pmgledhill102/dotfiles/blob/main/agent/home/standards/github-standards.md#merge-methods))
+- Watch CI until it passes; auto-merge fires on green, so if CI fails, fix it or disarm. On a PR not armed for auto-merge, under a strict up-to-date ruleset, run it only on the PR that merges next ([merge-queue discipline](https://github.com/pmgledhill102/agentic-coding-config/blob/main/context/rules/merge-queue.md))
+- **Auto-merge by depth.** At title and description depth, arm auto-merge on your own pull request once it is open, with the merge-commit method; the ruleset merges it when CI is green. At diff depth the owner merges: merge only the pull request he names, when he asks in this session. The owner merges everything in a repo without a required-checks ruleset, and in one whose `AGENTS.md` says `Merge: owner only`: check for that line before arming
 - Before pushing follow-up commits to a PR branch — or stating its state, or asking anything premised on it — check the PR is still open **now**, not from an earlier read. The owner often merges while work continues: if it has merged, create a new branch and PR instead
 
 ### Work Tracking

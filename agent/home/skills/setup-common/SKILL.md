@@ -590,8 +590,9 @@ The standard ruleset requires branches to be up to date before merging, so every
 #
 # For each open PR into main, from this repo, with auto-merge armed and
 # behind main, it calls the update-branch API, which merges main into the
-# PR head with a merge commit. Arming auto-merge is the owner's approval;
-# this workflow never arms or merges anything itself.
+# PR head with a merge commit. Arming auto-merge is the approval: an agent
+# arms its own title- and description-depth PRs, and the owner arms diff
+# depth (ADR-0025). This workflow never arms or merges anything itself.
 #
 # It authenticates with AUTOMERGE_PAT, not GITHUB_TOKEN: a push made with
 # GITHUB_TOKEN does not trigger pull_request workflows, so the required
@@ -731,7 +732,7 @@ If the repo has a `cspell.json`, add `agentic` to its `words` list in the same c
 
 It needs the Actions copy of the `AUTOMERGE_PAT` from 8d. It uses only the runner's preinstalled `gh`, so there is no action to pin. If the repo's default branch is not `main`, change the two `branches:` filters, the `base=` query and the `compare/` base. The comments and log messages say `main` too, but changing them is cosmetic.
 
-**Arming auto-merge is the approval** on a repo with this workflow: the ruleset requires no review, so an armed PR merges once its checks pass. Never arm auto-merge on a PR you opened yourself; that would be an agent merging its own work.
+**Arming auto-merge is the approval** on a repo with this workflow: the ruleset requires no review, so an armed PR merges once its checks pass. An agent arms its own PR only at title or description depth, never at diff depth, and never in a repo whose `AGENTS.md` says `Merge: owner only`.
 
 The reasons behind each property are in [github-standards.md](../../standards/github-standards.md#keeping-armed-prs-current), and the properties themselves are declared in [`home/standards/github-repo.json`](../../standards/github-repo.json) under the `automerge` tier's `files` block, the same arrangement as 8c. Change the sample above and the spec in the same PR.
 

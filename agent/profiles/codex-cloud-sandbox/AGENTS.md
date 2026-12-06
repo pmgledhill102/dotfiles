@@ -72,19 +72,19 @@ and guessing "not mine" in my own quietly drops every standard.
 
 ### Git Workflow
 
-- Every change goes on a feature branch and through a pull request, never straight to main; delete the branch on merge
+- Every change goes on a feature branch and through a pull request, never straight to main; delete the branch on merge. This standing instruction is the request to open one
 - **One exception**: a journal entry is written to `paul-context/journal/` on the default branch directly, never through a branch or PR. It is append-only content into a single-author repo with no CI, already reviewed in the retro that wrote it, so a PR would mean reviewing your own journal entry. It holds from a session assigned a branch in another repo, because that assignment governs the repo the session works in, not `paul-context`. A session whose assigned branch is in `paul-context` itself uses that branch and its PR instead. Only a journal file qualifies; any other `paul-context` change takes the rule above. The `retrospective` skill writes entries this way, and `promote-journal-inbox` drains drafts left by its fallback
 - **Propose a review depth on every pull request** ([ADR-0025](https://github.com/pmgledhill102/dotfiles/blob/main/agent/adrs/0025-review-depth-sets-the-workflow.md)): one label or, where the repo lacks them, a `Review depth: <depth>` line at the top of the body, under any `Closes` line. When two depths fit, propose the deeper
   - `review: title`: the title states the whole change and CI can verify it, as with a dependency bump or a typo. A short body
   - `review: description`: the description states the change in full and CI covers it: what changed, why, how it was verified
   - `review: diff`: always for Terraform, IAM, CI workflows and secret handling; also logic CI cannot fully verify, anything hard to reverse, anything you are unsure of. The body opens with an unticked `- [ ] I read the diff`, which you never tick, and adds a reading order, the risky parts, what is untested, and the owner's steps around the merge
 - Title-depth and description-depth changes from one session may share a pull request, listed one per line, at the deepest depth among them. A diff-depth change gets its own
-- **Merge method: merge commits only.** Squash and rebase are disabled at the repository, because both rewrite a branch's commits to new SHAs and squash also drops commit-message trailers, so a `Closes #N` in a commit silently fails to close its issue. Where a branch has fixup commits, clean it up with `git rebase -i` before merging rather than re-enabling squash. `git bisect` can descend into a commit that never passed CI on its own: use `git bisect --first-parent`, and `git log --first-parent` for the PR-level view ([why](https://github.com/pmgledhill102/dotfiles/blob/main/agent/home/standards/github-standards.md#merge-methods))
-- Watch CI until it passes. **Under a strict "require branches to be up to date" ruleset, run CI only on the PR that merges next.** A run counts only if the PR is still level with `main` when it merges, so running, re-running or pressing "Update branch" on any other PR spends minutes on a run that will be thrown away. Separate repos are separate queues: progress them in parallel.
+- **Merge commits only**: squash and rebase are off at the repository, so clean fixup commits with `git rebase -i` before merge; use `--first-parent` for bisect and log ([why](https://github.com/pmgledhill102/dotfiles/blob/main/agent/home/standards/github-standards.md#merge-methods))
+- Watch CI until it passes; auto-merge fires on green, so if CI fails, fix it or disarm. **Under a strict "require branches to be up to date" ruleset, run CI only on the PR that merges next.** An armed PR is exempt where `update-auto-merge-prs` runs, which keeps it level. A run counts only if the PR is still level with `main` when it merges, so running, re-running or pressing "Update branch" on any other PR spends minutes on a run that will be thrown away. Separate repos are separate queues: progress them in parallel.
   **Check it is level first:** before re-running CI, read `behind_by` from `compare/main...<head>`. If it is not 0, update the branch instead, which starts a fresh run, so do not also re-run.
   **Expect an auto-merge to cut in:** Dependabot and other auto-merged PRs can land between an update and its run, so read `behind_by` again when CI finishes, before saying the PR is ready.
   **A just-merged PR can read as unmerged** for a minute or more: wait and read again in an until-loop, not a chain of sleeps, before reporting it unmerged. That is the read-back rule, applied to merges.
-- **The owner merges.** Merge only the pull request he names, when he asks in this session. Never approve one
+- **Auto-merge by depth.** At title and description depth, arm auto-merge on your own pull request once it is open, with the merge-commit method; the ruleset merges it when CI is green. At diff depth the owner merges: merge only the pull request he names, when he asks in this session. The owner merges everything in a repo without a required-checks ruleset, and in one whose `AGENTS.md` says `Merge: owner only`: check for that line before arming
 - Before pushing follow-up commits to a PR branch — or stating its state, or asking anything premised on it — check the PR is still open **now**, not from an earlier read. The owner often merges while work continues: if it has merged, create a new branch and PR instead
 
 ### Work Tracking
@@ -198,20 +198,7 @@ every cloud sandbox, and WSL (ADR-0020).
 ## Cloud sandbox
 
 True only in an **ephemeral cloud sandbox**; the durable-machine fragment is
-never composed into one — see ADR-0018 principle 5 and ADR-0020.
-
-### This container is the whole environment
-
-There is no chezmoi here, and `~/.claude/` is not chezmoi-managed.
-`cloud/bootstrap.sh` writes most of it at build time, but the platform
-launcher writes there too and refreshes its files each session, so presence
-says nothing about age or owner — `~/.agents/.bootstrap-manifest` lists ours.
-
-- **A session may start in the parent of its attached repos**, which are the subject:
-  list and `git grep` them for the topic before answering from live probes or memory.
-- **One assigned branch, many pull requests: ask once for suffixed branches.** Where the harness allows pushing one branch per repo,
-  the first time work needs a PR of its own (a diff-depth change, a change after review), ask once for `<assigned-branch>-<topic>`
-  branches, one per PR, for the rest of the session. Never push one unasked, nor add an unrelated change to an open PR to avoid asking.
+never composed into one — see ADR-0018 principle 5 and ADR-0020. It holds for every provider; Claude's harness adds `provider-claude-ephemeral`.
 
 ### Capabilities available here
 
@@ -221,27 +208,13 @@ says nothing about age or owner — `~/.agents/.bootstrap-manifest` lists ours.
   GCP" but **"I am about to assert something about live GCP state"**.
 - **Skills delivered by the bootstrap** are the whole set — absent here means
   held back deliberately, not lost. Say so rather than improvising.
-- **Docker** builds here go through the egress proxy: read `sandbox-docker` first.
-- **A blocked host is not a dead end.** Ask for it: the proxy takes the new
-  domain within seconds, though `WebFetch` may keep refusing until the session
-  resumes, so retry with `curl` first. Re-test recorded blocks; they age badly.
-- **`AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY` may be the literal `proxy-injected`**:
-  the proxy cannot SigV4-sign, so check the key's shape before diagnosing IAM.
+- **A recorded host block ages badly**: re-test it before relying on it.
 
-### `gh` is a property of the setup line
+### GitHub from a sandbox
 
-No GitHub MCP server here: use `gh api repos/{owner}/{repo}/...` REST on `add_repo`-attached repos, for reads and issue, label, sub-issue,
-blocked-by, PR and comment writes; CI is `commits/{sha}/check-runs`, review threads `pulls/{n}/ccr/`. It refuses settings, secrets,
-variables, alerts, Dependabot, keys, hooks, environments, collaborators, contents and `git/refs` writes (`git push` from a clone instead),
-and `--paginate` (page by hand); GraphQL, so all porcelain (`gh issue`, `gh pr`, search), `/user/*` and `/orgs/*` are blocked. Pick
-listing fields with `--jq`, never bodies. The config sources are private, so a link into their `docs/` or issues needs `add_repo`. A
-denied `add_repo` is the owner's call: ask once, naming the repo and what it unlocks, and do not proceed without it. Verify, never assume.
-Confidently wrong here: **every GitHub request carries credentials, even a bare `curl`**, so a 200 says nothing about visibility (read
-`.private`); **`git push --delete` prints "Everything up-to-date" and deletes nothing** (check `git ls-remote --heads`); **a bot command
-in a comment (`@dependabot rebase`) is split with `·` in transit**: ask the owner to post it. `gh`-backed helpers report `gh-unavailable`
-or `gh-unauthorized`: say what was not gathered, never a clean result; a skill's `gh` or `mcp__github__*` call names the *operation*: do
-it in REST. `claude-code-remote` works here; judge it by what a call returns, not by which kind of session you are. On an approval-binding
-failure (anthropics/claude-code#90127, reported for child sessions), fall back to event-driven wakes via `github`.
+Arm auto-merge with the `merge` method; `squash` and `rebase` are disabled. Pick listing fields with `--jq`, never bodies.
+**Every GitHub request carries credentials, even a bare `curl`**, so a 200 says nothing about visibility (read `.private`).
+`gh`-backed helpers report `gh-unavailable` or `gh-unauthorized`: say what was not gathered, never a clean result.
 
 ## Codex adapter
 
@@ -272,9 +245,9 @@ reaches from the other direction.
 
 ### GitHub operations
 
-The `mcp__github__*` tools named in the Claude adapter do not exist here; where
-a skill names one, the `gh` equivalent beside it applies. Check `command -v gh`
-first: the cloud bootstrap installs none for the Codex cloud profile.
+The `mcp__github__*` tools a skill names do not exist here: a skill's GitHub call names the *operation*, so use the `gh` equivalent,
+or the task's other GitHub access, or say it was not done; a PR you cannot arm is the owner's to merge. Nothing ties a Codex task to
+the repo it started on, so the cross-repo rule and `Merge: owner only` are the only boundary.
 
 ### Hooks
 

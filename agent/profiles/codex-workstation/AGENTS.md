@@ -72,19 +72,19 @@ and guessing "not mine" in my own quietly drops every standard.
 
 ### Git Workflow
 
-- Every change goes on a feature branch and through a pull request, never straight to main; delete the branch on merge
+- Every change goes on a feature branch and through a pull request, never straight to main; delete the branch on merge. This standing instruction is the request to open one
 - **One exception**: a journal entry is written to `paul-context/journal/` on the default branch directly, never through a branch or PR. It is append-only content into a single-author repo with no CI, already reviewed in the retro that wrote it, so a PR would mean reviewing your own journal entry. It holds from a session assigned a branch in another repo, because that assignment governs the repo the session works in, not `paul-context`. A session whose assigned branch is in `paul-context` itself uses that branch and its PR instead. Only a journal file qualifies; any other `paul-context` change takes the rule above. The `retrospective` skill writes entries this way, and `promote-journal-inbox` drains drafts left by its fallback
 - **Propose a review depth on every pull request** ([ADR-0025](https://github.com/pmgledhill102/dotfiles/blob/main/agent/adrs/0025-review-depth-sets-the-workflow.md)): one label or, where the repo lacks them, a `Review depth: <depth>` line at the top of the body, under any `Closes` line. When two depths fit, propose the deeper
   - `review: title`: the title states the whole change and CI can verify it, as with a dependency bump or a typo. A short body
   - `review: description`: the description states the change in full and CI covers it: what changed, why, how it was verified
   - `review: diff`: always for Terraform, IAM, CI workflows and secret handling; also logic CI cannot fully verify, anything hard to reverse, anything you are unsure of. The body opens with an unticked `- [ ] I read the diff`, which you never tick, and adds a reading order, the risky parts, what is untested, and the owner's steps around the merge
 - Title-depth and description-depth changes from one session may share a pull request, listed one per line, at the deepest depth among them. A diff-depth change gets its own
-- **Merge method: merge commits only.** Squash and rebase are disabled at the repository, because both rewrite a branch's commits to new SHAs and squash also drops commit-message trailers, so a `Closes #N` in a commit silently fails to close its issue. Where a branch has fixup commits, clean it up with `git rebase -i` before merging rather than re-enabling squash. `git bisect` can descend into a commit that never passed CI on its own: use `git bisect --first-parent`, and `git log --first-parent` for the PR-level view ([why](https://github.com/pmgledhill102/dotfiles/blob/main/agent/home/standards/github-standards.md#merge-methods))
-- Watch CI until it passes. **Under a strict "require branches to be up to date" ruleset, run CI only on the PR that merges next.** A run counts only if the PR is still level with `main` when it merges, so running, re-running or pressing "Update branch" on any other PR spends minutes on a run that will be thrown away. Separate repos are separate queues: progress them in parallel.
+- **Merge commits only**: squash and rebase are off at the repository, so clean fixup commits with `git rebase -i` before merge; use `--first-parent` for bisect and log ([why](https://github.com/pmgledhill102/dotfiles/blob/main/agent/home/standards/github-standards.md#merge-methods))
+- Watch CI until it passes; auto-merge fires on green, so if CI fails, fix it or disarm. **Under a strict "require branches to be up to date" ruleset, run CI only on the PR that merges next.** An armed PR is exempt where `update-auto-merge-prs` runs, which keeps it level. A run counts only if the PR is still level with `main` when it merges, so running, re-running or pressing "Update branch" on any other PR spends minutes on a run that will be thrown away. Separate repos are separate queues: progress them in parallel.
   **Check it is level first:** before re-running CI, read `behind_by` from `compare/main...<head>`. If it is not 0, update the branch instead, which starts a fresh run, so do not also re-run.
   **Expect an auto-merge to cut in:** Dependabot and other auto-merged PRs can land between an update and its run, so read `behind_by` again when CI finishes, before saying the PR is ready.
   **A just-merged PR can read as unmerged** for a minute or more: wait and read again in an until-loop, not a chain of sleeps, before reporting it unmerged. That is the read-back rule, applied to merges.
-- **The owner merges.** Merge only the pull request he names, when he asks in this session. Never approve one
+- **Auto-merge by depth.** At title and description depth, arm auto-merge on your own pull request once it is open, with the merge-commit method; the ruleset merges it when CI is green. At diff depth the owner merges: merge only the pull request he names, when he asks in this session. The owner merges everything in a repo without a required-checks ruleset, and in one whose `AGENTS.md` says `Merge: owner only`: check for that line before arming
 - Before pushing follow-up commits to a PR branch — or stating its state, or asking anything premised on it — check the PR is still open **now**, not from an earlier read. The owner often merges while work continues: if it has merged, create a new branch and PR instead
 
 ### Work Tracking
@@ -294,9 +294,9 @@ reaches from the other direction.
 
 ### GitHub operations
 
-The `mcp__github__*` tools named in the Claude adapter do not exist here; where
-a skill names one, the `gh` equivalent beside it applies. Check `command -v gh`
-first: the cloud bootstrap installs none for the Codex cloud profile.
+The `mcp__github__*` tools a skill names do not exist here: a skill's GitHub call names the *operation*, so use the `gh` equivalent,
+or the task's other GitHub access, or say it was not done; a PR you cannot arm is the owner's to merge. Nothing ties a Codex task to
+the repo it started on, so the cross-repo rule and `Merge: owner only` are the only boundary.
 
 ### Hooks
 

@@ -8,6 +8,10 @@
 - **Amended**: 2026-11-21, section 4: an agent may merge when the owner asks
   it to
   ([#807](https://github.com/pmgledhill102/agentic-coding-config/issues/807))
+- **Amended**: 2026-12-06, section 4: an agent arms auto-merge on its own
+  title-depth and description-depth pull requests; diff depth stays
+  owner-merged
+  ([#929](https://github.com/pmgledhill102/agentic-coding-config/issues/929))
 - **Tags**: workflow, github, review
 - **Scope**: user (applies to all personal repos and agent surfaces)
 
@@ -94,17 +98,30 @@ by judgement like any other change.
   says what is not tested, and lists anything the owner must do before or
   after merging.
 
-### 4. The owner merges
+### 4. Auto-merge by depth
 
-An agent merges only when the owner explicitly asks it to, for the pull
-request he names, in that session. The ask does not carry to other pull
-requests or to later sessions. An agent never approves.
+**At title and description depth, the agent arms auto-merge on its own pull
+request** once it is open, with the merge-commit method, and the ruleset
+merges it when CI is green. Section 1 already names CI as what these depths
+rely on; arming makes CI the gate as well, with no owner step.
 
-This replaces "don't merge your own PRs", which could not be checked: every
-merge is recorded under one account.
+**At diff depth, the owner merges.** An agent merges only when the owner
+explicitly asks it to, for the pull request he names, in that session. The
+ask does not carry to other pull requests or to later sessions. GitHub cannot
+hold a diff-depth pull request back on its own without a second identity
+(ADR-0017), so this half is a rule the agent follows, not a control.
 
-Title-depth pull requests do not merge themselves. The existing automatic
-merging of dependency updates is unchanged.
+**The owner also merges everything** in a repo without a required-checks
+ruleset, where nothing would gate an armed merge, and in a repo whose
+`AGENTS.md` says `Merge: owner only`. That line is how a control-plane repo
+opts out at every depth. It is a soft rule by choice: such a repo keeps
+`allow_auto_merge` on for Dependabot, and GitHub cannot tell an agent-armed
+merge from a Dependabot one.
+
+An agent cannot approve its own pull request: GitHub refuses self-approval,
+and there is one identity. That is a fact, not a rule to follow.
+
+The automatic merging of dependency updates is unchanged.
 
 ### 5. A tracking issue is needed for description and diff depth only
 
@@ -177,8 +194,9 @@ label already says everything.
 
 ### What this does not decide
 
-- Automatic merging of title-depth changes written by an agent. It is deferred
-  until there is a month of labelled pull requests to judge the labelling by.
+- Automatic merging of agent-written changes was deferred here until there
+  was a month of labelled pull requests. It was decided on 2026-12-06, in
+  section 4, without waiting for that count ([#929](https://github.com/pmgledhill102/agentic-coding-config/issues/929)).
 - Any change to which checks are required to merge.
 
 ## Follow-up work
