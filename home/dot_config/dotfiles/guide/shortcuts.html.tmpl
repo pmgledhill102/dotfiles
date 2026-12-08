@@ -133,6 +133,10 @@ pre .c { color: var(--code-dim); }
 }
 .note > p { margin: 0; }
 .note strong { color: var(--warn); }
+.callout {
+  background: var(--panel); border: 1px solid var(--rule); border-left: 3px solid var(--accent);
+  border-radius: 0 10px 10px 0; padding: .75rem 1rem; margin: .3rem 0 0; max-width: 65ch;
+}
 .legend { background: var(--accent-soft); border-radius: 10px; padding: .85rem 1rem; display: flex; flex-direction: column; gap: .4rem; }
 .legend p { margin: 0; }
 [data-only="personal"].hide-profile, [data-only="work"].hide-profile { display: none !important; }
@@ -149,6 +153,7 @@ a { color: var(--accent); }
     <div class="eyebrow">dotfiles · macOS · zsh · Ghostty</div>
     <h1>Mac Shortcut Manual</h1>
     <p class="lede">Everything your dotfiles set up that saves keystrokes, taken from the config itself, not from generic cheat sheets. Items marked <span class="daily">Daily</span> are worth building into habit first. Tick a row once it's become a habit; ticks are saved in this browser only.</p>
+    <p class="callout"><b>Not in here? Try <code>tldr</code>.</b> <code>tldr tar</code>, <code>tldr ffmpeg</code>, <code>tldr find</code>: a handful of worked examples for almost any command, before you reach for <code>man</code> or a search engine.</p>
   </div>
 </header>
 
@@ -181,8 +186,29 @@ a { color: var(--accent); }
         <div class="row" data-id="starstar"><div class="keys"><code>**</code><kbd>tab</kbd></div><div class="what"><b>Fuzzy completion mid-command</b><span><code>code ~/dev/**</code><kbd>tab</kbd>, <code>cd ~/dev/dot**</code><kbd>tab</kbd>, <code>kill -9 **</code><kbd>tab</kbd>, <code>ssh **</code><kbd>tab</kbd>.</span></div><div class="tick"></div></div>
         <div class="row" data-id="rg"><div class="keys"><code>rg text</code></div><div class="what"><b>Search inside files</b><span>ripgrep: recursive, respects .gitignore, very fast. <code>rg -i</code> ignores case, <code>rg -l</code> lists only file names, <code>rg -t py</code> limits to Python.</span></div><div class="tick"></div></div>
         <div class="row" data-id="fd"><div class="keys"><code>fd name</code></div><div class="what"><b>Find files by name</b><span><code>fd '\.tf$' ~/dev</code> finds every Terraform file. <code>fd -H</code> includes hidden files, <code>fd -e md</code> filters by extension.</span></div><div class="tick"></div></div>
+        <div class="row" data-id="rg-fixed"><div class="keys"><code>rg -F '/99'</code></div><div class="what"><b>Search for exact text, not a regex</b><span><code>.</code>, <code>(</code> and <code>*</code> mean themselves, so <code>rg -F '1.99'</code> won't match <code>1x99</code>. <code>-w</code> matches whole words only.</span></div><div class="tick"></div></div>
+        <div class="row" data-id="rg-context"><div class="keys"><code>rg -C 2 text</code></div><div class="what"><b>Show the lines around each match</b><span>Two lines either side. <code>-A</code> or <code>-B</code> for after or before only.</span></div><div class="tick"></div></div>
+        <div class="row" data-id="rg-glob"><div class="keys"><code>rg text -g '*.csv'</code></div><div class="what"><b>Search only some files</b><span><code>-g '!*.min.js'</code> excludes instead. <code>-uu</code> also searches gitignored and hidden files.</span></div><div class="tick"></div></div>
+        <div class="row" data-id="fd-exec"><div class="keys"><code>fd -e heic -x cmd</code></div><div class="what"><b>Run a command on each file found</b><span><code>fd -e heic -x sips -s format jpeg {} --out {.}.jpg</code> converts every HEIC photo. <code>{}</code> is the path, <code>{.}</code> drops the extension. <code>-X</code> passes them all at once: <code>fd -e md -X code</code>.</span></div><div class="tick"></div></div>
+        <div class="row" data-id="fd-recent"><div class="keys"><code>fd --changed-within 1d</code></div><div class="what"><b>Recently changed files</b><span>Also <code>2h</code> or <code>1w</code>. <code>--size +100m</code> finds big files, <code>-t d</code> folders only.</span></div><div class="tick"></div></div>
       </div>
       <p class="intro">More depth on the fzf side: <a href="https://github.com/junegunn/fzf#readme">fzf README</a>.</p>
+    </section>
+
+    <section>
+      <div class="head"><h2>Pipes</h2><span class="tag">pbcopy · pbpaste · jq · watch</span></div>
+      <div class="rows">
+        <div class="row" data-id="pbcopy"><div class="keys"><code>… | pbcopy</code></div><div class="what"><span class="daily">Daily</span><b>Copy any output to the clipboard</b><span><code>rg -l TODO | pbcopy</code>, <code>pbcopy &lt; file.txt</code>.</span></div><div class="tick"></div></div>
+        <div class="row" data-id="pbpaste"><div class="keys"><code>pbpaste | …</code></div><div class="what"><b>Feed the clipboard to a command</b><span><code>pbpaste | jq .</code> to read copied JSON, <code>pbpaste &gt; notes.txt</code> to save it.</span></div><div class="tick"></div></div>
+        <div class="row" data-id="pb-roundtrip"><div class="keys"><code>pbpaste | … | pbcopy</code></div><div class="what"><b>Fix the clipboard in place</b><span><code>pbpaste | sort -u | pbcopy</code> sorts and dedupes a copied list.</span></div><div class="tick"></div></div>
+        <div class="row" data-id="jq-pretty"><div class="keys"><code>jq .</code></div><div class="what"><b>Pretty-print JSON</b><span>With colours. <code>curl -s url | jq .</code>, or <code>jq . file.json</code>.</span></div><div class="tick"></div></div>
+        <div class="row" data-id="jq-field"><div class="keys"><code>jq -r '.[].name'</code></div><div class="what"><b>Pull out a field</b><span><code>.[0]</code> is the first item, <code>.a.b</code> goes deeper. <code>-r</code> drops the quotes, for piping on.</span></div><div class="tick"></div></div>
+        <div class="row" data-id="jq-select"><div class="keys"><code>jq '.[] | select(…)'</code></div><div class="what"><b>Keep only matching items</b><span><code>jq '.[] | select(.state == "open")'</code>. <code>jq length</code> counts them.</span></div><div class="tick"></div></div>
+        <div class="row" data-id="jq-reshape"><div class="keys"><code>jq '[.[] | {id, name}]'</code></div><div class="what"><b>Keep only the fields you want</b><span><code>{author: .user.login}</code> renames as it goes.</span></div><div class="tick"></div></div>
+        <div class="row" data-id="gh-jq"><div class="keys"><code>gh … --json f -q '…'</code></div><div class="what"><b>jq built into gh</b><span><code>gh pr list --json number,title -q '.[] | "#\(.number) \(.title)"'</code>. <code>yq</code> does the same for YAML.</span></div><div class="tick"></div></div>
+        <div class="row" data-id="watch"><div class="keys"><code>watch -n 5 'cmd'</code></div><div class="what"><b>Re-run a command every 5 seconds</b><span>Full screen; <kbd>⌃</kbd><kbd>C</kbd> stops. <code>watch -n 10 'gh run list -L 5'</code>. Aliases don't work inside it: write <code>git status</code>, not <code>gst</code>.</span></div><div class="tick"></div></div>
+        <div class="row" data-id="watch-change"><div class="keys"><code>watch -d</code> <code>watch -g</code></div><div class="what"><b>Spot or wait for a change</b><span><code>-d</code> highlights what changed since the last run. <code>-g</code> exits when the output changes: <code>watch -g 'ls ~/Downloads' &amp;&amp; say done</code>.</span></div><div class="tick"></div></div>
+      </div>
     </section>
 
     <section>
@@ -248,8 +274,9 @@ a { color: var(--accent); }
     </section>
 
     <section>
-      <div class="head"><h2>Reading output</h2><span class="tag">bat · eza · mdcat</span></div>
+      <div class="head"><h2>Reading output</h2><span class="tag">tldr · bat · eza · mdcat</span></div>
       <div class="rows">
+        <div class="row" data-id="tldr"><div class="keys"><code>tldr cmd</code></div><div class="what"><b>Worked examples for a command</b><span>The common cases first. <code>man cmd</code> for every option.</span></div><div class="tick"></div></div>
         <div class="row" data-id="cat"><div class="keys"><code>cat</code> <code>man</code></div><div class="what"><b>Already highlighted</b><span><code>cat</code> is bat, with syntax colours and line numbers; man pages are coloured too. For the raw file, use <code>command cat</code>.</span></div><div class="tick"></div></div>
         <div class="row" data-id="eza"><div class="keys"><code>ll</code> <code>la</code> <code>lt</code></div><div class="what"><b>Listings with git status</b><span><code>ll</code> long list with git state per file, <code>la</code> includes hidden files, <code>lt</code> shows a two-level tree.</span></div><div class="tick"></div></div>
         <div class="row" data-id="mdc"><div class="keys"><code>… | mdc</code></div><div class="what"><b>Render Markdown in the terminal</b><span>Pipe any tool's Markdown output through it and tables line up. <code>mdc README.md</code> renders a file; <code>mdcp</code> pages it.</span></div><div class="tick"></div></div>
@@ -291,7 +318,7 @@ a { color: var(--accent); }
     <p class="empty" id="none" hidden>No shortcuts match that filter.</p>
 
     <footer>
-      <p>Built from the dotfiles repository on 20 November 2026: <code>.zshrc</code>, <code>aliases.zsh</code>, the shell functions, <code>.gitconfig</code>, the Ghostty config and the macOS defaults script. Ghostty and Oh My Zsh shortcuts were checked against their source code. Personal and Work differ where the dotfiles do: work machines skip the managed <code>.gitconfig</code> and the personal-only helpers.</p>
+      <p>Built from the dotfiles repository on 8 December 2026: <code>.zshrc</code>, <code>aliases.zsh</code>, the shell functions, <code>.gitconfig</code>, the Ghostty config and the macOS defaults script. Ghostty and Oh My Zsh shortcuts were checked against their source code. Personal and Work differ where the dotfiles do: work machines skip the managed <code>.gitconfig</code> and the personal-only helpers.</p>
       <p>Installed by the dotfiles at <code>~/.config/dotfiles/guide/</code>; the source is <code>home/dot_config/dotfiles/guide/</code> in the repo. Change the guide there, in both the HTML and Markdown versions, when the config it describes changes.</p>
     </footer>
   </div>

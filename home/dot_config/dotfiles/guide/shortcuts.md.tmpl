@@ -8,6 +8,10 @@ Everything these dotfiles set up that saves keystrokes, taken from the
 config itself. Rows marked **Daily** are worth building into habit first.
 Run `dotguide` for the HTML version, with a filter and habit ticks.
 
+**Not in here? Try `tldr`.** `tldr tar`, `tldr ffmpeg`, `tldr find`: a
+handful of worked examples for almost any command, before you reach for
+`man` or a search engine.
+
 **Reading the keys:** ⌃ control, ⌥ option, ⌘ command, ⇧ shift. Shell
 shortcuts use ⌃; Ghostty's own use ⌘. Where a tool expects Alt, use the
 **right** ⌥: the dotfiles set Ghostty up that way, and the left one keeps
@@ -25,6 +29,26 @@ typing #.
 | `**` then Tab | Fuzzy completion mid-command: `code ~/dev/**`, `cd ~/dev/dot**`, `kill -9 **`, `ssh **` |
 | `rg text` | Search inside files. `-i` ignores case, `-l` lists file names, `-t py` limits to Python |
 | `fd name` | Find files by name. `fd '\.tf$' ~/dev`, `-H` includes hidden, `-e md` filters by extension |
+| `rg -F '/99'` | Exact text, not a regex: `.`, `(` and `*` mean themselves, so `rg -F '1.99'` won't match `1x99`. `-w` matches whole words only |
+| `rg -C 2 text` | Show 2 lines either side of each match. `-A` / `-B` for after or before only |
+| `rg text -g '*.csv'` | Search only matching files; `-g '!*.min.js'` excludes. `-uu` also searches gitignored and hidden files |
+| `fd -e heic -x cmd` | Run a command on each file: `fd -e heic -x sips -s format jpeg {} --out {.}.jpg`. `{}` is the path, `{.}` drops the extension. `-X` passes them all at once: `fd -e md -X code` |
+| `fd --changed-within 1d` | Files changed in the last day (`2h`, `1w`). `--size +100m` finds big files, `-t d` folders only |
+
+## Pipes
+
+| Keys | What it does |
+| --- | --- |
+| `… \| pbcopy` | **Daily.** Copy any output to the clipboard: `rg -l TODO \| pbcopy`, `pbcopy < file.txt` |
+| `pbpaste \| …` | Feed the clipboard to a command: `pbpaste \| jq .` to read copied JSON, `pbpaste > notes.txt` to save it |
+| `pbpaste \| … \| pbcopy` | Fix the clipboard in place: `pbpaste \| sort -u \| pbcopy` sorts and dedupes a copied list |
+| `jq .` | Pretty-print JSON with colours: `curl -s url \| jq .`, `jq . file.json` |
+| `jq -r '.[].name'` | Pull out a field. `.[0]` is the first item, `.a.b` goes deeper. `-r` drops the quotes, for piping on |
+| `jq '.[] \| select(…)'` | Keep matching items: `jq '.[] \| select(.state == "open")'`. `jq length` counts them |
+| `jq '[.[] \| {id, name}]'` | Reshape: keep only the fields you want. `{author: .user.login}` renames as it goes |
+| `gh … --json f -q '…'` | gh has jq built in: `gh pr list --json number,title -q '.[] \| "#\(.number) \(.title)"'`. `yq` does the same for YAML |
+| `watch -n 5 'cmd'` | Re-run a command every 5 seconds, full screen; `⌃C` stops. `watch -n 10 'gh run list -L 5'`. Aliases don't work inside it: write `git status`, not `gst` |
+| `watch -d` / `watch -g` | `-d` highlights what changed since the last run. `-g` exits when the output changes: `watch -g 'ls ~/Downloads' && say done` |
 
 ## At the prompt
 
@@ -103,6 +127,7 @@ the personal setup, add this to the work `~/.gitconfig`:
 
 | Keys | What it does |
 | --- | --- |
+| `tldr cmd` | Worked examples for a command, the common cases first. `man cmd` for every option |
 | `cat` / `man` | `cat` is bat, with syntax colours and line numbers; man pages are coloured. `command cat` for the raw file |
 | `ll` / `la` / `lt` | Long list with git status / including hidden files / two-level tree |
 | `… \| mdc` | Render Markdown in the terminal with aligned tables. `mdc README.md` for a file, `mdcp` to page it |

@@ -436,8 +436,8 @@ jobs:
         path: |
           home/
 
-  # Fast-forward main to the commit every leg just tested. Not the candidate's
-  # tip: a newer publish may have replaced it since this run started.
+  # Move main to the commit every leg just tested. Not the candidate's tip: a
+  # newer publish may have replaced it since this run started.
   #
   # main's ruleset admits pushes from the publish App only, and the default
   # GITHUB_TOKEN cannot be exempted from a ruleset. So this job mints a
@@ -447,12 +447,12 @@ jobs:
   # repository takes no pull requests, so only a workflow the source
   # published can reach the key (dotfiles-private ADR-0023 section 2).
   #
-  # A push that is not a fast-forward is refused by git, so this can never
-  # rewrite main. It is refused when main has moved since the candidate was
-  # built, which happens when the other source publishes agent/ in between.
-  # Then this job fails before any token exists, main stays where it was, and
-  # the next publish (or a manual run of the source's publish workflow)
-  # rebuilds the candidate on top of the new main.
+  # scripts/promote-candidate.sh decides how. Usually a fast-forward. When the
+  # other source published agent/ while the matrix ran, main moved only under
+  # agent/, and the script merges the tested commit onto it: the tested tree
+  # outside agent/, main's agent/ inside it (ADR-0023 section 3). Any other
+  # move is refused, before any token exists, and main stays where it was.
+  # Nothing is ever force-pushed, so this can never rewrite main.
   promote:
     name: Promote candidate to main
     if: github.event_name == 'push' && github.ref == 'refs/heads/candidate'
@@ -471,21 +471,10 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Check the tested commit is a fast-forward of main
+      - name: Check the tested commit can be promoted
         env:
           TESTED_SHA: ${{ github.sha }}
-        run: |
-          git fetch -q origin main
-          if ! git merge-base --is-ancestor origin/main "$TESTED_SHA"; then
-            {
-              echo "### Not promoted"
-              echo ""
-              echo "main moved after this candidate was built, so \`$TESTED_SHA\` is not a fast-forward of it."
-              echo "main is unchanged. Re-run the source's publish workflow to rebuild the candidate on the new main."
-            } >> "$GITHUB_STEP_SUMMARY"
-            echo "::error::main moved since the candidate was built; not promoted. Re-run the source's publish workflow."
-            exit 1
-          fi
+        run: sh scripts/promote-candidate.sh --check "$TESTED_SHA"
 
       # Scoped to this repository alone, and minted only after the check
       # above, so a candidate that cannot be promoted never holds a token.
@@ -502,11 +491,12 @@ jobs:
           permission-contents: write
           permission-workflows: write
 
-      # Never --force: a push that is not a fast-forward is refused.
-      - name: Fast-forward main
+      - name: Promote
         env:
           TESTED_SHA: ${{ github.sha }}
           PROMOTE_TOKEN: ${{ steps.app-token.outputs.token }}
+          PROMOTE_GIT_NAME: ${{ steps.app-token.outputs.app-slug }}[bot]
+          PROMOTE_GIT_EMAIL: ${{ steps.app-token.outputs.app-slug }}[bot]@users.noreply.github.com
         run: |
           auth="$(printf 'x-access-token:%s' "$PROMOTE_TOKEN" | base64 | tr -d '\n')"
           echo "::add-mask::$auth"
@@ -515,9 +505,4 @@ jobs:
           export GIT_CONFIG_COUNT=1
           export GIT_CONFIG_KEY_0="http.https://github.com/.extraheader"
           export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth"
-          git push origin "$TESTED_SHA:refs/heads/main"
-          {
-            echo "### Promoted"
-            echo ""
-            echo "main is now \`$TESTED_SHA\`."
-          } >> "$GITHUB_STEP_SUMMARY"
+          sh scripts/promote-candidate.sh "$TESTED_SHA"
