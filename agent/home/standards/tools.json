@@ -187,6 +187,20 @@
       }
     },
     {
+      "name": "dotnet-sdk",
+      "version": null,
+      "unpinned_why": "The apt package name, dotnet-sdk-10.0, pins the major version; the minor is whatever Ubuntu's archive carries.",
+      "capability": "dotnet",
+      "why": "Builds and tests C# projects before a push. Installed only when a checkout has a *.csproj, *.sln, *.slnx or global.json, or with --with-dotnet. Ubuntu's archive, because the proxy refuses Microsoft's install host.",
+      "surfaces": {
+        "ubuntu-ephemeral": {
+          "source": "apt",
+          "package": "dotnet-sdk-10.0",
+          "on_failure": "degraded"
+        }
+      }
+    },
+    {
       "name": "semgrep",
       "version": null,
       "unpinned_why": "Installed from PyPI at latest; the repo's own hook pins its rev. A version pin belongs here once CI parity needs one.",

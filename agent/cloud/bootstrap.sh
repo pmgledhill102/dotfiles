@@ -17,10 +17,10 @@
 #
 # What each profile resolves to today:
 #
-#                          gcloud  pre-commit  hooks  gh  devknowledge
-#   claude-cloud-sandbox     yes       yes      yes   no      yes
-#   codex-cloud-sandbox      yes       yes      no    no      no
-#   *-workstation            no        no       no    no      no
+#                          gcloud  pre-commit  hooks  gh  devknowledge  dotnet
+#   claude-cloud-sandbox     yes       yes      yes   no      yes        auto
+#   codex-cloud-sandbox      yes       yes      no    no      no         auto
+#   *-workstation            no        no       no    no      no         no
 #
 # Every capability takes --with-X to force it on and --no-X to force it off,
 # and either beats the profile wherever it sits on the line. The capabilities:
@@ -71,6 +71,12 @@
 # profile expects: an environment on this profile without it gets three tools
 # that 401 on every call, and should pass --no-devknowledge (#439). Claude
 # profiles only -- Codex does not read ~/.claude.json.
+#
+# --with-dotnet installs the .NET 10 SDK (apt package dotnet-sdk-10.0, about a
+# minute and 500 MB). A sandbox defaults to `auto`: install only when a checkout
+# under the session root holds a *.csproj, *.sln, *.slnx or global.json, and log
+# the skip otherwise. --with-dotnet forces it with no C# repo present;
+# --no-dotnet turns it off. Installed in the toolchain run, beside golangci-lint.
 #
 # --prefix DIR puts every binary this script installs under DIR: commands in
 # DIR/bin, the gcloud SDK in DIR/opt. Without it the choice is made once, by
@@ -373,6 +379,7 @@ WITH_HOOKS=
 WITH_GH=
 WITH_TERRAFORM=
 WITH_DEVKNOWLEDGE=
+WITH_DOTNET=
 PROFILE=claude-cloud-sandbox
 PREFIX=
 # `-` rather than `:-` for the prefix: empty is a value (the repository root),
@@ -427,6 +434,8 @@ while [ $# -gt 0 ]; do
     --no-terraform) WITH_TERRAFORM=0 ;;
     --with-devknowledge) WITH_DEVKNOWLEDGE=1 ;;
     --no-devknowledge) WITH_DEVKNOWLEDGE=0 ;;
+    --with-dotnet) WITH_DOTNET=1 ;;
+    --no-dotnet) WITH_DOTNET=0 ;;
     --profile)
       shift
       [ $# -gt 0 ] || die "--profile needs a value"
@@ -527,11 +536,13 @@ case "$PROFILE" in
     def_precommit=1
     def_gcloud=1
     def_terraform=1
+    def_dotnet=auto
     ;;
   *)
     def_precommit=0
     def_gcloud=0
     def_terraform=0
+    def_dotnet=0
     ;;
 esac
 
@@ -552,6 +563,9 @@ WITH_GH=$(resolve "$WITH_GH" 0)
 # Before that fix "off" meant every push needed --no-verify, which made
 # installing them look mandatory for the wrong reason.
 WITH_TERRAFORM=$(resolve "$WITH_TERRAFORM" "$def_terraform")
+# 1, 0 or auto. auto installs only for a checkout that has C# in it (see
+# cap_dotnet); a workstation's SDK is its own installer's business.
+WITH_DOTNET=$(resolve "$WITH_DOTNET" "$def_dotnet")
 
 # Background for the Claude cloud sandbox, whose SessionStart hook starts the
 # deferred run and whose agent phase has the network to finish it. Eager
@@ -934,7 +948,7 @@ log "installing from ${REF} at $(date -u +%Y-%m-%dT%H:%M:%SZ)"
 # often than the setup script that built it.
 on_off() { [ "$1" -eq 1 ] && echo "yes" || echo "no"; }
 log "profile -> $PROFILE"
-log "caps    :  gcloud=$(on_off "$WITH_GCLOUD") precommit=$(on_off "$WITH_PRECOMMIT") hooks=$(on_off "$WITH_HOOKS") gh=$(on_off "$WITH_GH") terraform=$(on_off "$WITH_TERRAFORM") devknowledge=$(on_off "$WITH_DEVKNOWLEDGE")"
+log "caps    :  gcloud=$(on_off "$WITH_GCLOUD") precommit=$(on_off "$WITH_PRECOMMIT") hooks=$(on_off "$WITH_HOOKS") gh=$(on_off "$WITH_GH") terraform=$(on_off "$WITH_TERRAFORM") devknowledge=$(on_off "$WITH_DEVKNOWLEDGE") dotnet=$(if [ "$WITH_DOTNET" = auto ]; then echo auto; else on_off "$WITH_DOTNET"; fi)"
 log "bin     -> $BIN_DIR ($INSTALL_MODE)"
 if [ "$BIN_ON_PATH" = no ]; then
   log "WARN    : $BIN_DIR is NOT on PATH. Everything this run installs as a"
@@ -2290,6 +2304,9 @@ cap_toolchain_defer() {
     on_off_flag "$WITH_PRECOMMIT" precommit
     on_off_flag "$WITH_TERRAFORM" terraform
     on_off_flag "$WITH_HOOKS" hooks
+    # auto passes nothing: the deferred run resolves the same profile default,
+    # and looks for C# itself, by which time the harness has cloned the repos.
+    if [ "$WITH_DOTNET" != auto ]; then on_off_flag "$WITH_DOTNET" dotnet; fi
     # The deferred run installs the toolchain and nothing else, so the
     # capabilities this run already handled are switched off for it.
     echo "--no-gcloud"
@@ -2621,6 +2638,89 @@ cap_golangci() {
   log "golangci-> $(command -v golangci-lint) ${GCL_VER} (was ${_gcl_have:-absent})"
 }
 
+# --- the .NET SDK, when a checkout has C# -------------------------------------
+#
+# From Ubuntu's own archive, not Microsoft's dotnet-install.sh: dot.net
+# redirects to builds.dotnet.microsoft.com, which the egress proxy refuses at
+# CONNECT, while the apt mirrors are on its package-manager list. The package
+# name pins the major version; the minor is whatever the archive carries.
+#
+# `auto` looks before it installs, because the SDK costs about a minute and
+# 500 MB that a repo with no C# never gets back. The look is deeper than
+# workspace_find's: a project file sits in a subdirectory of its repo
+# (repo/apps/<name>/<name>.csproj is depth 4 from /home/user), where a
+# .pre-commit-config.yaml sits at the top. bin and obj are build output.
+#
+# Not in SHIM_TOOLS. A background setup run shims every listed tool before the
+# deferred run decides, and for dotnet that decision is usually "skip", which
+# would leave a shim making `command -v dotnet` lie in every repo without C#.
+DOTNET_PKG=dotnet-sdk-10.0
+DOTNET_MAJOR=10
+
+# csharp_marker: print the first C# project marker under the workspace roots,
+# nothing when there is none. WARM_ROOTS is workspace_find's test seam.
+csharp_marker() {
+  for _cm_root in ${WARM_ROOTS:-"$PWD" "$HOME" /home/user /workspace /workspaces}; do
+    [ -d "$_cm_root" ] || continue
+    find "$_cm_root" -maxdepth 5 \
+      \( -name .cache -o -name node_modules -o -name .venv -o -name .git -o -name .terraform \
+      -o -name bin -o -name obj -o -name .nuget -o -name .dotnet \) -prune -o \
+      -type f \( -name '*.csproj' -o -name '*.sln' -o -name '*.slnx' -o -name global.json \) \
+      -print 2>/dev/null | head -1
+  done | head -1
+}
+
+dotnet_ver() {
+  # The newest SDK of the pinned major on PATH, empty when there is none.
+  # `--list-sdks` lines read "10.0.115 [/usr/lib/dotnet/sdk]".
+  dotnet --list-sdks 2>/dev/null \
+    | awk -v m="$DOTNET_MAJOR" 'index($1, m ".") == 1 { print $1 }' | sort -V | tail -1
+}
+
+cap_dotnet() {
+  if [ "$WITH_DOTNET" = auto ]; then
+    _dn_why=$(csharp_marker)
+    if [ -z "$_dn_why" ]; then
+      echo skipped >"$TMP/dotnet-outcome"
+      log "dotnet  : skipped, no *.csproj, *.sln, *.slnx or global.json in a checkout (--with-dotnet forces it)"
+      return 0
+    fi
+    log "dotnet  : C# found at $_dn_why"
+  fi
+  _dn_have=$(dotnet_ver)
+  if [ -n "$_dn_have" ]; then
+    log "dotnet  : SDK $_dn_have already present, left alone"
+    return 0
+  fi
+  if [ "$(id -u)" -eq 0 ]; then
+    _dn_sudo=
+  elif command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
+    _dn_sudo="sudo -n"
+  else
+    die "installing $DOTNET_PKG needs root or passwordless sudo"
+  fi
+  # Install first and update only on failure: a fresh image's lists may already
+  # carry the package, and a stale list's 404 is cured by the update.
+  # env rather than a prefix assignment, which sudo's env_reset would drop.
+  # shellcheck disable=SC2086 # _dn_sudo is empty or two words
+  _dn_install() {
+    $_dn_sudo env DEBIAN_FRONTEND=noninteractive apt-get -y -q -o DPkg::Lock::Timeout=120 \
+      install "$DOTNET_PKG" >>"$TMP/dotnet-apt.log" 2>&1
+  }
+  if ! _dn_install; then
+    # shellcheck disable=SC2086
+    $_dn_sudo env DEBIAN_FRONTEND=noninteractive apt-get -y -q -o DPkg::Lock::Timeout=120 update \
+      >>"$TMP/dotnet-apt.log" 2>&1 \
+      || die "apt-get update failed: $(tail -1 "$TMP/dotnet-apt.log" 2>/dev/null)"
+    _dn_install \
+      || die "apt-get install $DOTNET_PKG failed: $(tail -1 "$TMP/dotnet-apt.log" 2>/dev/null)"
+  fi
+  _dn_have=$(dotnet_ver)
+  [ -n "$_dn_have" ] \
+    || die "installed $DOTNET_PKG, but $(command -v dotnet || echo 'no dotnet on PATH') lists no ${DOTNET_MAJOR}.x SDK"
+  log "dotnet  -> $(command -v dotnet) SDK $_dn_have"
+}
+
 # --- shims: timing wrappers for the toolchain (#625) ---------------------------
 #
 # One script, agent-shim, and a symlink to it per tool in ~/.claude/bin/shims/.
@@ -2728,6 +2828,10 @@ capability "$WANT_PRECOMMIT" precommit-warm cap_precommit_warm
 capability $((WITH_GH * TC_SETUP)) gh cap_gh
 capability $((WITH_DEVKNOWLEDGE * TC_SETUP)) devknowledge cap_devknowledge
 capability "$TC_TOOLS" golangci cap_golangci
+# auto counts as on here; cap_dotnet makes the auto decision itself.
+WANT_DOTNET=0
+if [ "$WITH_DOTNET" != 0 ]; then WANT_DOTNET=$TC_TOOLS; fi
+capability "$WANT_DOTNET" dotnet cap_dotnet
 capability $((WITH_HOOKS * TC_SETUP)) shims cap_shims
 
 # precommit_retry: one more attempt at each tool pc_tool recorded as failed,
@@ -2810,6 +2914,21 @@ if [ "$TERRAFORM_OUTCOME" = missing ]; then
   esac
   TERRAFORM_OUTCOME=0
 fi
+
+# dotnet_outcome: the manifest's dotnet= value, as described at its echo.
+dotnet_outcome() {
+  if [ "$WANT_DOTNET" -ne 1 ]; then
+    if [ "$WITH_DOTNET" != 0 ] && [ "${TOOLCHAIN:-eager}" = background ]; then
+      echo deferred
+    else
+      echo 0
+    fi
+  elif [ -f "$TMP/dotnet-outcome" ]; then
+    cat "$TMP/dotnet-outcome"
+  else
+    dotnet_ver | grep . || echo none
+  fi
+}
 
 # --- the manifest -------------------------------------------------------------
 #
@@ -2918,6 +3037,10 @@ fi
   # The version a session will actually run, not the pin: a degraded install
   # leaves the image's own copy, and `none` means there is none on PATH.
   echo "golangci=$(golangci_ver | grep . || echo none)"
+  # The SDK version a session will run; `skipped` when auto found no C#, 0 when
+  # off, `deferred` when a background setup run left it to the toolchain run,
+  # `none` when it was wanted and is not there (degraded= says why).
+  echo "dotnet=$(dotnet_outcome)"
   # Machine-readable timing, so a regression is a diff between two runs rather
   # than someone's memory of how long it used to take. `timings` is
   # space-separated name=Ns pairs; absent names did not run.

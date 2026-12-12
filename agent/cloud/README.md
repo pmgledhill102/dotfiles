@@ -209,7 +209,7 @@ line no longer says what happened:
 
 ```text
 [bootstrap] profile -> claude-cloud-sandbox
-[bootstrap] caps    :  gcloud=yes precommit=yes hooks=yes gh=no terraform=yes devknowledge=yes
+[bootstrap] caps    :  gcloud=yes precommit=yes hooks=yes gh=no terraform=yes devknowledge=yes dotnet=auto
 ```
 
 The same set is written to `~/.agents/.bootstrap-manifest`, which is where to
@@ -225,6 +225,17 @@ setup to protect, so a gate that is present beats a download that is avoided.
 It installs inside `--with-precommit`, since serving that config is the whole
 reason the binaries are here: `--with-terraform --no-precommit` installs
 nothing.
+
+`--with-dotnet` installs the .NET 10 SDK with `apt-get install -y
+dotnet-sdk-10.0`, from Ubuntu's own archive: Microsoft's `dotnet-install.sh`
+redirects to `builds.dotnet.microsoft.com`, which the egress proxy refuses. A
+sandbox defaults to **auto**: the deferred toolchain run installs it only when a
+checkout holds a `*.csproj`, `*.sln`, `*.slnx` or `global.json` (up to five
+levels below `/home/user`, `$HOME` or `$PWD`), and otherwise logs the skip and
+writes `dotnet=skipped` to the manifest. That keeps about a minute and 500 MB
+off every other repo's session. An existing 10.x SDK is left alone, and a
+failed install shows up as `degraded=dotnet`. `--with-dotnet` forces it with no
+C# present; `--no-dotnet` turns it off.
 
 **The tflint ruleset seed.** `tflint --init` resolves a plugin through the
 GitHub releases API, which the proxy refuses with a 403, but the release
@@ -857,6 +868,7 @@ then also land in `<prefix>/bin`. The manifest's `bin_dir=` names which.
 | `~/.claude/bin/lib/resolve-command-dir` | the `cd` / `pushd` / `git -C` resolution the commit and push hooks source to find the repo a command targets; a hook that cannot source it reports "not checked" and stands down. With `--with-hooks` |
 | `/usr/local/bin/pre-commit`, `/usr/local/bin/shellcheck`, `/usr/local/bin/actionlint`, `/usr/local/bin/gitleaks`, `/usr/local/bin/hadolint`, `/usr/local/bin/trivy`, `markdownlint-cli2` (npm global), `cspell` (npm global), `semgrep` (uv tool) | with `--with-precommit` |
 | `/usr/local/bin/gh` | the GitHub CLI, pinned release, with `--with-gh` |
+| `/usr/bin/dotnet` (apt `dotnet-sdk-10.0`) | when a checkout has C#, or with `--with-dotnet` (`dotnet=` in the manifest) |
 | `/usr/local/bin/golangci-lint` | always: pinned to the estate's CI version, overwriting the image's older copy (`golangci=` in the manifest) |
 | `~/.claude.json` → `mcpServers."google-developer-knowledge"` | one user-scope MCP entry, no key, with `--with-devknowledge` (merged, not replaced) |
 | `/usr/local/bin/terraform`, `/usr/local/bin/tflint`, `checkov` | the Terraform toolchain, with `--with-terraform` |
