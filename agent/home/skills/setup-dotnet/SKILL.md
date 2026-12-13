@@ -131,8 +131,10 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           dotnet tool install --global dotnet-outdated-tool
-          dotnet outdated
+          dotnet outdated --fail-on-updates
 ```
+
+`dotnet outdated` exits 0 whatever it finds, so without `--fail-on-updates` the audit step can never fail. If a red step on every outdated package is too noisy for a project, drop the flag and rename the step to say it only reports. Don't leave a step called an audit that can't fail.
 
 Adjust `dotnet-version` to match the project. Don't duplicate if .NET build jobs already exist. Look up latest action versions.
 

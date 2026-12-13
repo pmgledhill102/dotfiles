@@ -189,6 +189,15 @@ Two tests the bar as first written did not make:
   "or the surface equivalent", which no surface in the estate names — it read as
   question-free, was bundled, and the working session correctly stopped.
 
+  Where the fix names a value to emit (a log field, a response key, a column),
+  also confirm it is reachable from where the fix runs, not just that it exists
+  somewhere in the repo. One `grep` at the call site for the variable or struct
+  that would carry it is enough. A value that exists only elsewhere (another
+  request, another struct, a token that doesn't carry it) makes the item a
+  `DEFER` on "which value stands in for X", or `ELIGIBLE` once a comment settles
+  it. One project's issue asked a handler to log `discord_name`, which that
+  handler never sees; it was bundled, and the working session stopped on it.
+
 ## 5. Verify every candidate against the tree and its own comments (Tier 1)
 
 For each candidate, confirm the defect is still present. This
