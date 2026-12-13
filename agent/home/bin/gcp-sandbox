@@ -9,11 +9,15 @@
 # gcloud configuration points at, and ends by printing the names it made and
 # the exact flags to use next, so the caller never reconstructs a name.
 #
-# SAFE TO RE-RUN. Sandboxes are shared per repo, so a second session runs the
-# same subcommand against the same project. Every resource has a fixed name and
-# is created only when absent; IAM bindings are added every time because
-# add-iam-policy-binding is idempotent. The summary on stdout is the same on
-# every run; progress goes to stderr.
+# SAFE TO RE-RUN, AND TO RUN AT ONCE. Sandboxes are shared per repo, so a
+# second session runs the same subcommand against the same project, sometimes
+# at the same moment. Every resource has a fixed name and is created only when
+# absent, through ensure(): a create that fails is followed by a describe, so a
+# resource a sibling made between this run's describe and its create reads as
+# `exists`, not as a failure to retry. Errors are never matched on their text,
+# which differs across Cloud Storage, IAM and Artifact Registry. IAM bindings
+# are added every time because add-iam-policy-binding is idempotent. The
+# summary on stdout is the same on every run; progress goes to stderr.
 #
 # PROPAGATION. A binding naming a just-created service account fails with
 # "does not exist" for up to a minute while describe already succeeds, and a
@@ -99,6 +103,43 @@ retry_n() {
   return 1
 }
 
+# ensure <label> <describe-fn> <create-fn> — make a resource exist, whoever
+# creates it. Says `exists` when describe finds it, before or after a failed
+# create, and `created` only when this run's create succeeded. A create that
+# fails while describe still finds nothing is retried, at most $TRIES times,
+# and the last create error is reported.
+ensure() {
+  label=$1
+  describe_fn=$2
+  create_fn=$3
+  if "$describe_fn" >/dev/null 2>&1; then
+    say "exists  : $label"
+    return 0
+  fi
+  n=1
+  err=$(mktemp)
+  while :; do
+    if "$create_fn" >/dev/null 2>"$err"; then
+      rm -f "$err"
+      say "created : $label"
+      return 0
+    fi
+    if "$describe_fn" >/dev/null 2>&1; then
+      rm -f "$err"
+      say "exists  : $label"
+      return 0
+    fi
+    [ "$n" -lt "$TRIES" ] || break
+    say "creating $label failed (try $n of $TRIES); retrying in ${SLEEP}s"
+    sleep "$SLEEP"
+    n=$((n + 1))
+  done
+  say "creating $label failed after $TRIES tries:"
+  sed 's/^/  /' "$err" >&2
+  rm -f "$err"
+  return 1
+}
+
 project() {
   p=$(gcloud config get-value project 2>/dev/null) || p=""
   [ -n "$p" ] || usage "no project is set; get a grant with the gcp-credentials skill first"
@@ -128,6 +169,26 @@ enable_apis() {
   retry "enabling $*" gcloud services enable "$@" --project "$P"
 }
 
+# The cloud-build resources, for ensure(). They read P, region, bucket,
+# sa_name, sa and repo from cloud_build.
+bucket_describe() { gcloud storage buckets describe "$bucket"; }
+bucket_create() {
+  gcloud storage buckets create "$bucket" \
+    --project "$P" --location "$region" --uniform-bucket-level-access
+}
+sa_describe() { gcloud iam service-accounts describe "$sa" --project "$P"; }
+sa_create() {
+  gcloud iam service-accounts create "$sa_name" \
+    --project "$P" --display-name "Cloud Build (gcp-sandbox)"
+}
+repo_describe() {
+  gcloud artifacts repositories describe "$repo" --project "$P" --location "$region"
+}
+repo_create() {
+  gcloud artifacts repositories create "$repo" \
+    --project "$P" --location "$region" --repository-format docker
+}
+
 cloud_build() {
   [ $# -eq 1 ] && [ -n "$1" ] || usage "usage: gcp-sandbox cloud-build <region>"
   region=$1
@@ -150,30 +211,9 @@ cloud_build() {
     || die "could not list the enabled APIs in $P"
   enable_apis cloudbuild.googleapis.com artifactregistry.googleapis.com iam.googleapis.com
 
-  if gcloud storage buckets describe "$bucket" >/dev/null 2>&1; then
-    say "exists  : bucket $bucket"
-  else
-    retry "creating bucket $bucket" gcloud storage buckets create "$bucket" \
-      --project "$P" --location "$region" --uniform-bucket-level-access
-    say "created : bucket $bucket"
-  fi
-
-  if gcloud iam service-accounts describe "$sa" --project "$P" >/dev/null 2>&1; then
-    say "exists  : service account $sa"
-  else
-    retry "creating service account $sa" gcloud iam service-accounts create "$sa_name" \
-      --project "$P" --display-name "Cloud Build (gcp-sandbox)"
-    say "created : service account $sa"
-  fi
-
-  if gcloud artifacts repositories describe "$repo" --project "$P" \
-    --location "$region" >/dev/null 2>&1; then
-    say "exists  : repository $repo ($region)"
-  else
-    retry "creating repository $repo" gcloud artifacts repositories create "$repo" \
-      --project "$P" --location "$region" --repository-format docker
-    say "created : repository $repo ($region)"
-  fi
+  ensure "bucket $bucket" bucket_describe bucket_create
+  ensure "service account $sa" sa_describe sa_create
+  ensure "repository $repo ($region)" repo_describe repo_create
 
   retry "granting storage.objectViewer on $bucket" \
     gcloud storage buckets add-iam-policy-binding "$bucket" \

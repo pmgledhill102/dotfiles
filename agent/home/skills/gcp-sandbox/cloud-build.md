@@ -29,8 +29,9 @@ gcp-sandbox cloud-build <region>
 Pick the region the rest of the work uses, from the allowed list the
 [entry skill](SKILL.md#what-differs-here) says how to read. The script reads
 the same policy and refuses a region it does not allow before creating
-anything. Run it even if another session may have: it creates only what is
-missing and prints the same summary either way.
+anything. Run it even if another session may have, or is running it now: it
+creates only what is missing, reads a resource a sibling created mid-run as
+`exists`, and prints the same summary either way.
 
 ## What it creates
 
