@@ -654,7 +654,9 @@ One human approval on a card naming the project, the repo and the count of live
 grants on it. On approval the broker revokes **every** live grant on that
 sandbox — including this session's own — and deletes the project. The command
 blocks until the decision, then cleans up locally: refresh stopped, token file
-and grant file removed, gcloud configuration restored.
+and grant file removed, gcloud configuration restored. Run it in the
+background, as [below](#the-phrase-and-how-teardown-differs) says, so the phrase
+can be relayed while it waits.
 
 The repo is resolved from `origin`, exactly as `request` does with no `--repo`,
 and **the project cannot be named**. That is the control rather than an
@@ -674,19 +676,35 @@ card's grant count is the only place that shows up.
 If the work merely finished, the answer is `release` (or nothing at all). The
 sandbox expires by itself.
 
-### The phrase, and why this one is different
+### The phrase, and how teardown differs
 
-The banner is identical to `request`'s and the human check is the same one. But
-`teardown` blocks rather than splitting into `request`/`wait`, so **you cannot
-relay the phrase before the human answers** — it reaches your reply only once
-the command has returned with a decision.
+The banner is identical to `request`'s and the human check is the same one, and
+the phrase is relayed the same way: **verbatim, as the first line of the turn's
+final message**. The helper writes the banner before it starts waiting, so run
+`teardown` in the background with its output going to a file, and read the
+phrase from the file:
 
-That is deliberate: the approval revokes this session's own grant, so something
-has to be still running to stop the refresh loop and remove the token. Say so
-when you tell the user you are running it, and tell them what the card will show
-(project, repo, grant count) so they have something to match against besides the
-phrase. The standing rule carries the rest of the weight: **an approval card
-nobody was expecting is denied.**
+```sh
+~/.claude/bin/gcp-credentials teardown > "$LOG" 2>&1   # run_in_background: true
+```
+
+Wait, bounded, until the file holds the banner (a few seconds), then end the
+turn with the phrase in its code block and, after it, what the card will show:
+the project, the repo and the live-grant count. Run in the foreground, the same
+command cannot relay anything: its output reaches you only once the decision is
+made.
+
+Two things stay different from `request`:
+
+- **There is no separate `wait`.** The backgrounded command is the wait, and its
+  exit code is the outcome in [the table below](#reading-a-teardowns-outcome).
+- **Leave it running.** The approval revokes this session's own grant, so
+  something has to be still running to stop the refresh loop and remove the
+  token. Stopping the backgrounded command does not withdraw the card, and an
+  approval that lands after it has gone leaves that clean-up undone.
+
+The standing rule carries the rest of the weight: **an approval card nobody was
+expecting is denied.**
 
 ### Reading a teardown's outcome
 
