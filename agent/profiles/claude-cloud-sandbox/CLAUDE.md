@@ -222,6 +222,8 @@ says nothing about age or owner — `~/.agents/.bootstrap-manifest` lists ours.
   though `WebFetch` may keep refusing until the session resumes, so retry with `curl` first.
 - **`AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY` may be the literal `proxy-injected`**:
   the proxy cannot SigV4-sign, so check the key's shape before diagnosing IAM.
+- **tflint `Failed to fetch GitHub releases ... 403` after `add_repo`**: the repo's `tflint-ruleset-google` pin was never seeded.
+  Seed it by hand from the release, checksum-verified ([`cloud/README.md`](https://github.com/pmgledhill102/dotfiles/blob/main/agent/cloud/README.md), "Seed the pin by hand"); never build it from source.
 
 ### What the harness does not say about GitHub
 
