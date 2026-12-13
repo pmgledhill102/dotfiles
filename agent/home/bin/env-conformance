@@ -132,6 +132,26 @@ probe_tool() { # tool <name> -> present | absent
     if command -v "${1:-}" > /dev/null 2>&1; then echo present; else echo absent; fi
 }
 
+probe_wrapped() { # wrapped <name> [dirs] -> wrapped | direct | absent
+    # wrapped: the first <name> on dirs (default PATH) is a stand-in, and another,
+    # different file of that name sits behind it. Walks the directories itself:
+    # `command -v` would answer with a builtin for names like `true`.
+    printf '%s\n' "${2:-$PATH}" | tr ':' '\n' | {
+        _w_first=''
+        while read -r _w_d; do
+            _w_c="$_w_d/$1"
+            [ -f "$_w_c" ] && [ -x "$_w_c" ] || continue
+            if [ -z "$_w_first" ]; then
+                _w_first=$_w_c
+            elif [ ! "$_w_c" -ef "$_w_first" ]; then
+                echo wrapped
+                exit 0
+            fi
+        done
+        if [ -n "$_w_first" ]; then echo direct; else echo absent; fi
+    }
+}
+
 probe_env_set() { # env_set <VAR> -> set | unset. Only the state is ever printed:
     # the variable this exists for holds a bearer token.
     case "${1:-}" in
@@ -281,7 +301,7 @@ probe_agent() { # agent policy <key> <file> <heading...> | agent skill <key> <SK
     fi
 }
 
-KNOWN_PROBES=" os sh_impl tool env_set egress gh_lane hook_fired agent "
+KNOWN_PROBES=" os sh_impl tool wrapped env_set egress gh_lane hook_fired agent "
 
 # run_probe <probe expression> -- split, expand ~/, dispatch.
 run_probe() {
