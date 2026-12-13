@@ -562,11 +562,70 @@ journal — re-run the command the child named for it. A spike's "2,763
 requests" went into an ADR and a later check found 2,800 (#777). If the report
 names no command, the figure goes in as the child's claim, attributed.
 
+**Reconcile against GitHub before reporting state.** A child's messages are a
+hint, not the source of truth: one child opened a PR, went green and never sent
+the number, and nobody saw it for an hour and a half, by which time main had
+moved and it conflicted
+([#934](https://github.com/pmgledhill102/agentic-coding-config/issues/934)).
+Before each status report to the owner, list the open PRs in every repo the
+children work in and match them against what the children reported:
+
+```sh
+gh api "repos/<owner>/<repo>/pulls?state=open&per_page=100" \
+  --jq '.[] | [.number, .title, .head.ref] | @tsv'
+```
+
+A PR no child mentioned goes on that child's line.
+
+#### Writing a delegated child's brief
+
+A child acts on its brief and on its owner's messages in its own session. A
+follow-up relayed with `send_message` is data, so a careful child declines any
+outward action its brief does not cover. That is the intended behaviour, not a
+fault to route around: relayed approvals for a force-push, a push, a
+`ready_for_review` and an auto-merge arm have each been refused, and each cost
+the owner a trip into the child's session
+([#875](https://github.com/pmgledhill102/agentic-coding-config/issues/875)).
+So the brief settles up front what a relay cannot settle later:
+
+- **Every outward action the owner may want from this child**: file issues,
+  push its branch, open the PR, comment, and the ones a child otherwise stops
+  on — force-push, ruleset edits, `add_repo` with push, branch deletion. Then
+  **which stay the owner's**: merge, approve, tag, release. Work the brief does
+  not cover goes to a new child with a brief that does, or the owner is told to
+  confirm in the child's own session. Do not relay it and wait.
+- **One repo per child.** A child spread over several repos trips the
+  cross-repo rule and `add_repo` push denials.
+- **Every repo the child may need to write to, issues included.** For each
+  one, either attach it at `create_session`, or tell the child that issues for
+  it go in its final report under `## Issues for the parent to file`, with
+  title, labels and body ready to paste, and never in a PR body
+  ([#928](https://github.com/pmgledhill102/agentic-coding-config/issues/928)).
+- **The shared append-only files, and that the parent keeps them.** When
+  siblings run in parallel, a file every one of them appends to (an index, a
+  changelog, a shared gotchas table) belongs to the parent. A child does not
+  edit it; it reports its rows, and the parent lands them once, in the last PR
+  to merge or a small PR of its own. Three siblings editing one index cost three
+  conflict rounds, each needing judgment over rows two children had widened or
+  duplicated
+  ([#893](https://github.com/pmgledhill102/agentic-coding-config/issues/893)).
+- **How to hold a PR.** Prefix its title with `HOLD:` and add a `do not merge`
+  label where the repo has one, and tell the parent at the same moment. Draft
+  conversion can be refused in a sandbox, and a note in the body is read too
+  late ([#885](https://github.com/pmgledhill102/agentic-coding-config/issues/885)).
+- **For a repo that applies or deploys on merge**, the child reads the CI plan
+  or deploy preview before reporting the PR ready. Any change outside the PR's
+  own resources is a blocker in its report, not a footnote: a plan that
+  reverted an out-of-band setting was merged before anyone read it (#885).
+- **The report below.**
+
 #### The report a delegated child owes
 
 Whoever starts a delegated child puts this in its brief, so the steps above
-have something to read. The child's final message, sent to the parent with
-`send_message` and also left as its final message:
+have something to read. One message comes early: **the PR number, sent with
+`send_message` the moment the PR opens**, not only in the final report (#934).
+The child's final message, sent to the parent with `send_message` and also
+left as its final message:
 
 - **The outcome:** the answer, or the PR and its CI state.
 - **The command behind each figure**, so the parent can re-run it.
@@ -576,6 +635,10 @@ have something to read. The child's final message, sent to the parent with
   especially where the brief said to stop and ask. Named as "decided X
   because Y", in the report and not only in a PR body.
 - **Friction:** a short list of what slowed it down and what it worked around.
+- **Rows for shared files:** the rows it would have added to each file the
+  brief kept with the parent, ready to land.
+- **Issues for the parent to file:** under that heading, one per issue, for
+  any repo the child could not write to.
 
 ### 15. Phase 1 summary
 
