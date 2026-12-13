@@ -775,6 +775,13 @@ one request against `releases.hashicorp.com`, and it turns the trigger into an
 event. Without that check the other two invariants hold indefinitely with the
 whole estate frozen on an old line.
 
+**When the trigger fires, wait for the first patches.** A new minor is
+adopted once it has had its first patch releases, about two to three weeks
+after its `.0`, not on day one: the owner's decision of 2026-10-25
+(paul-context#414). Move to that line's newest patch at the time, read off
+the index rather than copied from an issue. 1.16 was adopted at 1.16.3, and
+1.17 at 1.17.3.
+
 **The pin is declared once.** `cloud/bootstrap.sh` carries `TF_VER` because it
 runs before anything can parse JSON, and `tests/github-repo-standard.py`
 fails CI when the two differ. A workflow's `terraform_version` is a copy the
@@ -788,7 +795,10 @@ to CI and the sandbox together, and a floor rises only where it would
 otherwise be violated. The cost of a move is dominated by state-format
 migration rather than configuration breakage: five repos jumped nine minor
 versions, 1.7.0 to 1.16.3, and every root applied `0 added, 0 changed, 0
-destroyed`.
+destroyed`. That result is evidence for that move only. For 1.16.3 to 1.17.3
+the changelog lists no state-format change and nothing that touches the GCS
+backend or existing configuration; each repo's own bump PR, planned in CI on
+1.17.3, is what verifies that its roots plan clean.
 
 **Read the workflow, not the state.** Terraform rewrites a state object's
 `terraform_version` only when it persists state, so a no-op apply leaves the

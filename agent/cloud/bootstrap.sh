@@ -1962,7 +1962,7 @@ pc_terraform() {
   # it in the same change as the spec and every repo's CI -- a sandbox
   # ahead of CI can write state CI cannot read back (github-standards.md,
   # Terraform versions).
-  TF_VER=1.16.3
+  TF_VER=1.17.3
   tf_have=$(terraform version 2>/dev/null | sed -n '1s/^Terraform v//p')
   if [ -z "$tf_have" ] \
     || [ "$(printf '%s\n%s\n' "$TF_VER" "$tf_have" | sort -V | head -1)" != "$TF_VER" ]; then
