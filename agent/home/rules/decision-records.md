@@ -31,5 +31,6 @@ stated rather than inferred from where it sits.
 - **A repo may deviate from a higher tier, but only explicitly.** The repo
   ADR must name the ADR it deviates from and why. Silent divergence is the
   failure this rule exists to prevent
+- **When a PR puts a decision up for the user to accept, write the ADR as Accepted**: date, decider, and the PR that ratifies it. The merge is the acceptance, and a PR left unmerged or closed is the rejection. Use `Proposed` only for an ADR that is meant to sit on the default branch while still being discussed, such as a batch drafted from a design proposal ahead of the decisions. Writing `Proposed` and asking for acceptance costs a follow-up PR to change one word
 - Numbering is per-directory; cross-tier references use full URLs, which also
   work from sandboxes

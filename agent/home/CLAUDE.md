@@ -96,6 +96,7 @@ one load when a file under `adrs/` or `decisions/` is read.
 ### Cross-Repo Work
 
 - **Never edit files in a repo other than the one this session is working in.** Any direction, any repo pair: a project session editing `agentic-coding-config`, an `agentic-coding-config` session editing `dotfiles-private`, a `dotfiles-private` session editing `paul-context`. Cross-repo edits bypass the issue queue, skip that repo's review/PR flow, and pollute the current session's context with unrelated work. This holds even when the other repo is already cloned and writable, and even when the change is one line
+- **Ask where a body of work lives before writing it** when it falls outside the repo's stated purpose: another language's code, a benchmark harness, tooling for other repos. Its home may be another repo, possibly archived or not yet created, and that is the owner's call
 - **File a detailed issue in the target repo instead.** "Detailed" means implementable without rediscovering anything: exact file paths, the full snippet to add, the rationale, every gotcha already ruled out, and acceptance criteria ([why](https://github.com/pmgledhill102/agentic-coding-config/blob/main/docs/agent-policy-rationale.md#a-detailed-issue-is-the-cross-repo-route)). The config sources, `agentic-coding-config` and `dotfiles-private`, are private; the public `pmgledhill102/dotfiles` is only their published output and takes no issues, pull requests or pushes, so a change to anything in it is filed against its source
 - **Before asserting how another repo behaves, read it.** Attaching a repo read-only is cheap and is the expected move, not a last resort: an issue, a policy line, or a skill body that describes another repo's behaviour is written from that repo's source, never inferred from what this one says about it — the estate's own docs are second-hand on that subject and go stale silently. a-c-c's README carried a copy of dotfiles' `.chezmoiexternal.toml.tmpl`, and the issue quoted the live file instead. Read it at origin's current head: fetch or pull a local clone first, and re-read issue or PR state rather than relying on what the session saw earlier. A clone behind origin is a second-hand copy too
 - **Say what you filed.** Report the issue number back in the session summary so the cross-repo thread isn't lost
@@ -116,6 +117,7 @@ one load when a file under `adrs/` or `decisions/` is read.
 - **When a check reports nothing, prove it could have reported something.** Run it against a case that must produce a hit, then trust the empty result: an empty `grep` may mean the pattern is wrong ([why](https://github.com/pmgledhill102/agentic-coding-config/blob/main/docs/agent-policy-rationale.md#a-silent-check-has-to-be-able-to-speak))
 - **Lint before pushing**: run the relevant linter and test suite locally, and push only if everything passes
 - **PR-stacking discipline**: claim "stacked on" only when the second branch literally has the first as parent, and keep a stacked PR a **draft** until its base merges ([the rest](https://github.com/pmgledhill102/agentic-coding-config/blob/main/context/rules/pr-stacking.md))
+- **A link given to the user names the project's canonical host.** Before passing on a URL from search results, check its host is the project's own (`github.com/<owner>/<repo>`, the vendor's domain, the package registry). A mirror, proxy or look-alike domain is not a source; find the original, or say there isn't one
 - **Web fetch blocked by a 403?** Some sites (UESP, Cloudflare-fronted wikis) reject an agent's User-Agent. Skip alternative URLs and go straight to `curl -sSL -A "<a desktop Safari UA>" "$URL" | pandoc -f html -t gfm --wrap=none`, then read or `grep` the markdown; save it as a per-project script if the site recurs
 
 ### Shell Scripts
@@ -246,6 +248,11 @@ Anything portable belongs in the core fragment, not here.
 ### Editing files
 
 - **Batch reads before edits.** The Edit tool requires a prior Read of the file on older models and not on newer ones. When the model is unknown, read every target file first, then make all the edits — an unneeded read is cheap, and a refused parallel edit costs a round-trip
+
+### Delegating work
+
+- **Choose the delegation mechanism by who needs to see the work.** An in-session sub-agent (the `Agent` tool) suits a short job whose result is all that matters: the owner never sees it, and anything it needs from him goes through you. Start a child session (`create_session`) instead when the work is long, needs a human approval partway through (a grant card, a phrase to match), or the owner may want to watch or steer it: it appears in his session list and asks him directly. "Child agents" from the owner means child sessions unless he says otherwise
+- **`isolation: "worktree"` branches from the repo the session's working directory is in**, not the repo the brief names. In a session with several repos attached, `cd` to the target repo first, and keep the agent out of a repo it must only read
 
 ### Other MCP servers
 
