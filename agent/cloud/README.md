@@ -164,11 +164,11 @@ the run's own exit status reachable.
 The profile selects the capabilities as well as the context, so most
 environments need no capability flags at all:
 
-| Profile | gcloud | pre-commit | hooks | gh | devknowledge |
-| --- | --- | --- | --- | --- | --- |
-| `claude-cloud-sandbox` | yes | yes | yes | no | yes |
-| `codex-cloud-sandbox` | yes | yes | no | no | no (Claude only) |
-| `*-workstation` | no | no | no | no | no |
+| Profile | gcloud | pre-commit | hooks | gh | devknowledge | awscli |
+| --- | --- | --- | --- | --- | --- | --- |
+| `claude-cloud-sandbox` | yes | yes | yes | no | yes | yes |
+| `codex-cloud-sandbox` | yes | yes | no | no | no (Claude only) | yes |
+| `*-workstation` | no | no | no | no | no | no |
 
 These are read off the profile name rather than held in a table the script
 would have to grow a row in per profile. A `claude-*` profile gets the harness
@@ -188,6 +188,19 @@ tools that 401 on every call, so either add the credential or pass
 `--no-devknowledge`. Nothing in the bootstrap can check this for you, because
 setup-script requests never get a credential attached, so a probe at setup
 time would fail even where the credential exists.
+
+`awscli` installs AWS CLI v2 for sessions that sign in to AWS with
+`aws sso login`. It is on for a sandbox for the same reason as gcloud, and
+costs about 80 MB of download and 290 MB on disk; `--no-awscli` is the refund
+for an environment that does no AWS work. It installs in the deferred
+toolchain run, beside golangci-lint, so like golangci-lint it needs
+pre-commit on (`--no-precommit` leaves no deferred run to install it). The
+zip is AWS's versioned release, pinned by `AWS_VER` and checked against
+`AWS_SHA256`: AWS publishes a PGP signature but no checksum, so the digest is
+taken from a zip whose signature verified against the AWS CLI Team key, and
+`cloud/bootstrap.sh` says how to repeat that when bumping. Never
+`pip install awscli`, which is v1 and has no SSO login. The manifest's
+`awscli=` gives the version a session will run.
 
 ### Overriding a profile
 
@@ -430,6 +443,8 @@ support.google.com
 knowledge.workspace.google.com
 developers.google.com
 *.googleblog.com
+docs.aws.amazon.com
+aws.amazon.com
 ```
 
 Obtain the broker hostname with `gcloud run services describe credential-broker`
@@ -437,7 +452,7 @@ against the project it is deployed to — named, with the region, in the
 `sandbox-gcp-credentials` runbook in the private infrastructure repository. It
 is deliberately
 not written here: this repo is public, and while the URL is not a credential,
-publishing it hands a stranger the rate limit. The other thirteen are ordinary
+publishing it hands a stranger the rate limit. The other fifteen are ordinary
 public hosts and carry no such exposure.
 
 The first two are what the bootstrap and the broker flow need; the rest are
@@ -460,6 +475,12 @@ each fails in a way that reads as something else:
 | `knowledge.workspace.google.com` | Workspace knowledge articles will not load | a separate host from `support.google.com`, though the two cross-link |
 | `developers.google.com` | Google API and library reference will not load | a separate host from `docs.cloud.google.com` |
 | `*.googleblog.com` | release and deprecation announcements will not load | each Google blog is its own subdomain, hence the wildcard |
+| `docs.aws.amazon.com` | AWS documentation will not load | added 2026-11-30 for AWS sign-in and organisation work |
+| `aws.amazon.com` | AWS product pages and announcements will not load | a separate host from the documentation |
+
+`awscli.amazonaws.com`, which serves the AWS CLI zip, and the regional `sts`,
+`oidc`, `portal.sso` and `organizations` endpoints that `aws sso login` uses
+were reached without being added here.
 
 `raw.githubusercontent.com` is already on the default list, so fetching the
 bootstrap itself needs nothing added.
@@ -474,6 +495,7 @@ for d in dl.google.com registry.terraform.io developer.hashicorp.com \
   dl-cdn.alpinelinux.org docs.github.com \
   docs.cloud.google.com support.google.com knowledge.workspace.google.com \
   developers.google.com developers.googleblog.com \
+  docs.aws.amazon.com aws.amazon.com awscli.amazonaws.com \
   tunnel.cloudproxy.app endoflife.date agents.md; do
   printf '%-34s %s\n' "$d" "$(curl -s -o /dev/null -w '%{http_code}' -m 12 -I "https://$d/")"
 done

@@ -17,10 +17,10 @@
 #
 # What each profile resolves to today:
 #
-#                          gcloud  pre-commit  hooks  gh  devknowledge  dotnet
-#   claude-cloud-sandbox     yes       yes      yes   no      yes        auto
-#   codex-cloud-sandbox      yes       yes      no    no      no         auto
-#   *-workstation            no        no       no    no      no         no
+#                          gcloud  pre-commit  hooks  gh  devknowledge  dotnet  awscli
+#   claude-cloud-sandbox     yes       yes      yes   no      yes        auto     yes
+#   codex-cloud-sandbox      yes       yes      no    no      no         auto     yes
+#   *-workstation            no        no       no    no      no         no       no
 #
 # Every capability takes --with-X to force it on and --no-X to force it off,
 # and either beats the profile wherever it sits on the line. The capabilities:
@@ -77,6 +77,12 @@
 # under the session root holds a *.csproj, *.sln, *.slnx or global.json, and log
 # the skip otherwise. --with-dotnet forces it with no C# repo present;
 # --no-dotnet turns it off. Installed in the toolchain run, beside golangci-lint.
+#
+# --with-awscli installs AWS CLI v2 from AWS's pinned, digest-checked release
+# zip (about 80 MB down, 290 MB on disk), for sessions that sign in to AWS with
+# `aws sso login`. On by default for a sandbox, like gcloud; --no-awscli for an
+# environment that does no AWS work. Installed in the toolchain run, beside
+# golangci-lint. Never `pip install awscli`: that is v1, which has no SSO login.
 #
 # --prefix DIR puts every binary this script installs under DIR: commands in
 # DIR/bin, the gcloud SDK in DIR/opt. Without it the choice is made once, by
@@ -380,6 +386,7 @@ WITH_GH=
 WITH_TERRAFORM=
 WITH_DEVKNOWLEDGE=
 WITH_DOTNET=
+WITH_AWSCLI=
 PROFILE=claude-cloud-sandbox
 PREFIX=
 # `-` rather than `:-` for the prefix: empty is a value (the repository root),
@@ -436,6 +443,8 @@ while [ $# -gt 0 ]; do
     --no-devknowledge) WITH_DEVKNOWLEDGE=0 ;;
     --with-dotnet) WITH_DOTNET=1 ;;
     --no-dotnet) WITH_DOTNET=0 ;;
+    --with-awscli) WITH_AWSCLI=1 ;;
+    --no-awscli) WITH_AWSCLI=0 ;;
     --profile)
       shift
       [ $# -gt 0 ] || die "--profile needs a value"
@@ -537,12 +546,14 @@ case "$PROFILE" in
     def_gcloud=1
     def_terraform=1
     def_dotnet=auto
+    def_awscli=1
     ;;
   *)
     def_precommit=0
     def_gcloud=0
     def_terraform=0
     def_dotnet=0
+    def_awscli=0
     ;;
 esac
 
@@ -566,6 +577,10 @@ WITH_TERRAFORM=$(resolve "$WITH_TERRAFORM" "$def_terraform")
 # 1, 0 or auto. auto installs only for a checkout that has C# in it (see
 # cap_dotnet); a workstation's SDK is its own installer's business.
 WITH_DOTNET=$(resolve "$WITH_DOTNET" "$def_dotnet")
+# On for a sandbox, as gcloud is: the profile says it is a disposable cloud
+# environment, and the download is cheaper than a session installing it by
+# hand into a container that forgets it. --no-awscli is the refund.
+WITH_AWSCLI=$(resolve "$WITH_AWSCLI" "$def_awscli")
 
 # Background for the Claude cloud sandbox, whose SessionStart hook starts the
 # deferred run and whose agent phase has the network to finish it. Eager
@@ -948,7 +963,7 @@ log "installing from ${REF} at $(date -u +%Y-%m-%dT%H:%M:%SZ)"
 # often than the setup script that built it.
 on_off() { [ "$1" -eq 1 ] && echo "yes" || echo "no"; }
 log "profile -> $PROFILE"
-log "caps    :  gcloud=$(on_off "$WITH_GCLOUD") precommit=$(on_off "$WITH_PRECOMMIT") hooks=$(on_off "$WITH_HOOKS") gh=$(on_off "$WITH_GH") terraform=$(on_off "$WITH_TERRAFORM") devknowledge=$(on_off "$WITH_DEVKNOWLEDGE") dotnet=$(if [ "$WITH_DOTNET" = auto ]; then echo auto; else on_off "$WITH_DOTNET"; fi)"
+log "caps    :  gcloud=$(on_off "$WITH_GCLOUD") precommit=$(on_off "$WITH_PRECOMMIT") hooks=$(on_off "$WITH_HOOKS") gh=$(on_off "$WITH_GH") terraform=$(on_off "$WITH_TERRAFORM") devknowledge=$(on_off "$WITH_DEVKNOWLEDGE") dotnet=$(if [ "$WITH_DOTNET" = auto ]; then echo auto; else on_off "$WITH_DOTNET"; fi) awscli=$(on_off "$WITH_AWSCLI")"
 log "bin     -> $BIN_DIR ($INSTALL_MODE)"
 if [ "$BIN_ON_PATH" = no ]; then
   log "WARN    : $BIN_DIR is NOT on PATH. Everything this run installs as a"
@@ -2307,6 +2322,7 @@ cap_toolchain_defer() {
     # auto passes nothing: the deferred run resolves the same profile default,
     # and looks for C# itself, by which time the harness has cloned the repos.
     if [ "$WITH_DOTNET" != auto ]; then on_off_flag "$WITH_DOTNET" dotnet; fi
+    on_off_flag "$WITH_AWSCLI" awscli
     # The deferred run installs the toolchain and nothing else, so the
     # capabilities this run already handled are switched off for it.
     echo "--no-gcloud"
@@ -2721,6 +2737,60 @@ cap_dotnet() {
   log "dotnet  -> $(command -v dotnet) SDK $_dn_have"
 }
 
+# --- AWS CLI v2 ----------------------------------------------------------------
+#
+# AWS's own installer from the versioned release zip, not pip: `pip install
+# awscli` is v1, which has no `aws sso login`. The SDK goes under OPT_DIR and
+# the installer symlinks aws and aws_completer into BIN_DIR.
+#
+# AWS publishes a PGP signature for the zip but no checksum, and this script
+# has no keyring to check a signature against. AWS_SHA256 is the digest of the
+# zip once its signature verified against the AWS CLI Team key (fingerprint
+# FB5D B77F D5C1 18B8 0511 ADA8 A631 0ACC 4672 475C, from AWS's install
+# guide). To bump: fetch the new zip and its .sig, `gpg --verify` it against
+# that key, and move AWS_VER and AWS_SHA256 together.
+#
+# A copy at or above the pin is left alone, so a resume downloads nothing and
+# a newer image copy is never walked backwards. A v1 on PATH reads as older
+# than the pin, so v2 is installed over it; if the v1 still wins on PATH the
+# capability degrades and says which binary PATH resolves.
+#
+# Not in SHIM_TOOLS: nothing measures its timing yet, and a shim would make
+# `command -v aws` answer before the deferred run has installed it.
+AWS_VER=2.43.7
+AWS_SHA256=392c068dbe744158b8d78b799d45ce2cab314718a59c52ca87f1a023351260c7
+
+awscli_ver() {
+  # The version of the aws on PATH, empty when there is none. `aws --version`
+  # prints "aws-cli/2.43.7 Python/3.14.10 Linux/... exe/x86_64.ubuntu.24".
+  aws --version 2>/dev/null | sed -n '1s|^aws-cli/\([0-9][0-9.]*\).*|\1|p'
+}
+
+cap_awscli() {
+  _aws_have=$(awscli_ver)
+  if [ -n "$_aws_have" ] \
+    && [ "$(printf '%s\n%s\n' "$AWS_VER" "$_aws_have" | sort -V | head -1)" = "$AWS_VER" ]; then
+    log "awscli  : $_aws_have already present, left alone"
+    return 0
+  fi
+  fetch "https://awscli.amazonaws.com/awscli-exe-linux-x86_64-${AWS_VER}.zip" \
+    "$TMP/awscli.zip" \
+    || die "could not download AWS CLI ${AWS_VER}"
+  sha256_is "$TMP/awscli.zip" "$AWS_SHA256" \
+    || die "AWS CLI ${AWS_VER} does not match its pinned sha256"
+  unzip -o -q "$TMP/awscli.zip" -d "$TMP" \
+    || die "could not unpack the AWS CLI -- is unzip present?"
+  # --update: without it the installer skips when any other version is
+  # already installed in the same directory, and exits 0.
+  "$TMP/aws/install" --install-dir "$OPT_DIR/aws-cli" --bin-dir "$BIN_DIR" --update \
+    >"$TMP/awscli-install.log" 2>&1 \
+    || die "the AWS CLI installer failed: $(tail -1 "$TMP/awscli-install.log" 2>/dev/null)"
+  # A copy earlier on PATH would still be the one a session runs.
+  [ "$(awscli_ver)" = "$AWS_VER" ] \
+    || die "installed AWS CLI ${AWS_VER}, but PATH resolves $(command -v aws || echo 'no aws') at $(awscli_ver)"
+  log "awscli  -> $(command -v aws) ${AWS_VER} (was ${_aws_have:-absent})"
+}
+
 # --- shims: timing wrappers for the toolchain (#625) ---------------------------
 #
 # One script, agent-shim, and a symlink to it per tool in ~/.claude/bin/shims/.
@@ -2832,6 +2902,7 @@ capability "$TC_TOOLS" golangci cap_golangci
 WANT_DOTNET=0
 if [ "$WITH_DOTNET" != 0 ]; then WANT_DOTNET=$TC_TOOLS; fi
 capability "$WANT_DOTNET" dotnet cap_dotnet
+capability $((WITH_AWSCLI * TC_TOOLS)) awscli cap_awscli
 capability $((WITH_HOOKS * TC_SETUP)) shims cap_shims
 
 # precommit_retry: one more attempt at each tool pc_tool recorded as failed,
@@ -2927,6 +2998,19 @@ dotnet_outcome() {
     cat "$TMP/dotnet-outcome"
   else
     dotnet_ver | grep . || echo none
+  fi
+}
+
+# awscli_outcome: the manifest's awscli= value, as described at its echo.
+awscli_outcome() {
+  if [ "$WITH_AWSCLI" -ne 1 ]; then
+    echo 0
+  elif [ "${TOOLCHAIN:-eager}" = background ]; then
+    # Only a pre-commit setup leaves a deferred run behind; without one
+    # nothing installs it, as with golangci-lint, so 0.
+    if [ "$WITH_PRECOMMIT" -eq 1 ]; then echo deferred; else echo 0; fi
+  else
+    awscli_ver | grep . || echo none
   fi
 }
 
@@ -3041,6 +3125,10 @@ fi
   # off, `deferred` when a background setup run left it to the toolchain run,
   # `none` when it was wanted and is not there (degraded= says why).
   echo "dotnet=$(dotnet_outcome)"
+  # The aws version a session will run: 0 when off, `deferred` when a
+  # background setup run left it to the toolchain run, `none` when it was
+  # wanted and is not there (degraded= says why).
+  echo "awscli=$(awscli_outcome)"
   # Machine-readable timing, so a regression is a diff between two runs rather
   # than someone's memory of how long it used to take. `timings` is
   # space-separated name=Ns pairs; absent names did not run.

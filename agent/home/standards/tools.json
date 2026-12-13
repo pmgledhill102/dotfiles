@@ -201,6 +201,21 @@
       }
     },
     {
+      "name": "aws-cli",
+      "version": "2.43.7",
+      "bootstrap_var": "AWS_VER",
+      "capability": "awscli",
+      "why": "AWS CLI v2 for sessions that sign in to AWS (`aws sso login`, which v1 lacks). AWS publishes a PGP signature but no checksum, so the bootstrap pins the digest of the signature-verified zip (AWS_SHA256). On for a sandbox; --no-awscli turns it off.",
+      "surfaces": {
+        "ubuntu-ephemeral": {
+          "source": "aws-release",
+          "asset": "awscli-exe-linux-x86_64-{v}.zip",
+          "on_failure": "degraded",
+          "needs": "unzip"
+        }
+      }
+    },
+    {
       "name": "semgrep",
       "version": null,
       "unpinned_why": "Installed from PyPI at latest; the repo's own hook pins its rev. A version pin belongs here once CI parity needs one.",
