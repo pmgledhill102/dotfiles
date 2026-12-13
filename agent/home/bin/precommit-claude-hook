@@ -175,6 +175,22 @@ cd "$root" || exit 0
 [ -f .pre-commit-config.yaml ] || exit 0
 command -v pre-commit >/dev/null 2>&1 || exit 0
 
+# --- A command that stages files itself, with git's own hook installed. ----
+# This hook runs before the command, so it would lint the staged set from before
+# the command's own `git add`: a stale set. Git's pre-commit hook runs at commit
+# time against the set that is actually committed, so where one is installed it
+# is the right gate, and running here could only block on a stale finding.
+# `--git-path` resolves through core.hooksPath (global or local). With no git
+# hook installed, as on a workstation clone without `pre-commit install`, this
+# run is the only gate, so it goes ahead and hints on failure (below).
+if [ "$stage" = "pre-commit" ] && [ -n "$stages_itself" ]; then
+  git_hook=$(git rev-parse --git-path hooks/pre-commit 2>/dev/null) || git_hook=""
+  if [ -n "$git_hook" ] && [ -f "$git_hook" ] && [ -x "$git_hook" ]; then
+    printf '%s\n' "pre-commit (pre-commit): deferred to git's own pre-commit hook -- this command stages files itself, so the staged set is not final yet." >&2
+    exit 0
+  fi
+fi
+
 # --- Choose file scope per stage. -----------------------------------------
 if [ "$stage" = "pre-push" ]; then
   scope="--all-files"

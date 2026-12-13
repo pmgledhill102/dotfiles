@@ -270,11 +270,13 @@ first time. Work that landed today can be invisible to every sandbox for a
 week (`cloud/README.md:154`, #347).
 
 Check whether anything the bootstrap delivers landed on the default branch
-recently:
+since this session started:
 
 ```sh
+since=$(sed -n 's/^observed_at=//p' "$HOME/.agents/.session-marker" 2>/dev/null)
+case $since in ''|unknown) since=1.day ;; esac
 shallow=$(git rev-parse --is-shallow-repository)
-for c in $(git rev-list --since=1.day --first-parent "origin/$DEFAULT_BRANCH"); do
+for c in $(git rev-list --since="$since" --first-parent "origin/$DEFAULT_BRANCH"); do
   if p=$(git rev-parse --verify -q "$c^1"); then
     base=$p
   elif [ "$shallow" = true ]; then
@@ -286,6 +288,13 @@ for c in $(git rev-list --since=1.day --first-parent "origin/$DEFAULT_BRANCH"); 
   git diff --name-only "$base" "$c" -- home/ profiles/ context/ cloud/bootstrap.sh
 done | sort -u
 ```
+
+The window starts at the session's start, from the `observed_at` that
+`session-cache-verdict` writes once per session into
+`~/.agents/.session-marker`, so a session older than a day still sees its own
+merges. With no marker it falls back to one day. It looks at the default
+branch rather than at this session's own pull requests, so it also catches
+other people's merges during the session.
 
 It walks merged commits by their net change rather than listing every file a
 commit touched, because on a shallow clone the oldest commit has no parent and
