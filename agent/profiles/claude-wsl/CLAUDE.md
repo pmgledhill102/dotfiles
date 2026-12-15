@@ -268,7 +268,7 @@ Anything portable belongs in the core fragment, not here.
 
 ### Delegating work
 
-- **Choose the delegation mechanism by who needs to see the work.** An in-session sub-agent (the `Agent` tool) suits a short job whose result is all that matters: the owner never sees it, and anything it needs from him goes through you. Start a child session (`create_session`) instead when the work is long, needs a human approval partway through (a grant card, a phrase to match), or the owner may want to watch or steer it: it appears in his session list and asks him directly. "Child agents" from the owner means child sessions unless he says otherwise
+- **Choose the delegation mechanism by who needs to see the work.** An in-session sub-agent (the `Agent` tool) suits a short job whose result is all that matters: the owner never sees it, and anything it needs from him goes through you. Start a child session (`create_session`) instead when the work is long, needs a human approval partway through (a grant card, a phrase to match), or the owner may want to watch or steer it: it appears in his session list and asks him directly. A child that is waiting on a grant also sends its verification phrase up to you: show it verbatim, in a code block behind `VERIFICATION PHRASE:`, as the first line of your next reply, so he can approve from the main thread. "Child agents" from the owner means child sessions unless he says otherwise
 - **`isolation: "worktree"` branches from the repo the session's working directory is in**, not the repo the brief names. In a session with several repos attached, `cd` to the target repo first, and keep the agent out of a repo it must only read
 
 ### Other MCP servers

@@ -178,6 +178,38 @@ background command reports back.
 If the session scrolls or you lose track, `status` reports the outstanding
 request and its phrase.
 
+### In a delegated session, send the phrase up as well
+
+A session that another session started works where the owner is not looking:
+a thread in a Claude Code project, or a child session from `create_session`.
+He follows the main thread, the project chat or the parent session, and a
+phrase that stays in the child's transcript leaves him hunting through
+children, and through their history, to find it. So a delegated session does
+two things in the same turn, straight after the backgrounded `wait`:
+
+1. **Tell the parent**, with whatever tool reaches it: the coordinator tool in
+   a project thread, `send_message` to the parent session in a child session.
+   Open with the phrase in the fixed form, then the repo, tier and duration,
+   and ask for the phrase to be shown to the owner verbatim:
+
+   ```text
+   VERIFICATION PHRASE: mint-copper-falcon
+   GCP grant for example-project-sbx (sandbox tier, 24h). Please show the
+   owner this phrase verbatim; he approves the Discord card only if it matches.
+   ```
+
+2. **Post the phrase message in its own thread** as well, laid out as in
+   [Surface the phrase immediately](#surface-the-phrase-immediately), so the
+   phrase is there if he opens the thread. In a project thread, plain text
+   reaches nobody: the phrase message is the thread's reply call, ending the
+   turn, and its first line is the phrase.
+
+Send the phrase only, never anything from the token or the grant. A parent
+that receives one shows it as the first line of its next reply to the owner,
+in the same form; the "Delegating work" rule says so in the parent's own
+policy. If there is no tool that reaches the parent, step 2 alone still
+applies.
+
 ### Waiting on a human, then waiting on GCP
 
 `wait` distinguishes two waits, and it is worth relaying which one you are in.
