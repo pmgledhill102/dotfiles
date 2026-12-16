@@ -101,7 +101,7 @@ concurrency:
 jobs:
   lint:
     name: PHP Lint
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@<full-sha> # <version>
       - uses: shivammathur/setup-php@<full-sha> # <version>

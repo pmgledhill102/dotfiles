@@ -159,7 +159,7 @@ concurrency:
 jobs:
   lint:
     name: Terraform Lint
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-latest # checkov-action is a Docker container action
     steps:
       - uses: actions/checkout@<full-sha> # <version>
       - uses: hashicorp/setup-terraform@<full-sha> # <version>

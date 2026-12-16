@@ -457,7 +457,10 @@ Current practice, from `/setup-common`: every repo gets one `Checks` job
 that runs gitleaks, cspell, actionlint and semgrep as steps; language skills
 add a workflow of their own, path-filtered to their files; GitHub Actions are
 pinned to commit SHAs. How jobs are shaped, cancelled and triggered is in
-[Job shape and when checks run](#job-shape-and-when-checks-run).
+[Job shape and when checks run](#job-shape-and-when-checks-run); which
+runner a job uses is in [Which runner a job uses](#which-runner-a-job-uses);
+and how an expensive required job skips a text-only PR is in
+[Skipping work on text-only pull requests](#skipping-work-on-text-only-pull-requests).
 
 Two rules are estate-wide **now**, because they are safety invariants
 rather than conventions:
@@ -614,6 +617,213 @@ it.
 The spec in `github-repo.json` asserts none of these four, for the same
 reason as the branch-filter rule: a per-file pattern cannot tell a check
 workflow from a deploy. Detection lives in the estate sweep.
+
+### Which runner a job uses
+
+Adopted by the owner on 2026-11-05, with thresholds from timing work
+finished on 2026-11-06. Apply the rules in order. The first match wins.
+
+1. **Public repository:** GitHub-hosted. Minutes are free there, and
+   self-hosted runners are not used on public repositories. A public repo
+   that carries the rule-4 expression below meets this by never setting
+   `RUNNER`.
+2. **Job needs a Docker daemon or `sudo`, and no native route exists:**
+   `ubuntu-latest`.
+3. **Median under 60 s on hosted, or a gate job that only reads `needs`:**
+   `ubuntu-slim`, if the job then passes the speed test on slim and bills
+   less than it did on hosted. Otherwise treat it as rule 4. A job's time on
+   slim must be measured on slim: slim has one vCPU, so a hosted median under
+   60 s qualifies a job to be tried there, not to be moved. A 45 s scanner job
+   took 184 s on slim, because its install ran 101 s against 13 s and the scan
+   itself ran 2.75× slower, and it billed 4 minutes against 1.
+4. **Anything longer, in a private repository:**
+   `${{ vars.RUNNER || 'ubuntu-latest' }}`, provided it passes the speed
+   test.
+5. **Fails the speed test:** fix the cause, or leave it on `ubuntu-latest`.
+
+Every job has a hosted route back: a repository returns to hosted by
+clearing one variable. **A hard-coded self-hosted label is not allowed.**
+The `setup-*` skills write the rule-4 expression for every job they stamp,
+except where rule 2 or an exception applies, so a new repository is
+compliant from the start and stays on hosted until its owner sets `RUNNER`.
+
+#### Tools wrapped in Docker
+
+Where Docker only wraps a tool, install the tool natively at a pinned
+version instead. Keep its flags and exclusions unchanged, and keep the
+version in step with `.pre-commit-config.yaml`. Before adopting it, prove
+the check can still fail on a deliberately bad input in a throwaway commit
+(see [Proving a check can fail](#proving-a-check-can-fail)). A scanner that
+cannot fail looks the same as a clean one.
+
+#### The speed test
+
+Compare the median duration of successful runs of the same job:
+
+- at least 10 runs on each runner, excluding runs from the branch that made
+  the move;
+- self-hosted time includes startup, currently about 30 s from GitHub
+  creating the job to the job starting;
+- **warm caches on both sides.** A job's first runs on a new runner kind can
+  be far slower while caches build (540 s cold against 354 s warm in one
+  case), and a cache key that changes between runner kinds leaves the new
+  kind with nothing to restore. Both medians must come from runs whose
+  caches restored: a job log without `Cache restored from key:` is a cold
+  run.
+
+| Job | Allowed |
+| --- | --- |
+| Blocks a PR | up to 1.5× hosted, or hosted + 60 s, whichever is larger |
+| Does not block a PR | up to 2× hosted |
+
+#### The cost test
+
+A self-hosted job must also be justified on cost, by whichever applies:
+
+- **While cloud credits fund it:** cost is not cash. The test is whether
+  the credit budget set aside for CI holds.
+- **Once it is paid in cash:** the job must take under about 1.9× its
+  billed hosted minutes, including startup. That is the break-even for a
+  2 vCPU, 8 GiB Cloud Run job: $0.00312 a minute against $0.006, at list
+  prices.
+
+#### Exceptions
+
+A job that departs from these rules carries a one-line comment on
+`runs-on` saying why. The estate scan treats that comment as an accepted
+exception.
+
+#### What this does not require
+
+This is a default for new repositories and a guide for busy ones. A
+repository that stays well inside the plan's included minutes need not be
+changed. Per-repository assignments and measurements are evidence, so they
+live with the rest of the audit, not here. How to tune a job once it is
+routed (caching, toolchains, Docker-free tools, the egress allowlist) is
+documented beside the runner platform itself, because it changes when that
+platform does.
+
+### Skipping work on text-only pull requests
+
+Decided by the owner on 2026-11-24. **A required job whose result cannot
+change on a text-only pull request skips its work from inside the job.**
+The rule applies to every repository, but it costs work only where there is
+something to skip. A repo whose CI is all cheap, every job well under a
+minute, meets it with no change, and adds no machinery for the pattern.
+Only a repo with an expensive required job (a build, a test suite, Semgrep,
+a matrix, a Docker build) takes one of the two shapes below.
+
+The obvious way to skip, a `paths:` filter on the trigger, is the one the
+rule above forbids for a required check: it leaves the check **Pending**
+forever on a PR that does not match. So the skip lives inside the workflow,
+where a skipped job or step reports **Success**.
+
+**Always runs, text-only or not:**
+
+- **Gitleaks.** A secret lands in Markdown as easily as in code.
+- **Markdown lint and cspell.** They are the whole point of a docs PR.
+- **Actionlint** may stay path-filtered at the trigger, but only as a
+  workflow of its own that is not a required check. Where it is a step of a
+  required job, as in `setup-common`'s `Checks`, it runs: it takes seconds.
+
+**How the classification works**, the same in both shapes:
+
+1. **Classify from the pull request's merge commit:**
+   `git diff --name-only --no-renames 'HEAD^1' HEAD`, with a checkout of at
+   least depth 2. `--no-renames` lists a moved file under both paths, so a
+   move out of a code directory counts as touching it.
+2. **Say what text means for the repository, as an allowlist** written once,
+   inside the workflow, next to the classify step. Everything not on it is
+   code.
+3. **Fall back to running** whenever the answer is uncertain: any event that
+   is not `pull_request` (a push, a manual run), a commit that is not a merge
+   commit, an empty or unreadable diff, or a file name git had to quote.
+4. **Name the output `text_only`**, with the value `true` or `false`, in both
+   shapes. The fixed name is what makes the rule checkable: the estate
+   comparison line-scans for it, reading the name and the expensive-step
+   markers from the `text_only` block of `github-repo.json`.
+5. **Say what the skip gives up**, in a comment beside the classify step.
+   For a scanner whose generic rules also read Markdown, those rules no
+   longer run on a text-only change.
+
+The classify step, with an allowlist of every `*.md` file and anything
+under `docs/` or `adrs/`. A name git quotes starts with `"` and so matches
+nothing on the list, which counts it as code:
+
+```yaml
+      - name: Classify the changed files
+        id: classify
+        env:
+          EVENT: ${{ github.event_name }}
+        # Text: any *.md file, and anything under docs/ or adrs/. Everything
+        # else is code. Anything uncertain leaves text_only false.
+        run: |
+          text_only=false
+          if [ "$EVENT" = pull_request ] && git rev-parse -q --verify 'HEAD^2' >/dev/null; then
+            files=$(git diff --name-only --no-renames 'HEAD^1' HEAD) || files=
+            # No -q: grep reads all its input, so printf never hits a broken
+            # pipe, which pipefail would turn into a wrong answer.
+            code=$(printf '%s\n' "$files" | grep -vE '^(docs|adrs)/|\.md$' || true)
+            if [ -n "$files" ] && [ -z "$code" ]; then
+              text_only=true
+            fi
+          fi
+          echo "text_only=$text_only" | tee -a "$GITHUB_OUTPUT"
+```
+
+**Shape 1: one expensive step or job.** Put the classify step inside the
+job, and an `if:` on the expensive step. The job reports success, and no
+extra job is billed:
+
+```yaml
+      # Skipped on a text-only PR: Semgrep's generic rules, which also read
+      # Markdown, then do not run on it.
+      - name: Semgrep
+        if: ${{ !cancelled() && steps.classify.outputs.text_only != 'true' }}
+        run: semgrep scan --config auto --error
+```
+
+**Shape 2: several expensive jobs.** One `changes` job runs the classify
+step, and each expensive job carries a job-level `if:` on its output. A
+skipped job satisfies a required check whatever the reason it skipped, so
+this shape also needs a gate job, which is the required context, and which
+fails on a skip the classification did not intend:
+
+```yaml
+jobs:
+  changes:
+    runs-on: ubuntu-slim
+    outputs:
+      text_only: ${{ steps.classify.outputs.text_only }}
+    steps:
+      - uses: actions/checkout@<full-sha> # <version>
+        with:
+          fetch-depth: 2
+      # The classify step above.
+
+  test:
+    needs: changes
+    if: ${{ needs.changes.outputs.text_only != 'true' }}
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    steps:
+      # ...
+
+  gate:
+    name: Gate
+    needs: [changes, test]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-slim
+    steps:
+      - if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+        run: exit 1
+      - name: A skip the classification did not intend
+        if: ${{ needs.test.result == 'skipped' && needs.changes.outputs.text_only != 'true' }}
+        run: exit 1
+```
+
+Any run that is not for a pull request, a manual or scheduled one,
+classifies as code and runs everything, so the saving is on pull requests. The two shapes are not exclusive: a repo with one slow
+scanner and one slow test suite in separate jobs takes shape 2.
 
 ### Proving a check can fail
 

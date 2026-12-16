@@ -112,7 +112,7 @@ concurrency:
 jobs:
   lint:
     name: Go Lint
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@<full-sha> # <version>
       - uses: actions/setup-go@<full-sha> # <version>

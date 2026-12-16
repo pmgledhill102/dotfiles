@@ -126,7 +126,7 @@ concurrency:
 jobs:
   lint:
     name: Python Lint
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@<full-sha> # <version>
       - uses: astral-sh/setup-uv@<full-sha> # <version>

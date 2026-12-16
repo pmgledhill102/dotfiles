@@ -69,7 +69,7 @@ concurrency:
 jobs:
   lint:
     name: Docker Lint
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-latest # hadolint-action is a Docker container action
     steps:
       - uses: actions/checkout@<full-sha> # <version>
       - name: Hadolint

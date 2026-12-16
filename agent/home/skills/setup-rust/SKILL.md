@@ -122,7 +122,7 @@ concurrency:
 jobs:
   lint:
     name: Rust Lint
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-latest # cargo-deny-action is a Docker container action
     steps:
       - uses: actions/checkout@<full-sha> # <version>
       - uses: dtolnay/rust-toolchain@stable

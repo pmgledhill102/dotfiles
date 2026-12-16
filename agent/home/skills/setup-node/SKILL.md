@@ -111,7 +111,7 @@ concurrency:
 jobs:
   lint:
     name: Lint
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@<full-sha> # <version>
       - uses: actions/setup-node@<full-sha> # <version>

@@ -270,7 +270,7 @@ concurrency:
 jobs:
   checks:
     name: Checks
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
     permissions:
       contents: read
       pull-requests: read
@@ -282,6 +282,25 @@ jobs:
       - uses: actions/checkout@<full-sha> # <version>
         with:
           fetch-depth: 0
+
+      # Text: any *.md file, and anything under docs/ or adrs/. Everything
+      # else is code. Anything uncertain leaves text_only false.
+      # Skipped on a text-only PR: Semgrep, whose generic rules also read
+      # Markdown, so those rules do not run on one.
+      - name: Classify the changed files
+        id: classify
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          text_only=false
+          if [ "$EVENT" = pull_request ] && git rev-parse -q --verify 'HEAD^2' >/dev/null; then
+            files=$(git diff --name-only --no-renames 'HEAD^1' HEAD) || files=
+            code=$(printf '%s\n' "$files" | grep -vE '^(docs|adrs)/|\.md$' || true)
+            if [ -n "$files" ] && [ -z "$code" ]; then
+              text_only=true
+            fi
+          fi
+          echo "text_only=$text_only" | tee -a "$GITHUB_OUTPUT"
 
       # Every step after the first runs whatever failed before it, so one
       # run shows every failing check, and the job still fails.
@@ -309,13 +328,17 @@ jobs:
           "$RUNNER_TEMP/actionlint" -color
 
       - name: Semgrep
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.classify.outputs.text_only != 'true' }}
         run: |
           pipx install --quiet "semgrep==${SEMGREP_VERSION}"
           semgrep scan --config auto --error
 ```
 
 (`--error` on semgrep for the same reason as the hook: without it findings don't fail the step.)
+
+**The classify step skips Semgrep on a text-only pull request**, because a scan over the whole repository is usually the last check to finish on a PR that changed only an ADR. Gitleaks, cspell and actionlint still run: a secret lands in Markdown as easily as in code, and the text checks are the point of a docs PR. Adjust the allowlist in the `grep` pattern to what text means for this repo, and keep the output named `text_only`, which the estate comparison scans for. A push or a manual run always runs everything. The rule, both shapes and the fallbacks are in the standard's [Skipping work on text-only pull requests](../../standards/github-standards.md#skipping-work-on-text-only-pull-requests).
+
+**`runs-on` is `${{ vars.RUNNER || 'ubuntu-latest' }}`**, so the job runs on GitHub-hosted until the owner sets the repository variable `RUNNER`, and returns to hosted when it is cleared. Never write a self-hosted label in its place, and never set `RUNNER` in a public repository. The rules for when a job may move are the standard's [Which runner a job uses](../../standards/github-standards.md#which-runner-a-job-uses). Every `setup-*` skill writes the same expression, except for a job that runs a Docker container action: that one stays on `ubuntu-latest`, with a comment on `runs-on` saying why, until the tool is installed natively.
 
 The job's `permissions:` block is required: the default `GITHUB_TOKEN` no longer grants `pull-requests: read`, and `gitleaks-action` needs it in PR context to fetch the PR's commit list. Without it, the first PR run fails with `403 Resource not accessible by integration`. Job-level rather than workflow-level keeps any job added later least-privilege.
 
@@ -348,7 +371,7 @@ env:
 jobs:
   history:
     name: Gitleaks history
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@<full-sha> # <version>
         with:

@@ -86,7 +86,7 @@ concurrency:
 jobs:
   lint:
     name: Ruby Lint
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@<full-sha> # <version>
       - uses: ruby/setup-ruby@<full-sha> # <version>

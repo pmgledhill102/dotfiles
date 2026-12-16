@@ -136,7 +136,7 @@ concurrency:
 jobs:
   lint:
     name: Spotless & Lint
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@<full-sha> # <version>
       - uses: actions/setup-java@<full-sha> # <version>
@@ -151,7 +151,7 @@ jobs:
 
   dependency-check:
     name: OWASP Dependency Check
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-latest # Dependency-Check_Action is a Docker container action
     steps:
       - uses: actions/checkout@<full-sha> # <version>
       - uses: actions/setup-java@<full-sha> # <version>

@@ -333,6 +333,22 @@
     ],
     "method": "List repositories and read their files. GitHub code search returned one hit across nine Terraform repos for required_version, and is not usable for this sweep."
   },
+  "text_only": {
+    "applies_to": "Every repository with a required job that does real work on a pull request. A repo whose CI is all cheap meets the rule with no change. Rationale in github-standards.md#skipping-work-on-text-only-pull-requests.",
+    "output": "text_only",
+    "output_why": "One name in both shapes, the step output and the changes job's output, so the estate comparison can line-scan for it instead of guessing whether a workflow skips.",
+    "reads_output": "\\btext_only\\s*[!=]=\\s*'(?:true|false)'",
+    "reads_output_why": "What counts as a job reading the classification: a comparison of text_only with a quoted 'true' or 'false', as an `if:` writes it. A bare mention in a comment does not count.",
+    "expensive": [
+      { "id": "semgrep", "pattern": "\\bsemgrep\\s+(?:scan|ci)\\b" },
+      { "id": "docker-build", "pattern": "\\bdocker\\s+(?:buildx\\s+)?build\\b|docker/build-push-action@" },
+      { "id": "matrix", "pattern": "(?m)^[ \\t]+matrix:" },
+      { "id": "test-suite", "pattern": "\\b(?:go test|npm test|npm run test|pytest|cargo test|dotnet test|gradlew (?:test|check)|mvn (?:test|verify))\\b" }
+    ],
+    "expensive_why": "Markers that make a required job count as expensive, for the heuristic check: such a job that never matches reads_output is reported. A heuristic, not a proof: a job can be slow for none of these reasons, and a matched one can still be cheap.",
+    "always_run": ["gitleaks", "markdownlint", "cspell"],
+    "always_run_why": "Never gated on text_only. A secret lands in Markdown as easily as in code, and the text checks are the whole point of a docs PR. A step matching one of these that reads text_only is reported."
+  },
   "unspecified": {
     "allow_forking": "Not settable on a personal account: PATCH with allow_forking:false returns 422 (org-owned private repos only). Fork control is one of the arguments for an organisation, not a value this spec can carry.",
     "actions_allowed": "Decision pending in paul-context (#114): `all` vs `selected`, sequenced with SHA-pinning (#44).",
