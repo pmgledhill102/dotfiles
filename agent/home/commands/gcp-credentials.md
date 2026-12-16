@@ -128,13 +128,14 @@ collect the answer separately.
 
 Relay it **verbatim, as the first line of the turn's final message** — not in
 text written between tool calls, not buried in tool output, and not inside a
-sentence. Put it on a line of its own, in a code block,
-behind the capitalised label `VERIFICATION PHRASE:`. Then say what they are
-approving:
+sentence. Use exactly this form, every time: a code block holding one line,
+the key emoji and the capitalised label `GCP APPROVAL PHRASE:` before the
+phrase, with nothing else in the block. Then say what they are approving, as an
+ordinary sentence after the block (scope, tier, duration, expiry):
 
 ````markdown
 ```text
-VERIFICATION PHRASE: mint-copper-falcon
+🔑 GCP APPROVAL PHRASE: mint-copper-falcon
 ```
 
 Requesting GCP credentials for `example-project-sbx` (sandbox tier, 24h).
@@ -145,8 +146,11 @@ Approve the Discord card only if it shows exactly that phrase.
 rewrites text sent between tool calls into a short third-person summary, and
 that summary can drop the phrase entirely, code block and all. The turn's final
 message is shown as written. So no formatting rescues a phrase written before a
-tool call: it has to be in the last message. The code block and label then make
-it stand out wherever it is shown as written.
+tool call: it has to be in the last message. The code block, the emoji and the
+label then make it stand out wherever it is shown as written. Keep it to the one
+line: no heading, no second line in the block, nothing before the block. The
+phrase need not be copyable, since the human clicks the card rather than pasting
+it.
 
 ### Then collect the decision
 
@@ -190,13 +194,17 @@ two things in the same turn, straight after the backgrounded `wait`:
 1. **Tell the parent**, with whatever tool reaches it: the coordinator tool in
    a project thread, `send_message` to the parent session in a child session.
    Open with the phrase in the fixed form, then the repo, tier and duration,
-   and ask for the phrase to be shown to the owner verbatim:
+   and ask for the phrase to be shown to the owner in that same form:
 
+   ````markdown
    ```text
-   VERIFICATION PHRASE: mint-copper-falcon
-   GCP grant for example-project-sbx (sandbox tier, 24h). Please show the
-   owner this phrase verbatim; he approves the Discord card only if it matches.
+   🔑 GCP APPROVAL PHRASE: mint-copper-falcon
    ```
+
+   GCP grant for example-project-sbx (sandbox tier, 24h). Please show the
+   owner the block above verbatim, as the first thing in your next reply; he
+   approves the Discord card only if it matches.
+   ````
 
 2. **Post the phrase message in its own thread** as well, laid out as in
    [Surface the phrase immediately](#surface-the-phrase-immediately), so the
@@ -569,7 +577,7 @@ approval, a fresh phrase — and tell the user that is what you are doing:
 
 ````markdown
 ```text
-VERIFICATION PHRASE: willow-basalt-heron
+🔑 GCP APPROVAL PHRASE: willow-basalt-heron
 ```
 
 The 24h grant expired, so I'm requesting a new one. Approve the Discord card
@@ -607,7 +615,7 @@ fails by construction, and the sandbox tier is where work happens.
 
   ````markdown
   ```text
-  VERIFICATION PHRASE: read-silver-heron
+  🔑 GCP APPROVAL PHRASE: read-silver-heron
   ```
 
   Requesting **read-only access to the entire organisation** (readonly-estate
