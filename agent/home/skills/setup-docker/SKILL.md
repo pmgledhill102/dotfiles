@@ -69,13 +69,20 @@ concurrency:
 jobs:
   lint:
     name: Docker Lint
-    runs-on: ubuntu-latest # hadolint-action is a Docker container action
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    env:
+      HADOLINT_VERSION: <the hadolint hook's rev, no leading v>
+      HADOLINT_SHA256: <sha256 of hadolint-linux-x86_64>
     steps:
       - uses: actions/checkout@<full-sha> # <version>
       - name: Hadolint
-        uses: hadolint/hadolint-action@<full-sha> # <version>
-        with:
-          dockerfile: Dockerfile
+        run: |
+          bin="$RUNNER_TEMP/hadolint"
+          curl -fsSL -o "$bin" \
+            "https://github.com/hadolint/hadolint/releases/download/v${HADOLINT_VERSION}/hadolint-linux-x86_64"
+          echo "$HADOLINT_SHA256  $bin" | sha256sum -c -
+          chmod +x "$bin"
+          "$bin" Dockerfile
       - name: Trivy
         if: ${{ !cancelled() }}
         uses: aquasecurity/trivy-action@<full-sha> # <version>
@@ -86,6 +93,10 @@ jobs:
 ```
 
 Trivy exits 0 on findings unless it is given `exit-code: '1'`, so without that line the step is decorative.
+
+Hadolint is installed from its release binary rather than through `hadolint/hadolint-action`, which is a Docker container action and so needs a Docker daemon: the native step can run on any runner `RUNNER` names. It reads `.hadolint.yaml` from the repository root and fails on findings at `info` and above, as the action did. Take `HADOLINT_VERSION` from the hadolint hook's `rev:` in step 3, so pre-commit and CI run the same linter, and `HADOLINT_SHA256` from that release's `hadolint-linux-x86_64.sha256` asset. If the release publishes none, download the binary once at setup time and pin its `sha256sum`: later runs then prove they got the same bytes. The asset is `hadolint-linux-x86_64` from v2.14.0; earlier releases spell it `hadolint-Linux-x86_64`. It is not a Dependabot ecosystem, so bump both values by hand when the hook's `rev:` moves.
+
+To prove the Hadolint step can still fail, plant a `FROM <image>:latest` (DL3007) on a **separate throwaway branch** and open a do-not-merge draft PR from it, as the standard's [Proving a check can fail](../../standards/github-standards.md#proving-a-check-can-fail) describes.
 
 Don't duplicate if Docker lint jobs already exist. Look up latest action versions.
 
@@ -126,4 +137,4 @@ failure, and must be fixed before the setup is finished.
 
 - Do NOT overwrite existing configs. Read first and merge.
 - If `.pre-commit-config.yaml` doesn't exist, tell the user to run `setup-common` first.
-- If the project has multiple Dockerfiles, configure hadolint-action to scan all of them.
+- If the project has multiple Dockerfiles, list every one on the Hadolint step's last line (`"$bin" Dockerfile docker/worker.Dockerfile`).

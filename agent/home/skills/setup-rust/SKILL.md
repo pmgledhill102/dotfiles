@@ -46,12 +46,10 @@ Create `deny.toml` in the project root (if it doesn't already exist):
 
 ```toml
 [advisories]
-vulnerability = "deny"
-unmaintained = "warn"
+unmaintained = "workspace"
 yanked = "warn"
 
 [licenses]
-unlicensed = "deny"
 allow = [
     "MIT",
     "Apache-2.0",
@@ -69,6 +67,8 @@ wildcards = "deny"
 unknown-registry = "warn"
 unknown-git = "warn"
 ```
+
+This is cargo-deny's version 2 format, the only one current releases read. A known vulnerability and a crate with no license are always errors in it, so the old `vulnerability = "deny"` and `unlicensed = "deny"` keys are gone; a file that still carries them, or `unmaintained = "warn"`, fails to load and fails every run. `unmaintained = "workspace"` errors on an unmaintained crate the workspace depends on directly and leaves transitive ones alone.
 
 ### 4. .gitignore
 
@@ -122,7 +122,10 @@ concurrency:
 jobs:
   lint:
     name: Rust Lint
-    runs-on: ubuntu-latest # cargo-deny-action is a Docker container action
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    env:
+      CARGO_DENY_VERSION: <cargo-deny version, no leading v>
+      CARGO_DENY_SHA256: <sha256 of cargo-deny-<version>-x86_64-unknown-linux-musl.tar.gz>
     steps:
       - uses: actions/checkout@<full-sha> # <version>
       - uses: dtolnay/rust-toolchain@stable
@@ -140,8 +143,18 @@ jobs:
           token: ${{ secrets.GITHUB_TOKEN }}
       - name: Cargo Deny
         if: ${{ !cancelled() }}
-        uses: EmbarkStudios/cargo-deny-action@<full-sha> # <version>
+        run: |
+          name="cargo-deny-${CARGO_DENY_VERSION}-x86_64-unknown-linux-musl"
+          curl -fsSL -o "$RUNNER_TEMP/$name.tar.gz" \
+            "https://github.com/EmbarkStudios/cargo-deny/releases/download/${CARGO_DENY_VERSION}/$name.tar.gz"
+          echo "$CARGO_DENY_SHA256  $RUNNER_TEMP/$name.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$name.tar.gz" -C "$RUNNER_TEMP" --strip-components=1 "$name/cargo-deny"
+          "$RUNNER_TEMP/cargo-deny" --log-level warn --manifest-path ./Cargo.toml --all-features check
 ```
+
+cargo-deny is installed from its release tarball rather than through `EmbarkStudios/cargo-deny-action`, which is a Docker container action and so needs a Docker daemon: the native step can run on any runner `RUNNER` names. Its flags are the ones the action passed by default. Take `CARGO_DENY_VERSION` from the latest cargo-deny release and `CARGO_DENY_SHA256` from that release's `.sha256` asset for the tarball. It is not a Dependabot ecosystem, so bump both by hand.
+
+To prove the Cargo Deny step can still fail, plant a `*` version requirement in `Cargo.toml` (the `bans` check fails on `wildcards = "deny"`) on a **separate throwaway branch** and open a do-not-merge draft PR from it, as the standard's [Proving a check can fail](../../standards/github-standards.md#proving-a-check-can-fail) describes.
 
 Don't duplicate if Rust lint jobs already exist. Look up latest action versions.
 

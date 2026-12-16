@@ -127,6 +127,9 @@ name: Java
 on:
   pull_request:
     paths: ['**/*.java', 'build.gradle*', 'pom.xml', 'settings.gradle*']
+  # Weekly on main, so the vulnerability data cache is saved where every PR can restore it.
+  schedule:
+    - cron: '<minute> <hour> * * 1'
   workflow_dispatch:
 
 concurrency:
@@ -136,6 +139,7 @@ concurrency:
 jobs:
   lint:
     name: Spotless & Lint
+    if: ${{ github.event_name != 'schedule' }}
     runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@<full-sha> # <version>
@@ -151,19 +155,51 @@ jobs:
 
   dependency-check:
     name: OWASP Dependency Check
-    runs-on: ubuntu-latest # Dependency-Check_Action is a Docker container action
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    env:
+      DEPENDENCY_CHECK_VERSION: <dependency-check version, no leading v>
+      DEPENDENCY_CHECK_SHA256: <sha256 of dependency-check-<version>-release.zip>
     steps:
       - uses: actions/checkout@<full-sha> # <version>
       - uses: actions/setup-java@<full-sha> # <version>
         with:
           distribution: 'temurin'
           java-version: '21'
-      - uses: dependency-check/Dependency-Check_Action@<full-sha> # <version>
+      - name: ISO week
+        id: week
+        run: echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@<full-sha> # <version>
         with:
-          project: '${{ github.repository }}'
-          path: '.'
-          format: 'HTML'
+          path: ${{ runner.temp }}/dependency-check-data
+          key: dependency-check-${{ env.DEPENDENCY_CHECK_VERSION }}-${{ steps.week.outputs.week }}
+          restore-keys: dependency-check-${{ env.DEPENDENCY_CHECK_VERSION }}-
+      - name: Dependency Check
+        env:
+          NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
+        run: |
+          zip="dependency-check-${DEPENDENCY_CHECK_VERSION}-release.zip"
+          curl -fsSL -o "$RUNNER_TEMP/$zip" \
+            "https://github.com/dependency-check/DependencyCheck/releases/download/v${DEPENDENCY_CHECK_VERSION}/$zip"
+          echo "$DEPENDENCY_CHECK_SHA256  $RUNNER_TEMP/$zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/$zip" -d "$RUNNER_TEMP"
+          # The key goes in a properties file, never on the command line.
+          props="$RUNNER_TEMP/dependency-check.properties"
+          printf 'nvd.api.key=%s\n' "$NVD_API_KEY" > "$props"
+          "$RUNNER_TEMP/dependency-check/bin/dependency-check.sh" \
+            --project "$GITHUB_REPOSITORY" --scan . --format HTML --out reports \
+            --data "$RUNNER_TEMP/dependency-check-data" --propertyfile "$props" \
+            --failOnCVSS 7
 ```
+
+Dependency-Check is installed from its release zip rather than through `dependency-check/Dependency-Check_Action`, which is a Docker container action and so needs a Docker daemon: the native job can run on any runner `RUNNER` names. Three things differ from the action, and each is load-bearing:
+
+- **It keeps its own vulnerability data.** The action ran `--noupdate` against a database baked into its nightly image. Natively, Dependency-Check downloads the NVD data into `--data` and updates it on each run. The cache keeps that download to one a week: a run restores the newest copy, updates it incrementally, and the first run of a new ISO week saves the result. GitHub scopes a cache saved on a PR branch to that PR, so the weekly `schedule` run on `main` is what saves a copy every PR can restore; without it each new PR downloads the whole database. The key carries the version, because a new release can change the database format.
+- **It needs an NVD API key.** Request one free from the NVD and store it as the repository secret `NVD_API_KEY`. Without one the download is rate-limited hard: the first run takes far longer and can fail part-way. The step writes the key to a properties file because a key passed as `--nvdApiKey` lands in any log line that echoes the command.
+- **It fails on findings.** Dependency-Check exits 0 whatever it finds unless it is given `--failOnCVSS`, and the action passed none, so that step was decorative. `7` fails the job on a High or Critical CVSS score; lower it to fail on more. A false positive is suppressed in a `--suppression` file, not by raising the threshold.
+
+Take `DEPENDENCY_CHECK_VERSION` from the latest Dependency-Check release. The release publishes a GPG signature (`.asc`) rather than a checksum file: verify the zip against it at setup time where you can, then pin its `sha256sum` as `DEPENDENCY_CHECK_SHA256`, so later runs prove they got the same bytes. It is not a Dependabot ecosystem, so bump both by hand. The `schedule` line is for the cache, so the lint job skips it; the weekly Dependency Check run on `main` also catches a CVE published against a dependency that has not changed.
+
+To prove the Dependency Check step can still fail, commit a jar with a known Critical CVE (for example `commons-collections-3.2.1.jar`, CVE-2015-7501) on a **separate throwaway branch** and open a do-not-merge draft PR from it, as the standard's [Proving a check can fail](../../standards/github-standards.md#proving-a-check-can-fail) describes.
 
 Adjust for Maven if the project uses `pom.xml` instead of Gradle. Don't duplicate if Java lint jobs already exist. Look up latest action versions.
 

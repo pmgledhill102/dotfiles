@@ -159,7 +159,9 @@ concurrency:
 jobs:
   lint:
     name: Terraform Lint
-    runs-on: ubuntu-latest # checkov-action is a Docker container action
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    env:
+      CHECKOV_VERSION: <checkov version>
     steps:
       - uses: actions/checkout@<full-sha> # <version>
       - uses: hashicorp/setup-terraform@<full-sha> # <version>
@@ -205,15 +207,16 @@ jobs:
 
       - name: Checkov
         if: ${{ !cancelled() }}
-        uses: bridgecrewio/checkov-action@<full-sha> # <version>
-        with:
-          directory: .
-          framework: terraform
+        run: |
+          pipx install --quiet "checkov==${CHECKOV_VERSION}"
+          checkov --directory . --framework terraform
 ```
 
 The validate loop keeps going after a failing root so that every broken root shows in one run, and fails the step at the end if any did. A repo with no lock file yet validates the repository root alone. If a repo's roots are laid out some other way (no committed locks, or roots under a fixed directory such as `envs/*`), change the `roots=` line to list them, rather than validating every directory with a `.tf` file in it: a child module validated on its own fails on the provider configuration its caller supplies.
 
 Trivy's config scan exits 0 on findings unless it is given `exit-code: '1'`, so without that line the step is decorative.
+
+Checkov is installed with `pipx` rather than through `bridgecrewio/checkov-action`, which is a Docker container action and so needs a Docker daemon: the native step can run on any runner `RUNNER` names. It scans the same directory and framework, and fails on findings as the action did. The `terraform_checkov` hook runs whatever `checkov` is on `PATH`, so there is no hook `rev:` to follow: take `CHECKOV_VERSION` from the latest checkov release on PyPI, which never replaces a published version's files, as `setup-common` does for semgrep. It is not a Dependabot ecosystem, so bump it by hand.
 
 To prove each step of `Terraform Lint` can still fail, plant one violation per step (unformatted code, an invalid reference, a tflint finding, a misconfigured resource for Trivy and Checkov) on a **separate throwaway branch** cut from the PR branch, and open a do-not-merge draft PR from it. Never push them to the real PR branch, not even as a commit to drop or revert later: the PR's history keeps them, and the sandbox refuses the force-push that would remove them. Record which step failed for which planted reason from the job logs, close the throwaway PR, and list its branch for the owner to delete, because the sandbox cannot delete a remote branch. The standard's [Proving a check can fail](../../standards/github-standards.md#proving-a-check-can-fail) carries the rule.
 
