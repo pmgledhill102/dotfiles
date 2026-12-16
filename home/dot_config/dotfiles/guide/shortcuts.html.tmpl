@@ -216,13 +216,13 @@ a { color: var(--accent); }
       <div class="rows">
         <div class="row" data-id="suggest"><div class="keys"><kbd>→</kbd> or <kbd>⌃</kbd><kbd>E</kbd></div><div class="what"><span class="daily">Daily</span><b>Accept the grey suggestion</b><span>The faded text after your cursor is your most recent matching command. Accept all of it with <kbd>→</kbd>.</span></div><div class="tick"></div></div>
         <div class="row" data-id="suggest-word"><div class="keys"><kbd>⌥</kbd><kbd>F</kbd><span class="only">right ⌥</span></div><div class="what"><b>Accept just the next word</b><span>Take the suggestion one word at a time, then type something different.</span></div><div class="tick"></div></div>
-        <div class="row" data-id="line-keys"><div class="keys"><kbd>⌃</kbd><kbd>A</kbd> <kbd>⌃</kbd><kbd>E</kbd></div><div class="what"><b>Start / end of line</b><span>Faster than holding arrow keys. <kbd>⌃</kbd><kbd>W</kbd> deletes the word before the cursor, <kbd>⌃</kbd><kbd>U</kbd> clears the whole line.</span></div><div class="tick"></div></div>
+        <div class="row" data-id="line-keys"><div class="keys"><kbd>⌃</kbd><kbd>A</kbd> <kbd>⌃</kbd><kbd>E</kbd></div><div class="what"><b>Start / end of line</b><span>Faster than holding arrow keys.</span></div><div class="tick"></div></div>
+        <div class="row" data-id="line-delete"><div class="keys"><kbd>⌃</kbd><kbd>W</kbd> <kbd>⌃</kbd><kbd>U</kbd></div><div class="what"><b>Delete a word / clear the line</b><span><kbd>⌃</kbd><kbd>W</kbd> deletes the word before the cursor, <kbd>⌃</kbd><kbd>U</kbd> clears the whole line.</span></div><div class="tick"></div></div>
         <div class="row" data-id="edit-line"><div class="keys"><kbd>⌃</kbd><kbd>X</kbd> <kbd>⌃</kbd><kbd>E</kbd></div><div class="what"><b>Edit a long command in nano</b><span>Opens the current command in nano (your <code>VISUAL</code>); save and quit to run it. Good for long <code>docker run</code> or <code>curl</code> lines.</span></div><div class="tick"></div></div>
         <div class="row" data-id="space"><div class="keys"><code>␣command</code></div><div class="what"><b>Keep a command out of history</b><span>Start with a space and it isn't saved. Use it for anything with a token in it.</span></div><div class="tick"></div></div>
         <div class="row" data-id="dots"><div class="keys"><code>...</code> <code>cd -</code></div><div class="what"><b>Move up fast, or go back</b><span><code>..</code> goes up one, <code>...</code> two, <code>....</code> three. <code>cd -</code> returns to the previous directory. <code>d</code> lists recent directories; type the number to jump.</span></div><div class="tick"></div></div>
         <div class="row" data-id="hs"><div class="keys"><code>hs word</code></div><div class="what"><b>Grep your history</b><span>For when you want the full list rather than a picker. <code>hsi</code> ignores case.</span></div><div class="tick"></div></div>
         <div class="row" data-id="x"><div class="keys"><code>x file</code></div><div class="what"><b>Extract any archive</b><span>zip, tar.gz, tar.xz, 7z, rar: one command, no flags to remember.</span></div><div class="tick"></div></div>
-        <div class="row" data-id="mise-use"><div class="keys"><code>mise use node@22</code></div><div class="what"><b>Pin a runtime version for this project</b><span>Writes the project's <code>mise.toml</code>; <code>java@temurin-21</code> works the same way. Existing <code>.nvmrc</code> and <code>.java-version</code> files are read too. Defaults are Node LTS and Java 25.</span></div><div class="tick"></div></div>
         <div class="row" data-id="copypath"><div class="keys"><code>copypath</code> <code>copyfile f</code></div><div class="what"><b>Copy to the clipboard</b><span><code>copypath</code> copies the current directory's path (or a file's: <code>copypath README.md</code>). <code>copyfile</code> copies a file's contents.</span></div><div class="tick"></div></div>
       </div>
     </section>
@@ -236,13 +236,9 @@ a { color: var(--accent); }
         <div class="row" data-id="gaa"><div class="keys"><code>gaa</code> <code>gcmsg "…"</code></div><div class="what"><b>Add everything, commit with a message</b><span><code>gc</code> opens the editor with the diff shown below the message.</span></div><div class="tick"></div></div>
         <div class="row" data-id="gsw"><div class="keys"><code>gswc name</code> <code>gcm</code></div><div class="what"><b>New branch / back to main</b><span><code>gsw</code> switches branch, <code>gswc</code> creates one, <code>gcm</code> checks out main whatever it's called.</span></div><div class="tick"></div></div>
         <div class="row" data-id="gp"><div class="keys"><code>gl</code> <code>gp</code></div><div class="what"><b>Pull / push</b><span data-only="personal">Pull rebases rather than merging. A first <code>gp</code> on a new branch sets up the remote by itself, no <code>--set-upstream</code> needed.</span><span data-only="work">On work machines use <code>gpsup</code> for a new branch's first push, unless your work git config sets <code>push.autoSetupRemote</code>.</span></div><div class="tick"></div></div>
-        <div class="row" data-id="gwip"><div class="keys"><code>gwip</code> <code>gunwip</code></div><div class="what"><b>Park work in progress</b><span>Commits everything as a <code>--wip--</code> commit (skipping hooks and CI); <code>gunwip</code> undoes it. Safer than a stash you forget about.</span></div><div class="tick"></div></div>
-        <div class="row" data-id="glog"><div class="keys"><code>glog</code><span data-only="personal"> <code>git lg</code></span></div><div class="what"><b>History as a graph</b><span>One line per commit with branches drawn. <span data-only="personal"><code>git lg</code> adds author and relative date.</span></span></div><div class="tick"></div></div>
-        <div class="row" data-id="delta" data-only="personal"><div class="keys"><kbd>n</kbd> / <kbd>N</kbd></div><div class="what"><b>Jump between files in a diff</b><span>Diffs go through delta, side by side with line numbers. Inside <code>gd</code> or <code>git show</code>, <kbd>n</kbd> and <kbd>N</kbd> jump file to file.</span></div><div class="tick"></div></div>
-        <div class="row" data-id="git-aliases" data-only="personal"><div class="keys"><code>git last</code> <code>git amend</code></div><div class="what"><b>Your own git aliases</b><span><code>git last</code> shows the latest commit, <code>git amend</code> amends it, <code>git unstage f</code> takes a file out of the index.</span></div><div class="tick"></div></div>
       </div>
       <div class="note" data-only="work">
-        <p><strong>Your work git config isn't managed by the dotfiles.</strong> Work machines keep their own <code>~/.gitconfig</code> for the corporate identity, so delta, your <code>git lg</code>-style aliases, rebase-on-pull and auto-upstream aren't there. delta is installed, though. To get the same diffs and pushes, add this to the work <code>~/.gitconfig</code>:</p>
+        <p><strong>Your work git config isn't managed by the dotfiles.</strong> Work machines keep their own <code>~/.gitconfig</code> for the corporate identity, so delta, rebase-on-pull and auto-upstream aren't there. delta is installed, though. To get the same diffs and pushes, add this to the work <code>~/.gitconfig</code>:</p>
 <pre tabindex="0"><code>[core]
     pager = delta
 [interactive]
@@ -255,6 +251,13 @@ a { color: var(--accent); }
     rebase = true
 [push]
     autoSetupRemote = true</code></pre>
+      </div>
+    </section>
+
+    <section>
+      <div class="head"><h2>Languages and runtimes</h2><span class="tag">mise</span></div>
+      <div class="rows">
+        <div class="row" data-id="mise-use"><div class="keys"><code>mise use node@22</code></div><div class="what"><b>Pin a runtime version for this project</b><span>Writes the project's <code>mise.toml</code>; <code>java@temurin-21</code> works the same way. Existing <code>.nvmrc</code> and <code>.java-version</code> files are read too. Defaults are Node LTS and Java 25.</span></div><div class="tick"></div></div>
       </div>
     </section>
 
@@ -280,10 +283,16 @@ a { color: var(--accent); }
         <div class="row" data-id="cat"><div class="keys"><code>cat</code> <code>man</code></div><div class="what"><b>Already highlighted</b><span><code>cat</code> is bat, with syntax colours and line numbers; man pages are coloured too. For the raw file, use <code>command cat</code>.</span></div><div class="tick"></div></div>
         <div class="row" data-id="eza"><div class="keys"><code>ll</code> <code>la</code> <code>lt</code></div><div class="what"><b>Listings with git status</b><span><code>ll</code> long list with git state per file, <code>la</code> includes hidden files, <code>lt</code> shows a two-level tree.</span></div><div class="tick"></div></div>
         <div class="row" data-id="mdc"><div class="keys"><code>… | mdc</code></div><div class="what"><b>Render Markdown in the terminal</b><span>Pipe any tool's Markdown output through it and tables line up. <code>mdc README.md</code> renders a file; <code>mdcp</code> pages it.</span></div><div class="tick"></div></div>
-        <div class="row" data-id="pager-page"><div class="keys"><kbd>space</kbd> <kbd>f</kbd> <kbd>b</kbd> <kbd>q</kbd></div><div class="what"><b>Page through output</b><span>In the pager: <kbd>space</kbd> or <kbd>f</kbd> forward a page, <kbd>b</kbd> back a page, <kbd>q</kbd> quit.</span></div><div class="tick"></div></div>
+      </div>
+    </section>
+
+    <section>
+      <div class="head"><h2>Inside the pager</h2><span class="tag">less</span></div>
+      <p class="intro">These keys work once output is in <code>less</code>: long <code>bat</code>, <code>man</code>, <code>git</code> and <code>aws</code> output opens there by itself, and <code>less file</code> opens a file.</p>
+      <div class="rows">
+        <div class="row" data-id="pager-page"><div class="keys"><kbd>space</kbd> <kbd>f</kbd> <kbd>b</kbd> <kbd>q</kbd></div><div class="what"><b>Page through output</b><span><kbd>space</kbd> or <kbd>f</kbd> forward a page, <kbd>b</kbd> back a page, <kbd>q</kbd> quit.</span></div><div class="tick"></div></div>
+        <div class="row" data-id="pager-copy"><div class="keys"><kbd>w</kbd> then <kbd>return</kbd></div><div class="what"><b>Copy everything, then quit</b><span>The whole output goes to the clipboard, not just the screen. <kbd>q</kbd> keeps nothing, so press <kbd>w</kbd> before you leave.</span></div><div class="tick"></div></div>
         <div class="row" data-id="pager-edit"><div class="keys"><kbd>v</kbd></div><div class="what"><b>Open the file in your editor</b><span>In <code>less file</code>, at the line on screen. Not for piped output, which includes bat's.</span></div><div class="tick"></div></div>
-        <div class="row" data-id="pager-copy"><div class="keys"><kbd>w</kbd> then <kbd>return</kbd></div><div class="what"><b>Copy everything in the pager, then quit</b><span>In bat, <code>man</code>, <code>git</code> or <code>aws</code> output: the whole output goes to the clipboard, not just the screen. <kbd>q</kbd> keeps nothing, so press <kbd>w</kbd> before you leave.</span></div><div class="tick"></div></div>
-        <div class="row" data-id="pager-pipe"><div class="keys"><kbd>g</kbd> then <code>|$pbcopy</code></div><div class="what"><b>The same, in any less</b><span>Go to the top, then pipe from there to the end into <code>pbcopy</code>, then <kbd>return</kbd>. Needs no setup.</span></div><div class="tick"></div></div>
       </div>
     </section>
 
@@ -314,6 +323,7 @@ a { color: var(--accent); }
       <p class="intro">Rectangle's config isn't in the dotfiles, so these are its recommended defaults. If they don't work, check Rectangle's settings.</p>
       <div class="rows">
         <div class="row" data-id="rect-half"><div class="keys"><kbd>⌃</kbd><kbd>⌥</kbd> + <kbd>←</kbd> <kbd>→</kbd></div><div class="what"><span class="daily">Daily</span><b>Left / right half</b><span>Press again to cycle through a third and two-thirds.</span></div><div class="tick"></div></div>
+        <div class="row" data-id="rect-thirds"><div class="keys"><kbd>⌃</kbd><kbd>⌥</kbd> + <kbd>D</kbd> <kbd>F</kbd> <kbd>G</kbd></div><div class="what"><b>Left / centre / right third</b><span>Three windows side by side on a wide screen.</span></div><div class="tick"></div></div>
         <div class="row" data-id="rect-max"><div class="keys"><kbd>⌃</kbd><kbd>⌥</kbd><kbd>return</kbd></div><div class="what"><b>Maximise</b><span><kbd>⌃</kbd><kbd>⌥</kbd><kbd>delete</kbd> restores the previous size.</span></div><div class="tick"></div></div>
         <div class="row" data-id="rect-display"><div class="keys"><kbd>⌃</kbd><kbd>⌥</kbd><kbd>⌘</kbd> + <kbd>←</kbd> <kbd>→</kbd></div><div class="what"><b>Move to the other display</b><span>Keeps the window's size and position.</span></div><div class="tick"></div></div>
       </div>
