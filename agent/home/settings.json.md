@@ -1087,10 +1087,10 @@ point at went away with the plugin in #312.
    installed. Only governs commands Claude runs via its Bash tool — manual
    terminal commits/pushes are CI-backed.
 
-### SessionStart, Stop, UserPromptSubmit, UserPromptExpansion and PreToolUse (Skill): `agent-telemetry-claude-hook`
+### SessionStart, Stop, UserPromptSubmit, UserPromptExpansion, PreToolUse (Skill) and PostToolUse (set_thread_resolved): `agent-telemetry-claude-hook`
 
-Five entries that drive the telemetry helper (agentic-coding-config#431, #625
-and #788).
+Six entries that drive the telemetry helper (issues 431, 625, 788 and
+970 in agentic-coding-config).
 
 1. **SessionStart** (`agent-telemetry-claude-hook session-start`), beside
    `session-cache-verdict`. Records the session marker into the spool, then
@@ -1114,6 +1114,13 @@ and #788).
 
    It also records a `hook stop` event on **every** turn, unthrottled, and on
    the throttled path a `session shape` snapshot before the ship (#625).
+   **PostToolUse, matcher `mcp__hearthbot__set_thread_resolved`**
+   (`agent-telemetry-claude-hook resolve`) runs the same flush, unthrottled, and
+   records a `hook resolve` event. A Claude Code Projects thread calls that tool
+   as its last act, and its container is reclaimed soon after, so without this
+   the transcript since the last throttled Stop is never uploaded. The matcher
+   names one tool exactly; nothing else in a session calls it, and on a
+   surface without Projects it never fires.
 3. **UserPromptSubmit** (`agent-telemetry-claude-hook prompt-submit`) records
    one `hook prompt-submit` event, detached. With `hook stop` it is the raw
    material for "was someone watching?": a prompt soon after a Stop marks that

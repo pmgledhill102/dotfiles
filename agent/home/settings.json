@@ -445,6 +445,16 @@
     ],
     "PostToolUse": [
       {
+        "matcher": "mcp__hearthbot__set_thread_resolved",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/bin/agent-telemetry-claude-hook resolve",
+            "timeout": 5
+          }
+        ]
+      },
+      {
         "matcher": "Write|Edit",
         "hooks": [
           {

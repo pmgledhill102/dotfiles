@@ -9,6 +9,9 @@
 #   stop            one `hook stop` event per turn; at most once every 5
 #                   minutes, also a `session shape` snapshot, a ship and, in a
 #                   container, a transcript-tail upload. Wired to the Stop hook.
+#   resolve         one `hook resolve` event and the same flush as stop, but
+#                   unthrottled. Wired to PostToolUse on a Claude Code
+#                   Projects thread's set_thread_resolved.
 #   skill           one `skill invoke` event carrying the skill's name and how
 #                   it was invoked: via=tool from PreToolUse on the Skill tool,
 #                   via=slash from UserPromptExpansion, the path a typed
@@ -70,6 +73,26 @@ case "$sid" in
         export AGENT_TELEMETRY_SESSION_ID
         ;;
 esac
+
+# flush <now> — a session shape, a ship and, in a container, a transcript-tail
+# upload, all detached. Restarts Stop's throttle window.
+flush() {
+    echo "$1" > "$STATE/stop.last" 2> /dev/null || return 0
+    # The shape before the ship, so this ship carries it.
+    ( trap '' HUP; "$HELPER" session-shape; "$HELPER" ship ) < /dev/null > /dev/null 2>&1 &
+    # Transcripts are uploaded from a container, which is reclaimed with
+    # its disk, and not from a workstation, where the file survives on
+    # disk already (#903). The bootstrap manifest is what tells the two
+    # apart, as in session-cache-verdict; AGENT_TELEMETRY_TRANSCRIPTS=1
+    # opts a workstation in, =0 opts a container out.
+    case "${AGENT_TELEMETRY_TRANSCRIPTS:-}" in
+        1) ;;
+        0) return 0 ;;
+        *) [ -f "$MANIFEST" ] || return 0 ;;
+    esac
+    transcript=$(field transcript_path)
+    [ -z "$transcript" ] || "$HELPER" upload-transcript "$transcript" --background
+}
 
 case "$event" in
     session-start)
@@ -162,26 +185,21 @@ case "$event" in
     stop)
         detach event hook stop
         mkdir -p "$STATE" 2> /dev/null || exit 0
-        stamp="$STATE/stop.last"
         now=$(date +%s 2> /dev/null || echo 0)
-        last=$(cat "$stamp" 2> /dev/null || echo 0)
+        last=$(cat "$STATE/stop.last" 2> /dev/null || echo 0)
         case "$last" in "" | *[!0-9]*) last=0 ;; esac
         [ "$now" -gt 0 ] && [ $((now - last)) -ge "$STOP_EVERY" ] || exit 0
-        echo "$now" > "$stamp" 2> /dev/null || exit 0
-        # The shape before the ship, so this ship carries it.
-        ( trap '' HUP; "$HELPER" session-shape; "$HELPER" ship ) < /dev/null > /dev/null 2>&1 &
-        # Transcripts are uploaded from a container, which is reclaimed with
-        # its disk, and not from a workstation, where the file survives on
-        # disk already (#903). The bootstrap manifest is what tells the two
-        # apart, as in session-cache-verdict; AGENT_TELEMETRY_TRANSCRIPTS=1
-        # opts a workstation in, =0 opts a container out.
-        case "${AGENT_TELEMETRY_TRANSCRIPTS:-}" in
-            1) ;;
-            0) exit 0 ;;
-            *) [ -f "$MANIFEST" ] || exit 0 ;;
-        esac
-        transcript=$(field transcript_path)
-        [ -z "$transcript" ] || "$HELPER" upload-transcript "$transcript" --background
+        flush "$now"
+        ;;
+    resolve)
+        # A Claude Code Projects thread resolving is its last chance to be
+        # captured: the container is reclaimed soon after, and Stop's
+        # five-minute throttle would drop whatever came since its last run.
+        # So flush now, unthrottled. Wired to PostToolUse on the
+        # set_thread_resolved tool.
+        detach event hook resolve
+        mkdir -p "$STATE" 2> /dev/null || exit 0
+        flush "$(date +%s 2> /dev/null || echo 0)"
         ;;
     *) ;;
 esac
