@@ -1,0 +1,17 @@
+#!/bin/sh
+# Compile ~/.lesskey into ~/.less for a less older than 582, which cannot read
+# the source file itself. Newer versions read ~/.lesskey directly, so nothing
+# is written for them. Re-runs when the key file changes:
+# lesskey hash: {{ include "dot_lesskey" | sha256sum }}
+set -eu
+
+command -v less >/dev/null 2>&1 || exit 0
+version=$(less --version | sed -n '1s/^less \([0-9]*\).*/\1/p')
+[ -n "$version" ] || exit 0
+[ "$version" -lt 582 ] || exit 0
+
+if ! command -v lesskey >/dev/null 2>&1; then
+  echo "less $version needs ~/.lesskey compiled, but lesskey is not installed" >&2
+  exit 0
+fi
+lesskey -o "$HOME/.less" "$HOME/.lesskey"

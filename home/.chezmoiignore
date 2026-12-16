@@ -52,6 +52,8 @@ run_once_remove-beads-dolt.sh
 remove-beads-dolt.sh
 run_onchange_after_setup-wsl-ssh-agent.sh
 setup-wsl-ssh-agent.sh
+run_onchange_after_compile-lesskey.sh
+compile-lesskey.sh
 # Windows has no /bin/sh, so chezmoi cannot exec this. A native-Windows work
 # machine that applied the pre-gate external would therefore keep the config.
 # Accepted gap, not an oversight: there are no native-Windows work machines in
@@ -98,6 +100,10 @@ install-cship.sh
 .config/zsh/functions/xcodeup.zsh
 # The shortcut guide describes the macOS setup and opens with `open`
 .config/dotfiles/guide/
+# The less w key pipes to pbcopy, which Linux and WSL do not have yet
+.lesskey
+run_onchange_after_compile-lesskey.sh
+compile-lesskey.sh
 .config/zsh/functions/dotguide.zsh
 .local/bin/ci-vm-*
 # Colima and Homebrew's Docker CLI plugins are macOS-only; Linux runs Docker

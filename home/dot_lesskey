@@ -1,0 +1,9 @@
+# Key bindings for less. Read directly by less 582 and later; older versions
+# need it compiled to ~/.less, which run_onchange_after_compile-lesskey.sh does.
+#
+# w: copy everything that was paged to the clipboard, then quit. It goes to
+# the top, pipes from there to the end of input into pbcopy, and quits. less
+# always pauses with "done (press RETURN)" after a pipe, so it is w, Return.
+# w's default (back one window) is also on b and ESC-v.
+#command
+w goto-line |$pbcopy\n\nq

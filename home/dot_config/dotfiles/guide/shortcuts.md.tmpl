@@ -131,6 +131,10 @@ the personal setup, add this to the work `~/.gitconfig`:
 | `cat` / `man` | `cat` is bat, with syntax colours and line numbers; man pages are coloured. `command cat` for the raw file |
 | `ll` / `la` / `lt` | Long list with git status / including hidden files / two-level tree |
 | `… \| mdc` | Render Markdown in the terminal with aligned tables. `mdc README.md` for a file, `mdcp` to page it |
+| `space` / `f`, `b`, `q` | In the pager: forward a page, back a page, quit |
+| `v` | In `less file`: open the file in your editor at the line shown. Not for piped output, which includes bat's |
+| `w`, then `return` | In the pager (bat, man, git, aws): copy the whole output to the clipboard and quit. `q` keeps nothing, so press `w` before you leave |
+| `g`, then `\|$pbcopy` `return` | The same with no setup, in any `less`: go to the top, then pipe from there to the end into pbcopy |
 
 ## Dotfiles helpers
 
