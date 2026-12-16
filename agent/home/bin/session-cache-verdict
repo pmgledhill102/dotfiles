@@ -68,7 +68,7 @@ DURATION=$(manifest_field duration_seconds)
 case "${CLAUDE_CODE_ENTRYPOINT:-}" in
     "") ENTRYPOINT=unknown ;;
     cli | sdk-cli | sdk-ts | sdk-py | claude-vscode | claude-desktop | claude-desktop-3p | \
-        claude-in-slack | local-agent | remote | remote_desktop | remote_mobile)
+        claude-in-slack | local-agent | remote | remote_desktop | remote_mobile | remote_projects)
         ENTRYPOINT=$CLAUDE_CODE_ENTRYPOINT
         ;;
     *) ENTRYPOINT=other ;;

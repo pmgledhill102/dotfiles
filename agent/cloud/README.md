@@ -655,9 +655,11 @@ none of it needs an exporter variable:
 
 `entrypoint` is one of `cli`, `sdk-cli`, `sdk-ts`, `sdk-py`, `claude-vscode`,
 `claude-desktop`, `claude-desktop-3p`, `claude-in-slack`, `local-agent`,
-`remote`, `remote_desktop` and `remote_mobile`; `unknown` when the variable is
-unset; and `other` for anything else, so the variable's text is never recorded.
-A session started from the mobile app reads `remote_mobile`. **It is where the
+`remote`, `remote_desktop`, `remote_mobile` and `remote_projects`; `unknown`
+when the variable is unset; and `other` for anything else, so the variable's
+text is never recorded. A session started from the mobile app reads
+`remote_mobile`; a Claude Code Projects thread or coordinator reads
+`remote_projects`. **It is where the
 session started, not where each prompt came from:** one opened on a phone and
 continued on a desktop reads as mobile throughout. It is written by the
 `SessionStart` hook that writes the session marker, so it exists only where the
