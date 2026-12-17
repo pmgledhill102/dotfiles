@@ -1,7 +1,7 @@
 #!/bin/zsh
 # shellcheck shell=bash
 # Open the Mac shortcut guide in the browser (dotguide md: in the terminal;
-# dotguide tip: one Daily row)
+# dotguide tip: one Daily row; dotguide <words>: search it)
 
 # Print one random row from the guide's Daily rows, read from the rendered
 # Markdown so a machine only ever sees a tip for something it has. Pure shell,
@@ -51,6 +51,59 @@ _dotguide_startup_tip() {
   return 0
 }
 
+# One line per guide row that matches the words, for a picker or for printing:
+# the command to put on the prompt (- for a key press), a tab, then the
+# row laid out for reading. Matches all the words, in any order, ignoring
+# case, anywhere in the row. Reads the index chezmoi renders beside the guide.
+_dotguide_rows() {
+  local file="$HOME/.config/dotfiles/guide/shortcuts.tsv"
+  local command keys _title text section
+  [ -r "$file" ] || return 2
+  # awk picks the rows; zsh lays them out, because it pads by character and
+  # awk pads by byte, which leaves the key glyphs out of line.
+  awk -F '\t' -v query="$*" '
+    BEGIN { n = split(tolower(query), words, " ") }
+    {
+      line = tolower($0)
+      for (i = 1; i <= n; i++) if (index(line, words[i]) == 0) next
+      print
+    }
+  ' "$file" | while IFS=$'\t' read -r command keys _title text section; do
+    # shellcheck disable=SC2296 # zsh padding flag, not bash
+    printf '%s\t%s  %s  [%s]\n' "$command" "${(r:22:)keys}" "$text" "$section"
+  done
+}
+
+# Search the guide. One match, or one picked in fzf, goes on the prompt ready
+# to edit and run when it is a command; a key press is printed, since there is
+# nothing to type. Without fzf, or off a terminal, every match is printed.
+_dotguide_search() {
+  local rows pick command
+  rows="$(_dotguide_rows "$@")"
+  if [ $? -eq 2 ]; then
+    echo "dotguide: no search index at ~/.config/dotfiles/guide/shortcuts.tsv; run 'chezmoi apply'." >&2
+    return 1
+  fi
+  if [ -z "$rows" ]; then
+    echo "dotguide: nothing in the guide matches '$*'" >&2
+    return 1
+  fi
+
+  if [ -t 0 ] && [ -t 1 ] && command -v fzf >/dev/null 2>&1; then
+    # --select-1 skips the picker when only one row matched.
+    pick="$(printf '%s\n' "$rows" | fzf --delimiter='\t' --with-nth=2.. --select-1 \
+      --no-sort --height=60% --prompt='guide> ')" || return 0
+    command="${pick%%$'\t'*}"
+    if [ "$command" != "-" ] && [[ -o interactive ]]; then
+      print -z -- "$command"
+    else
+      printf '%s\n' "${pick#*$'\t'}"
+    fi
+  else
+    printf '%s\n' "$rows" | cut -f2-
+  fi
+}
+
 dotguide() {
   local dir="$HOME/.config/dotfiles/guide"
 
@@ -83,15 +136,20 @@ dotguide() {
       fi
       ;;
     -h|--help)
-      echo "Usage: dotguide [md|tip]"
-      echo "  dotguide      Open the shortcut guide in the browser"
-      echo "  dotguide md   Show the Markdown version in the terminal"
-      echo "  dotguide tip  Print one Daily shortcut (also shown at shell start;"
-      echo "                set DOTFILES_NO_TIP=1 in ~/.zshrc.local to stop that)"
+      echo "Usage: dotguide [md|tip|<words>]"
+      echo "  dotguide          Open the shortcut guide in the browser"
+      echo "  dotguide md       Show the Markdown version in the terminal"
+      echo "  dotguide tip      Print one Daily shortcut (also shown at shell start;"
+      echo "                    set DOTFILES_NO_TIP=1 in ~/.zshrc.local to stop that)"
+      echo "  dotguide <words>  Search the guide: 'dotguide clipboard', 'dotguide git push'."
+      echo "                    A command you pick lands on the prompt, ready to run"
       ;;
-    *)
+    -*)
       echo "dotguide: unknown option '$1' (try 'dotguide --help')" >&2
       return 1
+      ;;
+    *)
+      _dotguide_search "$@"
       ;;
   esac
 }
