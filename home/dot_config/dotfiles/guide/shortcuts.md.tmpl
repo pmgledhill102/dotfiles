@@ -119,6 +119,8 @@ the personal setup, add this to the work `~/.gitconfig`:
 | `⌘F` | Search the scrollback |
 | `⌘⇧P` | Command palette: every Ghostty action by name |
 | `⌘T` / `⌘1`–`⌘9` | New tab / go to tab. `⌘⇧[` and `⌘⇧]` step through tabs, `⌘⇧T` reopens a closed one |
+| ``⌃` `` | Quick terminal from any app: drops down from the top of the screen, same key hides it. Needs a one-off Accessibility grant |
+| no key | A notification when a command that ran 30 seconds or more finishes in a split you are not looking at |
 | `⌘⇧,` | Reload config after `chezmoi apply`. New windows open in `~/dev` |
 
 ## Reading output
@@ -172,12 +174,14 @@ Run `dotfuncs` for the full list.
 
 ## Rectangle
 
-Rectangle's config isn't in the dotfiles, so these are its recommended
-defaults.
+Rectangle's recommended shortcuts, plus three settings the dotfiles add:
+halves cycle through widths, a key for a centred half, and macOS's own
+edge-drag tiling off so only Rectangle snaps a dragged window.
 
 | Keys | What it does |
 | --- | --- |
-| `⌃⌥←` / `⌃⌥→` | **Daily.** Left / right half of the screen |
+| `⌃⌥←` / `⌃⌥→` | **Daily.** Left / right half of the screen. Press again for two thirds, then one third |
+| `⌃⌥⇧C` | Centred half. Press again for two thirds, then one third |
 | `⌃⌥D` / `⌃⌥F` / `⌃⌥G` | Left / centre / right third: three windows side by side on a wide screen |
 | `⌃⌥Return` | Maximise. `⌃⌥Delete` restores the previous size |
 | `⌃⌥⌘←` / `⌃⌥⌘→` | Move the window to the other display |

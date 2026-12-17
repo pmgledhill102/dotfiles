@@ -99,8 +99,18 @@ if [ -d "$HOME/.config/chezmoi" ]; then
 fi
 
 # --- Install chezmoi and apply dotfiles ---
+# chezmoi comes from this repository's own installer, which pins a version and
+# checks the download against a SHA-256, rather than from an installer piped
+# to a shell. It is fetched from the same branch as the dotfiles.
+echo "Installing chezmoi (pinned and checksum-verified)"
+CHEZMOI_INSTALLER="$(mktemp)"
+curl -fsSL --retry 3 -o "$CHEZMOI_INSTALLER" \
+  "https://raw.githubusercontent.com/pmgledhill102/dotfiles/$BRANCH_NAME/scripts/install-chezmoi.sh"
+sh "$CHEZMOI_INSTALLER" "$HOME/.local/bin"
+rm -f "$CHEZMOI_INSTALLER"
+
 echo "Running chezmoi installation from branch: $BRANCH_NAME"
-sh -c "$(curl -fsLS get.chezmoi.io)" -- -b "$HOME/.local/bin" init --apply --branch "$BRANCH_NAME" https://github.com/pmgledhill102/dotfiles.git
+"$HOME/.local/bin/chezmoi" init --apply --branch "$BRANCH_NAME" https://github.com/pmgledhill102/dotfiles.git
 
 echo "Installation complete!"
 

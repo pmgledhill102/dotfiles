@@ -262,7 +262,7 @@ a { color: var(--accent); }
     </section>
 
     <section>
-      <div class="head"><h2>Ghostty</h2><span class="tag">built-in defaults, checked against its source</span></div>
+      <div class="head"><h2>Ghostty</h2><span class="tag">built-in defaults, plus what the dotfiles add</span></div>
       <div class="rows">
         <div class="row" data-id="jump-prompt"><div class="keys"><kbd>⌘</kbd><kbd>↑</kbd> <kbd>⌘</kbd><kbd>↓</kbd></div><div class="what"><span class="daily">Daily</span><b>Jump between prompts</b><span>Scrolls straight to the previous or next command you ran, past long output.</span></div><div class="tick"></div></div>
         <div class="row" data-id="split"><div class="keys"><kbd>⌘</kbd><kbd>D</kbd> <kbd>⌘</kbd><kbd>⇧</kbd><kbd>D</kbd></div><div class="what"><b>Split right / split down</b><span>A second shell beside the first, in the same window.</span></div><div class="tick"></div></div>
@@ -272,6 +272,8 @@ a { color: var(--accent); }
         <div class="row" data-id="find"><div class="keys"><kbd>⌘</kbd><kbd>F</kbd></div><div class="what"><b>Search the scrollback</b><span>Find an error message in output that has scrolled away.</span></div><div class="tick"></div></div>
         <div class="row" data-id="palette"><div class="keys"><kbd>⌘</kbd><kbd>⇧</kbd><kbd>P</kbd></div><div class="what"><b>Command palette</b><span>Every Ghostty action by name, for anything without a shortcut you remember.</span></div><div class="tick"></div></div>
         <div class="row" data-id="tabs"><div class="keys"><kbd>⌘</kbd><kbd>T</kbd> <kbd>⌘</kbd><kbd>1</kbd>–<kbd>9</kbd></div><div class="what"><b>New tab / go to tab</b><span><kbd>⌘</kbd><kbd>⇧</kbd><kbd>[</kbd> and <kbd>]</kbd> step through tabs. <kbd>⌘</kbd><kbd>⇧</kbd><kbd>T</kbd> reopens one you closed.</span></div><div class="tick"></div></div>
+        <div class="row" data-id="quick-terminal"><div class="keys"><kbd>⌃</kbd><kbd>`</kbd></div><div class="what"><b>Quick terminal, from any app</b><span>Drops a terminal down from the top of the screen; the same key hides it. Set by the dotfiles. Needs a one-off Accessibility grant in System Settings.</span></div><div class="tick"></div></div>
+        <div class="row" data-id="notify-finish"><div class="keys">no key</div><div class="what"><b>A notification when a long command finishes</b><span>Any command that ran for 30 seconds or more, in a split you are not looking at. Set by the dotfiles.</span></div><div class="tick"></div></div>
         <div class="row" data-id="reload"><div class="keys"><kbd>⌘</kbd><kbd>⇧</kbd><kbd>,</kbd></div><div class="what"><b>Reload config</b><span>After <code>chezmoi apply</code> changes Ghostty's config. New windows open in <code>~/dev</code>.</span></div><div class="tick"></div></div>
       </div>
     </section>
@@ -325,9 +327,10 @@ a { color: var(--accent); }
 
     <section>
       <div class="head"><h2>Rectangle</h2><span class="tag">window snapping</span></div>
-      <p class="intro">Rectangle's config isn't in the dotfiles, so these are its recommended defaults. If they don't work, check Rectangle's settings.</p>
+      <p class="intro">Rectangle's recommended shortcuts, plus three settings the dotfiles add: halves cycle through widths, a key for a centred half, and macOS's own edge-drag tiling off so only Rectangle snaps a dragged window. If they don't work, check Rectangle's settings.</p>
       <div class="rows">
-        <div class="row" data-id="rect-half"><div class="keys"><kbd>⌃</kbd><kbd>⌥</kbd> + <kbd>←</kbd> <kbd>→</kbd></div><div class="what"><span class="daily">Daily</span><b>Left / right half</b><span>Snaps the window to that half of the screen.</span></div><div class="tick"></div></div>
+        <div class="row" data-id="rect-half"><div class="keys"><kbd>⌃</kbd><kbd>⌥</kbd> + <kbd>←</kbd> <kbd>→</kbd></div><div class="what"><span class="daily">Daily</span><b>Left / right half</b><span>Snaps the window to that half of the screen. Press again for two thirds, then one third.</span></div><div class="tick"></div></div>
+        <div class="row" data-id="rect-centre-half"><div class="keys"><kbd>⌃</kbd><kbd>⌥</kbd><kbd>⇧</kbd><kbd>C</kbd></div><div class="what"><b>Centred half</b><span>The middle half of the screen. Press again for two thirds, then one third.</span></div><div class="tick"></div></div>
         <div class="row" data-id="rect-thirds"><div class="keys"><kbd>⌃</kbd><kbd>⌥</kbd> + <kbd>D</kbd> <kbd>F</kbd> <kbd>G</kbd></div><div class="what"><b>Left / centre / right third</b><span>Three windows side by side on a wide screen.</span></div><div class="tick"></div></div>
         <div class="row" data-id="rect-max"><div class="keys"><kbd>⌃</kbd><kbd>⌥</kbd><kbd>return</kbd></div><div class="what"><b>Maximise</b><span><kbd>⌃</kbd><kbd>⌥</kbd><kbd>delete</kbd> restores the previous size.</span></div><div class="tick"></div></div>
         <div class="row" data-id="rect-display"><div class="keys"><kbd>⌃</kbd><kbd>⌥</kbd><kbd>⌘</kbd> + <kbd>←</kbd> <kbd>→</kbd></div><div class="what"><b>Move to the other display</b><span>Keeps the window's size and position.</span></div><div class="tick"></div></div>

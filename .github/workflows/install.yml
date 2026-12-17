@@ -127,8 +127,8 @@ jobs:
     - name: Install chezmoi (Unix)
       if: runner.os != 'Windows'
       run: |
-        # Use the official installer — same method as install.sh for real bootstraps
-        sh -c "$(curl -fsLS get.chezmoi.io)" -- -b "$HOME/.local/bin"
+        # The pinned, checksum-verified installer that install.sh also uses.
+        sh scripts/install-chezmoi.sh "$HOME/.local/bin"
         echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
     - name: Install chezmoi (Windows)
