@@ -41,6 +41,8 @@ run_once_macos_defaults.sh
 macos_defaults.sh
 run_onchange_after_macos-window-tiling.sh
 macos-window-tiling.sh
+run_onchange_after_macos-rex-terminal.sh
+macos-rex-terminal.sh
 run_once_after_install-brewfile.sh
 install-brewfile.sh
 run_onchange_after_install-mise-tools.sh
@@ -96,6 +98,8 @@ run_once_macos_defaults.sh
 macos_defaults.sh
 run_onchange_after_macos-window-tiling.sh
 macos-window-tiling.sh
+run_onchange_after_macos-rex-terminal.sh
+macos-rex-terminal.sh
 run_once_remove-claude-code-cask.sh
 remove-claude-code-cask.sh
 run_once_migrate-tart-to-openai-tap.sh
