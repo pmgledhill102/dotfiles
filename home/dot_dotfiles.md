@@ -5,8 +5,9 @@ Repo: <https://github.com/pmgledhill102/dotfiles>
 ## Quick Commands
 
 ```bash
-dotup                 # Update dotfiles, OMZ and plugins; ends with what is new (packages: brewup)
+dotup                 # Update dotfiles, OMZ and plugins; ends with the version change (packages: brewup)
 dotstatus             # Machine type, source path, commit and date last applied, pending changes
+dotversion            # Version applied here (v52), latest on GitHub, how far behind
 dotguide              # macOS: open the shortcut guide (dotguide md: in the terminal)
 dotguide git push     # macOS: search the guide; a command you pick lands on the prompt
 dotguide tip          # macOS: one Daily shortcut, as shown when a terminal opens

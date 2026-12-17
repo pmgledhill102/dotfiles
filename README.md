@@ -85,6 +85,11 @@ You don't need to remember chezmoi or brew incantations:
   without one says so once a day when a terminal opens. Set
   `DOTFILES_STALE_DAYS` in `~/.zshrc.local` to change the threshold, or
   to `0` to turn the reminder off
+- **`dotversion`** — the dotfiles version applied here (`v52`: the count
+  of published releases, the same on every machine), its commit and dates,
+  the latest on GitHub and how many versions behind this machine is, a
+  release still in the install test, and whether this shell started before
+  the last apply. `--offline` skips the fetch
 - **`dotguide`** — macOS only: open the shortcut guide for this machine's
   profile in the browser; `dotguide md` shows the Markdown version in the
   terminal, `dotguide git push` (any words) searches it and puts the command
@@ -291,6 +296,7 @@ claudeup              # Interactive Claude Code MCP server setup
 cq what is a bloom filter?  # Quick Claude question, answer rendered (-c follows up)
 xcodeup               # macOS: install/select latest Xcode via xcodes
 dotstatus             # Machine type, source path, last applied, pending changes
+dotversion            # Version applied here, latest on GitHub, how far behind
 whichpkg htop         # Which brew formula / apt package provides a command
 dotfuncs              # List all custom shell functions with descriptions
 dotguide              # macOS: open the shortcut guide (dotguide md: in the terminal)

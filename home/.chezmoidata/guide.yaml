@@ -473,6 +473,11 @@ guide:
       title: Update the dotfiles / check their state
       text: Update the dotfiles, Oh My Zsh and plugins / show machine type, last apply and pending changes
       long: <code>dotup</code> pulls the dotfiles, Oh My Zsh and plugins. <code>dotstatus</code> shows machine type, last apply and pending changes.
+    - id: dotversion
+      keys: '`dotversion`'
+      title: Which dotfiles version is this?
+      text: 'The version applied here (`v52`), when, and its commit; the latest on GitHub and how far behind this machine is; a version still in the install test; and whether this shell predates the last apply. `--offline` skips the fetch'
+      long: 'The version applied here (<code>v52</code>), when, and its commit; the latest on GitHub and how far behind this machine is; a version still in the install test; and whether this shell started before the last apply. <code>--offline</code> skips the fetch.'
     - id: cq
       keys: '`cq question`'
       keys_html: <code>cq question</code>

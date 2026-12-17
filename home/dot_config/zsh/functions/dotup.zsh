@@ -28,13 +28,19 @@ dotup() {
   PAGER=cat chezmoi update --init --refresh-externals
 
   typeset -f _dotfiles_applied >/dev/null && after="$(_dotfiles_applied commit)"
+  typeset -f _dotversion_number >/dev/null || after=""
   case "$before$after" in
     *unknown* | "") ;;
     *)
       if [ -n "$before" ] && [ -n "$after" ] && [ "$before" != "$after" ]; then
-        printf "\n==> New since your last update:\n"
-        # First parent only: one line per merged pull request, not per commit.
-        chezmoi git -- --no-pager log --first-parent --format='  %s' -n 15 "$before..$after" 2>/dev/null
+        # Every published commit says "Publish dotfiles", so a log says
+        # nothing; the version numbers and a compare link do (dotversion.zsh).
+        local src url
+        src="$(chezmoi source-path 2>/dev/null)"
+        printf "\n==> dotfiles %s -> %s\n" \
+          "$(_dotversion_number "$src" "$before")" "$(_dotversion_number "$src" "$after")"
+        url="$(_dotversion_url "$src")" \
+          && printf "    %s/compare/%s...%s\n" "$url" "${before:0:12}" "${after:0:12}"
       fi
       ;;
   esac
