@@ -31,7 +31,8 @@ Zsh + Oh My Zsh with quality-of-life add-ons:
 - **`zsh-autosuggestions`** — fish-style as-you-type history suggestions
 - **`zsh-syntax-highlighting`** — commands turn green/red before you press
   Enter
-- **`colored-man-pages`**, **`command-not-found`**, **`extract`** (one
+- **`colored-man-pages`**, **`command-not-found`** (Linux only: on macOS
+  Homebrew's version takes ~2s per mistyped command), **`extract`** (one
   command for any archive), **`copypath`**, **`copyfile`**
 - **Starship prompt** with transient-prompt collapse so scrollback stays
   clean

@@ -75,7 +75,11 @@ plugins=(
   zsh-autosuggestions
   zsh-syntax-highlighting
   colored-man-pages
+{{- /* Not on macOS: there it wraps Homebrew's handler, which starts Ruby
+       to run `brew which-formula` and costs ~2s on every mistyped command. */}}
+{{- if ne .chezmoi.os "darwin" }}
   command-not-found
+{{- end }}
   extract
   history
   copypath
