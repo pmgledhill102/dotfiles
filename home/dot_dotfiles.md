@@ -8,6 +8,7 @@ Repo: <https://github.com/pmgledhill102/dotfiles>
 dotup                 # Update dotfiles, brew, OMZ, plugins, and starship
 dotstatus             # Show machine type, source path, pending changes
 dotguide              # macOS: open the shortcut guide (dotguide md: in the terminal)
+dotguide tip          # macOS: one Daily shortcut, as shown when a terminal opens
 mytool | mdc          # Render piped markdown with aligned tables
 chezmoi diff          # Preview what would change
 chezmoi apply -v      # Apply changes

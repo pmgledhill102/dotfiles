@@ -75,7 +75,9 @@ You don't need to remember chezmoi or brew incantations:
   pending changes
 - **`dotguide`** — macOS only: open the shortcut guide for this machine's
   profile in the browser; `dotguide md` shows the Markdown version in the
-  terminal
+  terminal, and `dotguide tip` prints one of its Daily rows. The same tip
+  appears above the first prompt of every new terminal, tab and split; set
+  `DOTFILES_NO_TIP=1` in `~/.zshrc.local` to turn that off
 - **`dotfuncs`** — list every custom function with its one-line description
   so you can rediscover what's available after `dotup`
 
@@ -268,6 +270,7 @@ xcodeup               # macOS: install/select latest Xcode via xcodes
 dotstatus             # Machine type, source path, last applied, pending changes
 dotfuncs              # List all custom shell functions with descriptions
 dotguide              # macOS: open the shortcut guide (dotguide md: in the terminal)
+dotguide tip          # macOS: one Daily shortcut, as shown when a terminal opens
 ```
 
 ### Quick-capture notes

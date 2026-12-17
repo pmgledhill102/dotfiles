@@ -217,3 +217,11 @@ zle -N accept-line __starship_transient_accept_line
 # Optional machine-local overrides (not managed by chezmoi)
 # shellcheck source=/dev/null
 [ -f "$HOME/.zshrc.local" ] && source "$HOME/.zshrc.local"
+
+# Tip of the day: one Daily row from the shortcut guide, above the first prompt
+# of every new terminal, tab and split. Last, so ~/.zshrc.local can set
+# DOTFILES_NO_TIP=1 to turn it off. Defined in functions/dotguide.zsh, which is
+# only deployed where the guide is.
+if typeset -f _dotguide_startup_tip >/dev/null; then
+  _dotguide_startup_tip
+fi
