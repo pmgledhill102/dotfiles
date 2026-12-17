@@ -485,6 +485,12 @@
   },
   "otelHeadersHelper": "~/.claude/bin/agent-telemetry-otel-headers",
   "effortLevel": "high",
+  "attribution": {
+    "commit": "Co-Authored-By: Claude <noreply@anthropic.com>",
+    "pr": "",
+    "sessionUrl": false
+  },
+  "inputNeededNotifEnabled": true,
   "statusLine": {
     "type": "command",
     "command": "cship"

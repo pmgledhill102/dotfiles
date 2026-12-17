@@ -1347,6 +1347,73 @@ variables and static header.
 `OTEL_LOG_RAW_API_BODIES` and `OTEL_LOG_MANAGED_SETTINGS`. Adding one here
 would turn it on for every enrolled machine at once.
 
+## Attribution
+
+```json
+"attribution": {
+  "commit": "Co-Authored-By: Claude <noreply@anthropic.com>",
+  "pr": "",
+  "sessionUrl": false
+}
+```
+
+What Claude Code appends to the commits and pull requests it writes.
+
+- `commit` is the whole trailer. The default names the model, and the policy
+  allows no model identifier in a pushed artefact, so this is the generic name.
+- `pr` is the footer of a pull request body. The empty string hides it: the
+  default is a "Generated with Claude Code" line, which says nothing the
+  co-author trailer on every commit does not.
+- `sessionUrl: false` drops the `Claude-Session` trailer and the session link
+  in a pull request body. The link opens only for the account that owns the
+  session, so in a public repository it is a dead link to a private place.
+
+The prose rule in `context/fragments/core.md` stays, and says the same thing.
+Three surfaces never read this block:
+
+- **Codex and OpenCode** have no such setting.
+- **A cloud sandbox** gets only the `hooks` block of this file
+  (`cloud/bootstrap.sh` merges nothing else), and its harness states the
+  attribution lines in a reminder to the model instead. The rule is what makes
+  a session there use the generic trailer.
+- **A Claude Code Projects thread** is told to open a pull request body with
+  its own "Requested by" lines. Those are separate from this setting and are
+  kept.
+
+So the setting makes the workstation default right without the model having to
+choose; it does not replace the rule. Where the two disagree, Claude Code lets
+an instruction in `CLAUDE.md` win over these lines, so they must be changed
+together.
+
+## Notifications: `inputNeededNotifEnabled`
+
+```json
+"inputNeededNotifEnabled": true
+```
+
+A push to the Claude mobile app when a session stops to wait: a permission
+prompt, or a question. Long sessions otherwise sit at a prompt that nobody
+knows is there.
+
+Limits, all from the settings reference:
+
+- A local session sends the push **only while Remote Control is connected**.
+  A plain terminal session with no Remote Control sends nothing, and the
+  terminal's own desktop notification (Ghostty, Kitty and iTerm2 are
+  detected) is the only signal there.
+- It needs the Claude mobile app, signed in to the same account, with
+  notifications allowed.
+- The row in `/config` saves the choice to the account, and the account's
+  value is what a cloud session follows. This file covers the workstation.
+
+`agentPushNotifEnabled` is deliberately unset. That one lets Claude send a push
+whenever it judges something worth saying, which is a second stream to tune
+out. Input needed is the one event that always wants a person.
+
+No `Notification` hook either: a hook is for a channel the built-ins do not
+reach (an ntfy topic, say), and each such channel is another secret to keep
+and another host for the sandbox allowlist.
+
 ## StatusLine
 
 Custom status line rendered by [cship](https://github.com/stephenleo/cship)
