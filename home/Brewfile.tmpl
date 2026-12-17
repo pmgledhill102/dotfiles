@@ -34,6 +34,7 @@ brew "gradle"
 brew "ffmpeg"
 brew "hadolint"
 brew "hugo"
+brew "hyperfine"
 brew "imagemagick"
 brew "jq"
 brew "lazygit"
@@ -110,7 +111,15 @@ cask "private-internet-access"
 # ADR-0020 exception (6 Plain-text config): its settings live in app
 # preferences, not in these dotfiles, until #516 manages them.
 cask "rectangle"
+# ADR-0020 exception (3 Well regarded): a young single-vendor app, ~3k
+# installs a year. Also (4 Cross-platform): macOS 15+ on Apple silicon only.
+# Earns it: persistent terminal sessions, which nothing else here gives since
+# tmux was removed (#514).
+cask "rex-app"
 cask "steam"
+# ADR-0020 exception (6 Plain-text config): settings live in the app and the
+# tailnet admin console, not in files. Earns it: the mesh VPN between machines.
+cask "tailscale-app"
 cask "terraform-linters/tap/tflint"
 cask "visual-studio-code"
 # ADR-0020 exception (3 Well regarded): a small single-maintainer app.
@@ -134,6 +143,7 @@ brew "git-filter-repo"
 brew "gitleaks"
 brew "go"
 brew "golangci-lint"
+brew "hyperfine"
 brew "jq"
 brew "lazygit"
 brew "lychee"
