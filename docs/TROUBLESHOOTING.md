@@ -88,7 +88,7 @@ echo 'export PATH="$PATH:/usr/local/bin"' >> ~/.zshrc
 source ~/.zshrc
 
 # Or reinstall
-sh -c "$(curl -fsLS get.chezmoi.io)"
+sh ~/.local/share/chezmoi/scripts/install-chezmoi.sh ~/.local/bin
 ```
 
 ### Issue: Installation Script Runs Every Time

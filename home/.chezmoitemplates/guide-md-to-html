@@ -1,0 +1,5 @@
+{{- /* A guide row's Markdown as HTML, for a row that gives no HTML of its own:
+       escapes the three HTML characters, undoes the table's pipe escape, and
+       turns `code` into <code>. Called with the string as its argument. */ -}}
+{{- $s := . | replace "&" "&amp;" | replace "<" "&lt;" | replace ">" "&gt;" | replace "\\|" "|" -}}
+{{- regexReplaceAll "`([^`]+)`" $s "<code>${1}</code>" -}}

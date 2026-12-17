@@ -85,6 +85,11 @@ staged = "+${count}"
 renamed = "»${count}"
 deleted = "✘${count}"
 
+# The collapsed prompt zsh leaves in scrollback after Enter (the transient
+# prompt in ~/.zshrc; see docs/TRANSIENT-PROMPT.md).
+[profiles]
+transient = "$character"
+
 [character]
 success_symbol = "[󰄾](bold green)"
 error_symbol = "[󰄾](bold red)"

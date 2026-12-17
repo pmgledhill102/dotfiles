@@ -477,6 +477,48 @@ if grep -qi 'microsoft\|wsl' /proc/version 2>/dev/null; then
 fi
 
 echo ""
+echo "Validating zsh syntax and start-up time..."
+echo "-----------------------------------"
+CHECK_SHELL="$(dirname "$0")/check-shell.sh"
+if ! command -v zsh >/dev/null 2>&1; then
+  echo -e "${YELLOW}⊘${NC} zsh syntax and start-up time (skipped — zsh is not installed)"
+  ((SKIPPED_TESTS++))
+else
+  validate_test "Every deployed zsh file parses (zsh -n)" "sh \"$CHECK_SHELL\" syntax"
+  # Start-up time is printed on every run and only ever warns. The target is
+  # one second; a hard limit waits until real figures from each platform have
+  # been seen.
+  if STARTUP_OUT=$(sh "$CHECK_SHELL" startup 1000 2>&1); then
+    echo -e "${GREEN}✓${NC} $STARTUP_OUT"
+    ((PASSED_TESTS++))
+  else
+    echo -e "${YELLOW}⚠${NC} ${STARTUP_OUT:-zsh start-up could not be measured}"
+    [ -n "${GITHUB_ACTIONS:-}" ] && echo "::warning::zsh start-up is over the one-second target: $STARTUP_OUT"
+    ((WARNED_TESTS++))
+  fi
+fi
+
+echo ""
+echo "chezmoi doctor (informational)..."
+echo "-----------------------------------"
+# Shown for the record. An error row warns and never fails the run: doctor
+# also reports on tools this configuration does not use.
+# CI applies from a checkout with --source, so chezmoi's default source
+# directory does not exist there; point doctor at the checkout instead.
+DOCTOR_SRC=""
+REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+if [ ! -d "$(chezmoi source-path 2>/dev/null)" ] && [ -f "$REPO_ROOT/.chezmoiroot" ]; then
+  DOCTOR_SRC="$REPO_ROOT"
+fi
+DOCTOR_OUT=$(chezmoi doctor ${DOCTOR_SRC:+--source "$DOCTOR_SRC"} 2>&1 || true)
+echo "$DOCTOR_OUT"
+if echo "$DOCTOR_OUT" | grep -q '^error'; then
+  echo -e "${YELLOW}⚠${NC} chezmoi doctor reports error rows (listed above)"
+  [ -n "${GITHUB_ACTIONS:-}" ] && echo "::warning::chezmoi doctor reports error rows"
+  ((WARNED_TESTS++))
+fi
+
+echo ""
 echo "================================"
 echo "Validation Summary"
 echo "================================"

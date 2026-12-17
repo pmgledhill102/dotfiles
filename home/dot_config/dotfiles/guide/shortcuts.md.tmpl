@@ -1,7 +1,11 @@
-{{- /* Source of ~/.config/dotfiles/guide/shortcuts.md. Keep in step with
-       shortcuts.html.tmpl beside it: same sections, same rows. Rendered per
-       machine: work machines get the work view only. */ -}}
+{{- /* Source of ~/.config/dotfiles/guide/shortcuts.md. The sections and rows
+       come from .chezmoidata/guide.yaml, which the HTML guide and the search
+       index read too. Rendered per machine: work machines get the work view
+       only. The tip of the day reads this file's Daily rows, so keep the row
+       line's shape: | keys | **Daily.** text | */ -}}
 {{- $work := eq .machine_type "work" -}}
+{{- $tier := "personal" -}}
+{{- if $work }}{{ $tier = "work" }}{{ end -}}
 # Mac Shortcut Manual ({{ if $work }}work{{ else }}personal{{ end }})
 
 Everything these dotfiles set up that saves keystrokes, taken from the
@@ -17,70 +21,20 @@ shortcuts use ⌃; Ghostty's own use ⌘. Where a tool expects Alt, use the
 **right** ⌥: the dotfiles set Ghostty up that way, and the left one keeps
 typing #.
 
-## Finding things
-
+{{ range $i, $s := .guide.sections -}}
+{{- if $i }}{{ "\n" }}{{ end -}}
+## {{ $s.title }}
+{{ with get $s "intro" }}
+{{ . }}{{ end }}
 | Keys | What it does |
 | --- | --- |
-| `⌃R` | **Daily.** Search command history: fuzzy, across 50,000 commands shared between terminals. `⌃R` again switches to time order, `⌃/` shows a long command in full |
-| `⌃T` | **Daily.** Insert a file path. Type the command first (`code`, `git add`, `bat`), then `⌃T`. Skips .git, node_modules and gitignored files. Tab picks several; `⌃/` hides the file preview |
-| `z name` | **Daily.** Jump to a directory you've used, ranked by frequency and recency. Several words narrow it: `z dev api` |
-| `zi` | Pick from those directories in fzf, for when `z` guesses wrong |
-| `⌥C` (right ⌥) | cd into any subdirectory, including ones zoxide hasn't seen, with a preview of what is inside |
-| `**` then Tab | Fuzzy completion mid-command: `code ~/dev/**`, `cd ~/dev/dot**`, `kill -9 **`, `ssh **` |
-| `rg text` | Search inside files. `-i` ignores case, `-l` lists file names, `-t py` limits to Python |
-| `fd name` | Find files by name. `fd '\.tf$' ~/dev`, `-H` includes hidden, `-e md` filters by extension |
-| `rg -F '/99'` | Exact text, not a regex: `.`, `(` and `*` mean themselves, so `rg -F '1.99'` won't match `1x99`. `-w` matches whole words only |
-| `rg -C 2 text` | Show 2 lines either side of each match. `-A` / `-B` for after or before only |
-| `rg text -g '*.csv'` | Search only matching files; `-g '!*.min.js'` excludes. `-uu` also searches gitignored and hidden files |
-| `fd -e heic -x cmd` | Run a command on each file: `fd -e heic -x sips -s format jpeg {} --out {.}.jpg`. `{}` is the path, `{.}` drops the extension. `-X` passes them all at once: `fd -e md -X code` |
-| `fd --changed-within 1d` | Files changed in the last day (`2h`, `1w`). `--size +100m` finds big files, `-t d` folders only |
-
-## Pipes
-
-| Keys | What it does |
-| --- | --- |
-| `… \| pbcopy` | **Daily.** Copy any output to the clipboard: `rg -l TODO \| pbcopy`, `pbcopy < file.txt` |
-| `pbpaste \| …` | Feed the clipboard to a command: `pbpaste \| jq .` to read copied JSON, `pbpaste > notes.txt` to save it |
-| `pbpaste \| … \| pbcopy` | Fix the clipboard in place: `pbpaste \| sort -u \| pbcopy` sorts and dedupes a copied list |
-| `jq .` | Pretty-print JSON with colours: `curl -s url \| jq .`, `jq . file.json` |
-| `jq -r '.[].name'` | Pull out a field. `.[0]` is the first item, `.a.b` goes deeper. `-r` drops the quotes, for piping on |
-| `jq '.[] \| select(…)'` | Keep matching items: `jq '.[] \| select(.state == "open")'`. `jq length` counts them |
-| `jq '[.[] \| {id, name}]'` | Reshape: keep only the fields you want. `{author: .user.login}` renames as it goes |
-| `gh … --json f -q '…'` | gh has jq built in: `gh pr list --json number,title -q '.[] \| "#\(.number) \(.title)"'`. `yq` does the same for YAML |
-| `watch -n 5 'cmd'` | Re-run a command every 5 seconds, full screen; `⌃C` stops. `watch -n 10 'gh run list -L 5'`. Aliases don't work inside it: write `git status`, not `gst` |
-| `watch -d` / `watch -g` | `-d` highlights what changed since the last run. `-g` exits when the output changes: `watch -g 'ls ~/Downloads' && say done` |
-
-## At the prompt
-
-| Keys | What it does |
-| --- | --- |
-| `→` or `⌃E` | **Daily.** Accept the grey suggestion (your latest matching command) |
-| `⌥F` (right ⌥) | Accept just the next word of the suggestion |
-| `⌃A` / `⌃E` | Start / end of line |
-| `⌃W` / `⌃U` | Delete the previous word / clear the whole line |
-| `⌃X ⌃E` | Edit the current command in nano, then save and quit to run it |
-| `␣command` | A leading space keeps the command out of history. Use it for anything with a token in it |
-| `...` / `cd -` | `..` up one, `...` two, `....` three. `cd -` goes back. `d` lists recent directories; type the number to jump |
-| `hs word` | Grep your history. `hsi` ignores case |
-| `x file` | Extract any archive: zip, tar.gz, tar.xz, 7z, rar |
-| `copypath` / `copyfile f` | Copy the current directory's path, or a file's contents, to the clipboard |
-
-## Git
-
-| Keys | What it does |
-| --- | --- |
-| `lazygit` | **Daily.** Space stages a file (or a hunk after Return), `c` commits, `P` pushes, `p` pulls, `?` shows every key |
-| `gst` / `gss` | **Daily.** `git status`, full or short |
-| `gd` / `gds` | Diff unstaged / staged |
-| `gaa`, `gcmsg "…"` | Add everything, commit with a message. `gc` opens the editor with the diff shown |
-| `gswc name` / `gcm` | Create a branch / check out main whatever it's called. `gsw` switches |
-{{- if $work }}
-| `gl` / `gp` | Pull / push. Use `gpsup` for a new branch's first push, unless your work git config sets `push.autoSetupRemote` |
-{{- else }}
-| `gl` / `gp` | Pull / push. Pull rebases; a first `gp` on a new branch sets up the remote by itself |
-{{- end }}
-{{- if $work }}
-
+{{ range $s.rows -}}
+{{- $only := get . "only" -}}
+{{- if or (not $only) (eq $only $tier) -}}
+| {{ .keys }} | {{ if get . "daily" }}**Daily.** {{ end }}{{ if and $work (get . "text_work") }}{{ .text_work }}{{ else }}{{ .text }}{{ end }} |
+{{ end -}}
+{{- end -}}
+{{- if and $work (get $s "work_note") }}
 Your work `~/.gitconfig` isn't managed by the dotfiles, so delta,
 rebase-on-pull and auto-upstream aren't set. delta is installed. To match
 the personal setup, add this to the work `~/.gitconfig`:
@@ -99,85 +53,5 @@ the personal setup, add this to the work `~/.gitconfig`:
 [push]
     autoSetupRemote = true
 ```
-{{- end }}
-
-## Languages and runtimes
-
-| Keys | What it does |
-| --- | --- |
-| `mise use node@22` | Pin a Node (or `java@temurin-21`) version for this project. Writes its `mise.toml`; `.nvmrc` files work too |
-
-## Ghostty
-
-| Keys | What it does |
-| --- | --- |
-| `⌘↑` / `⌘↓` | **Daily.** Jump to the previous / next prompt, past long output |
-| `⌘D` / `⌘⇧D` | Split right / split down |
-| `⌘[` / `⌘]` | Previous / next split. `⌘⌥` + arrow moves by direction |
-| `⌘⇧Return` | Zoom one split to full size and back. `⌘⌃=` evens out split sizes |
-| `⌘K` | Clear the screen and scrollback |
-| `⌘F` | Search the scrollback |
-| `⌘⇧P` | Command palette: every Ghostty action by name |
-| `⌘T` / `⌘1`–`⌘9` | New tab / go to tab. `⌘⇧[` and `⌘⇧]` step through tabs, `⌘⇧T` reopens a closed one |
-| `⌘⇧,` | Reload config after `chezmoi apply`. New windows open in `~/dev` |
-
-## Reading output
-
-| Keys | What it does |
-| --- | --- |
-| `tldr cmd` | Worked examples for a command, the common cases first. `man cmd` for every option |
-| `cat` / `man` | `cat` is bat, with syntax colours and line numbers; man pages are coloured. `command cat` for the raw file |
-| `ll` / `la` / `lt` | Long list with git status / including hidden files / two-level tree |
-| `… \| mdc` | Render Markdown in the terminal with aligned tables. `mdc README.md` for a file, `mdcp` to page it |
-
-## Inside the pager
-
-These keys work once output is in `less`: long `bat`, `man`, `git` and `aws`
-output opens there by itself, and `less file` opens a file.
-
-| Keys | What it does |
-| --- | --- |
-| `space` / `f`, `b`, `q` | Forward a page, back a page, quit |
-| `w`, then `return` | Copy the whole output to the clipboard and quit. `q` keeps nothing, so press `w` before you leave |
-| `v` | In `less file`: open the file in your editor at the line shown. Not for piped output, which includes bat's |
-
-## Dotfiles helpers
-
-Run `dotfuncs` for the full list.
-
-| Keys | What it does |
-| --- | --- |
-| `n text` | Append a timestamped note to `~/notes/<repo>.md`. `notes` reads them back, `note -e` edits |
-| `dotguide` | Open this guide in the browser. `dotguide md` shows this Markdown version |
-| `dotguide tip` | One Daily row from this guide. The same line greets every new terminal, tab and split; `DOTFILES_NO_TIP=1` in `~/.zshrc.local` turns that off |
-| `whichpkg cmd` | Which Homebrew formula or apt package provides a command you don't have |
-| `brewup` | Homebrew update, install everything in the Brewfile, upgrade |
-| `awsp` / `awsx` | Pick the AWS profile for this terminal only, or clear it. The prompt shows profile and region, and a red PROD badge when the name contains "prod" |
-| `gcpp` / `gcpx` | The same for a gcloud configuration, without changing what other terminals see |
-| `dotup` / `dotstatus` | Update the dotfiles, Oh My Zsh and plugins / show machine type, last apply and pending changes |
-{{- if not $work }}
-| `cq question` | Ask Claude a quick question and read the answer rendered, no quotes needed. `git diff \| cq review this` sends piped input, `cq -c …` follows up, `-m haiku` picks a model |
-| `claudeup` | Configure Claude Code MCP servers (interactive) |
-| `xcodeup` | Install or update Xcode via xcodes and aria2, select the toolchain, fetch the iOS platform |
-{{- end }}
-
-## macOS, as the setup leaves it
-
-| Keys | What it does |
-| --- | --- |
-| Tab in dialogs | Full keyboard access: Tab reaches every button, Space presses it |
-| `⌘Space` then `⌘4` | Clipboard history in Spotlight (macOS 26), turned on by the setup |
-| `⌘⇧.` | Toggle hidden files in Finder (shown by default here, with path and status bars) |
-| typing | Smart quotes, smart dashes and double-space full stops are off, so pasted code still runs |
-
-## Rectangle
-
-Rectangle's config isn't in the dotfiles, so these are its recommended
-defaults.
-
-| Keys | What it does |
-| --- | --- |
-| `⌃⌥←` / `⌃⌥→` | **Daily.** Left / right half of the screen |
-| `⌃⌥D` / `⌃⌥F` / `⌃⌥G` | Left / centre / right third: three windows side by side on a wide screen |
-| `⌃⌥Return` | Maximise. `⌃⌥Delete` restores the previous size |
-| `⌃⌥⌘←` / `⌃⌥⌘→` | Move the window to the other display |
+{{ end -}}
+{{- end -}}

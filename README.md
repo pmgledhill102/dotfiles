@@ -87,9 +87,10 @@ You don't need to remember chezmoi or brew incantations:
   to `0` to turn the reminder off
 - **`dotguide`** — macOS only: open the shortcut guide for this machine's
   profile in the browser; `dotguide md` shows the Markdown version in the
-  terminal, and `dotguide tip` prints one of its Daily rows. The same tip
-  appears above the first prompt of every new terminal, tab and split; set
-  `DOTFILES_NO_TIP=1` in `~/.zshrc.local` to turn that off
+  terminal, `dotguide git push` (any words) searches it and puts the command
+  you pick on the prompt, and `dotguide tip` prints one of its Daily rows.
+  The same tip appears above the first prompt of every new terminal, tab and
+  split; set `DOTFILES_NO_TIP=1` in `~/.zshrc.local` to turn that off
 - **`whichpkg <command>`** — which Homebrew formula or apt package provides
   a command you don't have
 - **`awsp`** / **`gcpp`** — pick the AWS profile or gcloud configuration
@@ -293,6 +294,7 @@ dotstatus             # Machine type, source path, last applied, pending changes
 whichpkg htop         # Which brew formula / apt package provides a command
 dotfuncs              # List all custom shell functions with descriptions
 dotguide              # macOS: open the shortcut guide (dotguide md: in the terminal)
+dotguide git push     # macOS: search the guide; a command you pick lands on the prompt
 dotguide tip          # macOS: one Daily shortcut, as shown when a terminal opens
 ```
 

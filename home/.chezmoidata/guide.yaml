@@ -1,0 +1,563 @@
+# The shortcut guide's rows: one entry per row, read by all three templates in
+# home/dot_config/dotfiles/guide/ (HTML, Markdown and the search index).
+# Add a row here and it appears in each.
+#
+# This file is data, not a template: chezmoi does not expand {{ }} in it.
+#
+# A section has:
+#   title       the heading
+#   title_html  the heading in the HTML guide, when it differs
+#   tag         the small label beside the HTML heading (HTML)
+#   intro       a paragraph above the table (Markdown), and intro_html (HTML)
+#   more_html   a paragraph below the rows (HTML only)
+#   work_note   true for the section that carries the work git note, whose
+#               text lives in the two templates
+#
+# A row has:
+#   id          stable name. The HTML guide stores habit ticks under it in the
+#               browser, so renaming one loses its tick
+#   keys        the keys or command, in Markdown: `⌃R`, `gst` / `gss`
+#   keys_html   the same in HTML. Optional: left out, it is made from keys
+#   daily       true puts the row among the tips of the day
+#   only        personal or work, for a row one kind of machine does not get
+#   title       a short name: bold in the HTML guide, and shown in search
+#   text        one sentence, in Markdown. Escape a pipe as \|
+#   long        a longer version, in HTML, for the HTML guide. Optional: left
+#               out, the HTML guide uses text
+#   text_work, long_work   what a work machine reads instead, where it differs
+
+guide:
+  sections:
+  - title: Finding things
+    tag: fzf · zoxide · fd · ripgrep
+    more_html: 'More depth on the fzf side: <a href="https://github.com/junegunn/fzf#readme">fzf README</a>.'
+    rows:
+    - id: ctrl-r
+      keys: '`⌃R`'
+      keys_html: <kbd>⌃</kbd><kbd>R</kbd>
+      daily: true
+      title: Search command history
+      text: 'Search command history: fuzzy, across 50,000 commands shared between terminals. `⌃R` again switches to time order, `⌃/` shows a long command in full'
+      long: Fuzzy search across 50,000 commands, shared between all open terminals. Press <kbd>⌃</kbd><kbd>R</kbd> again to switch to plain time order, <kbd>⌃</kbd><kbd>/</kbd> to see a long command in full.
+    - id: ctrl-t
+      keys: '`⌃T`'
+      keys_html: <kbd>⌃</kbd><kbd>T</kbd>
+      daily: true
+      title: Insert a file path
+      text: Insert a file path. Type the command first (`code`, `git add`, `bat`), then `⌃T`. Skips .git, node_modules and gitignored files. Tab picks several; `⌃/` hides the file preview
+      long: Type the command first (<code>code </code>, <code>git add </code>, <code>bat </code>), then <kbd>⌃</kbd><kbd>T</kbd>. Lists files with fd, so .git, node_modules and gitignored files are skipped. <kbd>tab</kbd> picks several. <kbd>⌃</kbd><kbd>/</kbd> hides the file preview.
+    - id: z
+      keys: '`z name`'
+      keys_html: <code>z name</code>
+      daily: true
+      title: Jump to a directory you've used
+      text: 'Jump to a directory you''ve used, ranked by frequency and recency. Several words narrow it: `z dev api`'
+      long: 'Ranked by how often and how recently you''ve been there. <code>z dot</code> lands in <code>~/dev/dotfiles</code>. Several words narrow it: <code>z dev api</code>.'
+    - id: zi
+      keys: '`zi`'
+      keys_html: <code>zi</code>
+      title: Pick from those directories
+      text: Pick from those directories in fzf, for when `z` guesses wrong
+      long: The same list in an fzf picker, for when <code>z</code> guesses wrong.
+    - id: alt-c
+      keys: '`⌥C` (right ⌥)'
+      keys_html: <kbd>⌥</kbd><kbd>C</kbd><span class="only">right ⌥</span>
+      title: cd into any subdirectory
+      text: cd into any subdirectory, including ones zoxide hasn't seen, with a preview of what is inside
+      long: Every folder below where you are, including ones zoxide hasn't seen yet, with a preview of what is inside.
+    - id: starstar
+      keys: '`**` then Tab'
+      keys_html: <code>**</code><kbd>tab</kbd>
+      title: Fuzzy completion mid-command
+      text: 'Fuzzy completion mid-command: `code ~/dev/**`, `cd ~/dev/dot**`, `kill -9 **`, `ssh **`'
+      long: <code>code ~/dev/**</code><kbd>tab</kbd>, <code>cd ~/dev/dot**</code><kbd>tab</kbd>, <code>kill -9 **</code><kbd>tab</kbd>, <code>ssh **</code><kbd>tab</kbd>.
+    - id: rg
+      keys: '`rg text`'
+      keys_html: <code>rg text</code>
+      title: Search inside files
+      text: Search inside files. `-i` ignores case, `-l` lists file names, `-t py` limits to Python
+      long: 'ripgrep: recursive, respects .gitignore, very fast. <code>rg -i</code> ignores case, <code>rg -l</code> lists only file names, <code>rg -t py</code> limits to Python.'
+    - id: fd
+      keys: '`fd name`'
+      keys_html: <code>fd name</code>
+      title: Find files by name
+      text: Find files by name. `fd '\.tf$' ~/dev`, `-H` includes hidden, `-e md` filters by extension
+      long: <code>fd '\.tf$' ~/dev</code> finds every Terraform file. <code>fd -H</code> includes hidden files, <code>fd -e md</code> filters by extension.
+    - id: rg-fixed
+      keys: '`rg -F ''/99''`'
+      keys_html: <code>rg -F '/99'</code>
+      title: Search for exact text, not a regex
+      text: 'Exact text, not a regex: `.`, `(` and `*` mean themselves, so `rg -F ''1.99''` won''t match `1x99`. `-w` matches whole words only'
+      long: <code>.</code>, <code>(</code> and <code>*</code> mean themselves, so <code>rg -F '1.99'</code> won't match <code>1x99</code>. <code>-w</code> matches whole words only.
+    - id: rg-context
+      keys: '`rg -C 2 text`'
+      keys_html: <code>rg -C 2 text</code>
+      title: Show the lines around each match
+      text: Show 2 lines either side of each match. `-A` / `-B` for after or before only
+      long: Two lines either side. <code>-A</code> or <code>-B</code> for after or before only.
+    - id: rg-glob
+      keys: '`rg text -g ''*.csv''`'
+      keys_html: <code>rg text -g '*.csv'</code>
+      title: Search only some files
+      text: Search only matching files; `-g '!*.min.js'` excludes. `-uu` also searches gitignored and hidden files
+      long: <code>-g '!*.min.js'</code> excludes instead. <code>-uu</code> also searches gitignored and hidden files.
+    - id: fd-exec
+      keys: '`fd -e heic -x cmd`'
+      keys_html: <code>fd -e heic -x cmd</code>
+      title: Run a command on each file found
+      text: 'Run a command on each file: `fd -e heic -x sips -s format jpeg {} --out {.}.jpg`. `{}` is the path, `{.}` drops the extension. `-X` passes them all at once: `fd -e md -X code`'
+      long: '<code>fd -e heic -x sips -s format jpeg {} --out {.}.jpg</code> converts every HEIC photo. <code>{}</code> is the path, <code>{.}</code> drops the extension. <code>-X</code> passes them all at once: <code>fd -e md -X code</code>.'
+    - id: fd-recent
+      keys: '`fd --changed-within 1d`'
+      keys_html: <code>fd --changed-within 1d</code>
+      title: Recently changed files
+      text: Files changed in the last day (`2h`, `1w`). `--size +100m` finds big files, `-t d` folders only
+      long: Also <code>2h</code> or <code>1w</code>. <code>--size +100m</code> finds big files, <code>-t d</code> folders only.
+  - title: Pipes
+    tag: pbcopy · pbpaste · jq · watch
+    rows:
+    - id: pbcopy
+      keys: '`… \| pbcopy`'
+      keys_html: <code>… | pbcopy</code>
+      daily: true
+      title: Copy any output to the clipboard
+      text: 'Copy any output to the clipboard: `rg -l TODO \| pbcopy`, `pbcopy < file.txt`'
+      long: <code>rg -l TODO | pbcopy</code>, <code>pbcopy &lt; file.txt</code>.
+    - id: pbpaste
+      keys: '`pbpaste \| …`'
+      keys_html: <code>pbpaste | …</code>
+      title: Feed the clipboard to a command
+      text: 'Feed the clipboard to a command: `pbpaste \| jq .` to read copied JSON, `pbpaste > notes.txt` to save it'
+      long: <code>pbpaste | jq .</code> to read copied JSON, <code>pbpaste &gt; notes.txt</code> to save it.
+    - id: pb-roundtrip
+      keys: '`pbpaste \| … \| pbcopy`'
+      keys_html: <code>pbpaste | … | pbcopy</code>
+      title: Fix the clipboard in place
+      text: 'Fix the clipboard in place: `pbpaste \| sort -u \| pbcopy` sorts and dedupes a copied list'
+      long: <code>pbpaste | sort -u | pbcopy</code> sorts and dedupes a copied list.
+    - id: jq-pretty
+      keys: '`jq .`'
+      keys_html: <code>jq .</code>
+      title: Pretty-print JSON
+      text: 'Pretty-print JSON with colours: `curl -s url \| jq .`, `jq . file.json`'
+      long: With colours. <code>curl -s url | jq .</code>, or <code>jq . file.json</code>.
+    - id: jq-field
+      keys: '`jq -r ''.[].name''`'
+      keys_html: <code>jq -r '.[].name'</code>
+      title: Pull out a field
+      text: Pull out a field. `.[0]` is the first item, `.a.b` goes deeper. `-r` drops the quotes, for piping on
+      long: <code>.[0]</code> is the first item, <code>.a.b</code> goes deeper. <code>-r</code> drops the quotes, for piping on.
+    - id: jq-select
+      keys: '`jq ''.[] \| select(…)''`'
+      keys_html: <code>jq '.[] | select(…)'</code>
+      title: Keep only matching items
+      text: 'Keep matching items: `jq ''.[] \| select(.state == "open")''`. `jq length` counts them'
+      long: <code>jq '.[] | select(.state == "open")'</code>. <code>jq length</code> counts them.
+    - id: jq-reshape
+      keys: '`jq ''[.[] \| {id, name}]''`'
+      keys_html: <code>jq '[.[] | {id, name}]'</code>
+      title: Keep only the fields you want
+      text: 'Reshape: keep only the fields you want. `{author: .user.login}` renames as it goes'
+      long: '<code>{author: .user.login}</code> renames as it goes.'
+    - id: gh-jq
+      keys: '`gh … --json f -q ''…''`'
+      keys_html: <code>gh … --json f -q '…'</code>
+      title: jq built into gh
+      text: 'gh has jq built in: `gh pr list --json number,title -q ''.[] \| "#\(.number) \(.title)"''`. `yq` does the same for YAML'
+      long: <code>gh pr list --json number,title -q '.[] | "#\(.number) \(.title)"'</code>. <code>yq</code> does the same for YAML.
+    - id: watch
+      keys: '`watch -n 5 ''cmd''`'
+      keys_html: <code>watch -n 5 'cmd'</code>
+      title: Re-run a command every 5 seconds
+      text: 'Re-run a command every 5 seconds, full screen; `⌃C` stops. `watch -n 10 ''gh run list -L 5''`. Aliases don''t work inside it: write `git status`, not `gst`'
+      long: 'Full screen; <kbd>⌃</kbd><kbd>C</kbd> stops. <code>watch -n 10 ''gh run list -L 5''</code>. Aliases don''t work inside it: write <code>git status</code>, not <code>gst</code>.'
+    - id: watch-change
+      keys: '`watch -d` / `watch -g`'
+      keys_html: <code>watch -d</code> <code>watch -g</code>
+      title: Spot or wait for a change
+      text: '`-d` highlights what changed since the last run. `-g` exits when the output changes: `watch -g ''ls ~/Downloads'' && say done`'
+      long: '<code>-d</code> highlights what changed since the last run. <code>-g</code> exits when the output changes: <code>watch -g ''ls ~/Downloads'' &amp;&amp; say done</code>.'
+  - title: At the prompt
+    tag: zsh · autosuggestions · Oh My Zsh
+    rows:
+    - id: suggest
+      keys: '`→` or `⌃E`'
+      keys_html: <kbd>→</kbd> or <kbd>⌃</kbd><kbd>E</kbd>
+      daily: true
+      title: Accept the grey suggestion
+      text: Accept the grey suggestion (your latest matching command)
+      long: The faded text after your cursor is your most recent matching command. Accept all of it with <kbd>→</kbd>.
+    - id: suggest-word
+      keys: '`⌥F` (right ⌥)'
+      keys_html: <kbd>⌥</kbd><kbd>F</kbd><span class="only">right ⌥</span>
+      title: Accept just the next word
+      text: Accept just the next word of the suggestion
+      long: Take the suggestion one word at a time, then type something different.
+    - id: line-keys
+      keys: '`⌃A` / `⌃E`'
+      keys_html: <kbd>⌃</kbd><kbd>A</kbd> <kbd>⌃</kbd><kbd>E</kbd>
+      title: Start / end of line
+      text: Start / end of line
+      long: Faster than holding arrow keys.
+    - id: line-delete
+      keys: '`⌃W` / `⌃U`'
+      keys_html: <kbd>⌃</kbd><kbd>W</kbd> <kbd>⌃</kbd><kbd>U</kbd>
+      title: Delete a word / clear the line
+      text: Delete the previous word / clear the whole line
+      long: <kbd>⌃</kbd><kbd>W</kbd> deletes the word before the cursor, <kbd>⌃</kbd><kbd>U</kbd> clears the whole line.
+    - id: edit-line
+      keys: '`⌃X ⌃E`'
+      keys_html: <kbd>⌃</kbd><kbd>X</kbd> <kbd>⌃</kbd><kbd>E</kbd>
+      title: Edit a long command in nano
+      text: Edit the current command in nano, then save and quit to run it
+      long: Opens the current command in nano (your <code>VISUAL</code>); save and quit to run it. Good for long <code>docker run</code> or <code>curl</code> lines.
+    - id: space
+      keys: '`␣command`'
+      keys_html: <code>␣command</code>
+      title: Keep a command out of history
+      text: A leading space keeps the command out of history. Use it for anything with a token in it
+      long: Start with a space and it isn't saved. Use it for anything with a token in it.
+    - id: dots
+      keys: '`...` / `cd -`'
+      keys_html: <code>...</code> <code>cd -</code>
+      title: Move up fast, or go back
+      text: '`..` up one, `...` two, `....` three. `cd -` goes back. `d` lists recent directories; type the number to jump'
+      long: <code>..</code> goes up one, <code>...</code> two, <code>....</code> three. <code>cd -</code> returns to the previous directory. <code>d</code> lists recent directories; type the number to jump.
+    - id: hs
+      keys: '`hs word`'
+      keys_html: <code>hs word</code>
+      title: Grep your history
+      text: Grep your history. `hsi` ignores case
+      long: For when you want the full list rather than a picker. <code>hsi</code> ignores case.
+    - id: x
+      keys: '`x file`'
+      keys_html: <code>x file</code>
+      title: Extract any archive
+      text: 'Extract any archive: zip, tar.gz, tar.xz, 7z, rar'
+      long: 'zip, tar.gz, tar.xz, 7z, rar: one command, no flags to remember.'
+    - id: copypath
+      keys: '`copypath` / `copyfile f`'
+      keys_html: <code>copypath</code> <code>copyfile f</code>
+      title: Copy to the clipboard
+      text: Copy the current directory's path, or a file's contents, to the clipboard
+      long: '<code>copypath</code> copies the current directory''s path (or a file''s: <code>copypath README.md</code>). <code>copyfile</code> copies a file''s contents.'
+  - title: Git
+    tag: Oh My Zsh aliases · lazygit · delta
+    work_note: true
+    rows:
+    - id: lazygit
+      keys: '`lazygit`'
+      keys_html: <code>lazygit</code>
+      daily: true
+      title: Stage, commit and push without typing git
+      text: Space stages a file (or a hunk after Return), `c` commits, `P` pushes, `p` pulls, `?` shows every key
+      long: <kbd>space</kbd> stages a file (or a single hunk after <kbd>return</kbd>), <kbd>c</kbd> commits, <kbd>P</kbd> pushes, <kbd>p</kbd> pulls, <kbd>?</kbd> shows every key in the current panel.
+    - id: gst
+      keys: '`gst` / `gss`'
+      keys_html: <code>gst</code> <code>gss</code>
+      daily: true
+      title: Status, full or short
+      text: '`git status`, full or short'
+      long: <code>git status</code> and <code>git status --short</code>.
+    - id: gd
+      keys: '`gd` / `gds`'
+      keys_html: <code>gd</code> <code>gds</code>
+      title: Diff unstaged / staged
+      text: Diff unstaged / staged
+      long: What you've changed, and what you're about to commit.
+    - id: gaa
+      keys: '`gaa`, `gcmsg "…"`'
+      keys_html: <code>gaa</code> <code>gcmsg "…"</code>
+      title: Add everything, commit with a message
+      text: Add everything, commit with a message. `gc` opens the editor with the diff shown
+      long: <code>gc</code> opens the editor with the diff shown below the message.
+    - id: gsw
+      keys: '`gswc name` / `gcm`'
+      keys_html: <code>gswc name</code> <code>gcm</code>
+      title: New branch / back to main
+      text: Create a branch / check out main whatever it's called. `gsw` switches
+      long: <code>gsw</code> switches branch, <code>gswc</code> creates one, <code>gcm</code> checks out main whatever it's called.
+    - id: gp
+      keys: '`gl` / `gp`'
+      keys_html: <code>gl</code> <code>gp</code>
+      title: Pull / push
+      text: Pull / push. Pull rebases; a first `gp` on a new branch sets up the remote by itself
+      text_work: Pull / push. Use `gpsup` for a new branch's first push, unless your work git config sets `push.autoSetupRemote`
+      long: Pull rebases rather than merging. A first <code>gp</code> on a new branch sets up the remote by itself, no <code>--set-upstream</code> needed.
+      long_work: On work machines use <code>gpsup</code> for a new branch's first push, unless your work git config sets <code>push.autoSetupRemote</code>.
+  - title: Languages and runtimes
+    tag: mise
+    rows:
+    - id: mise-use
+      keys: '`mise use node@22`'
+      keys_html: <code>mise use node@22</code>
+      title: Pin a runtime version for this project
+      text: Pin a Node (or `java@temurin-21`) version for this project. Writes its `mise.toml`; `.nvmrc` files work too
+      long: Writes the project's <code>mise.toml</code>; <code>java@temurin-21</code> works the same way. Existing <code>.nvmrc</code> and <code>.java-version</code> files are read too. Defaults are Node LTS and Java 25.
+  - title: Ghostty
+    tag: built-in defaults, plus what the dotfiles add
+    rows:
+    - id: jump-prompt
+      keys: '`⌘↑` / `⌘↓`'
+      keys_html: <kbd>⌘</kbd><kbd>↑</kbd> <kbd>⌘</kbd><kbd>↓</kbd>
+      daily: true
+      title: Jump between prompts
+      text: Jump to the previous / next prompt, past long output
+      long: Scrolls straight to the previous or next command you ran, past long output.
+    - id: split
+      keys: '`⌘D` / `⌘⇧D`'
+      keys_html: <kbd>⌘</kbd><kbd>D</kbd> <kbd>⌘</kbd><kbd>⇧</kbd><kbd>D</kbd>
+      title: Split right / split down
+      text: Split right / split down
+      long: A second shell beside the first, in the same window.
+    - id: split-nav
+      keys: '`⌘[` / `⌘]`'
+      keys_html: <kbd>⌘</kbd><kbd>[</kbd> <kbd>⌘</kbd><kbd>]</kbd>
+      title: Move between splits
+      text: Previous / next split. `⌘⌥` + arrow moves by direction
+      long: Previous / next. <kbd>⌘</kbd><kbd>⌥</kbd> + arrow moves by direction.
+    - id: zoom
+      keys: '`⌘⇧Return`'
+      keys_html: <kbd>⌘</kbd><kbd>⇧</kbd><kbd>return</kbd>
+      title: Zoom one split to full size
+      text: Zoom one split to full size and back. `⌘⌃=` evens out split sizes
+      long: Press again to put it back. <kbd>⌘</kbd><kbd>⌃</kbd><kbd>=</kbd> evens out split sizes.
+    - id: clear
+      keys: '`⌘K`'
+      keys_html: <kbd>⌘</kbd><kbd>K</kbd>
+      title: Clear the screen and scrollback
+      text: Clear the screen and scrollback
+      long: A clean slate before re-running something noisy.
+    - id: find
+      keys: '`⌘F`'
+      keys_html: <kbd>⌘</kbd><kbd>F</kbd>
+      title: Search the scrollback
+      text: Search the scrollback
+      long: Find an error message in output that has scrolled away.
+    - id: palette
+      keys: '`⌘⇧P`'
+      keys_html: <kbd>⌘</kbd><kbd>⇧</kbd><kbd>P</kbd>
+      title: Command palette
+      text: 'Command palette: every Ghostty action by name'
+      long: Every Ghostty action by name, for anything without a shortcut you remember.
+    - id: tabs
+      keys: '`⌘T` / `⌘1`–`⌘9`'
+      keys_html: <kbd>⌘</kbd><kbd>T</kbd> <kbd>⌘</kbd><kbd>1</kbd>–<kbd>9</kbd>
+      title: New tab / go to tab
+      text: New tab / go to tab. `⌘⇧[` and `⌘⇧]` step through tabs, `⌘⇧T` reopens a closed one
+      long: <kbd>⌘</kbd><kbd>⇧</kbd><kbd>[</kbd> and <kbd>]</kbd> step through tabs. <kbd>⌘</kbd><kbd>⇧</kbd><kbd>T</kbd> reopens one you closed.
+    - id: quick-terminal
+      keys: '``⌃` ``'
+      keys_html: <kbd>⌃</kbd><kbd>`</kbd>
+      title: Quick terminal, from any app
+      text: 'Quick terminal from any app: drops down from the top of the screen, same key hides it. Needs a one-off Accessibility grant'
+      long: Drops a terminal down from the top of the screen; the same key hides it. Set by the dotfiles. Needs a one-off Accessibility grant in System Settings.
+    - id: notify-finish
+      keys: no key
+      keys_html: no key
+      title: A notification when a long command finishes
+      text: A notification when a command that ran 30 seconds or more finishes in a split you are not looking at
+      long: Any command that ran for 30 seconds or more, in a split you are not looking at. Set by the dotfiles.
+    - id: reload
+      keys: '`⌘⇧,`'
+      keys_html: <kbd>⌘</kbd><kbd>⇧</kbd><kbd>,</kbd>
+      title: Reload config
+      text: Reload config after `chezmoi apply`. New windows open in `~/dev`
+      long: After <code>chezmoi apply</code> changes Ghostty's config. New windows open in <code>~/dev</code>.
+  - title: Reading output
+    tag: tldr · bat · eza · mdcat
+    rows:
+    - id: tldr
+      keys: '`tldr cmd`'
+      keys_html: <code>tldr cmd</code>
+      title: Worked examples for a command
+      text: Worked examples for a command, the common cases first. `man cmd` for every option
+      long: The common cases first. <code>man cmd</code> for every option.
+    - id: cat
+      keys: '`cat` / `man`'
+      keys_html: <code>cat</code> <code>man</code>
+      title: Already highlighted
+      text: '`cat` is bat, with syntax colours and line numbers; man pages are coloured. `command cat` for the raw file'
+      long: <code>cat</code> is bat, with syntax colours and line numbers; man pages are coloured too. For the raw file, use <code>command cat</code>.
+    - id: eza
+      keys: '`ll` / `la` / `lt`'
+      keys_html: <code>ll</code> <code>la</code> <code>lt</code>
+      title: Listings with git status
+      text: Long list with git status / including hidden files / two-level tree
+      long: <code>ll</code> long list with git state per file, <code>la</code> includes hidden files, <code>lt</code> shows a two-level tree.
+    - id: mdc
+      keys: '`… \| mdc`'
+      keys_html: <code>… | mdc</code>
+      title: Render Markdown in the terminal
+      text: Render Markdown in the terminal with aligned tables. `mdc README.md` for a file, `mdcp` to page it
+      long: Pipe any tool's Markdown output through it and tables line up. <code>mdc README.md</code> renders a file; <code>mdcp</code> pages it.
+  - title: Inside the pager
+    tag: less
+    intro: |
+      These keys work once output is in `less`: long `bat`, `man`, `git` and `aws`
+      output opens there by itself, and `less file` opens a file.
+    intro_html: 'These keys work once output is in <code>less</code>: long <code>bat</code>, <code>man</code>, <code>git</code> and <code>aws</code> output opens there by itself, and <code>less file</code> opens a file.'
+    rows:
+    - id: pager-page
+      keys: '`space` / `f`, `b`, `q`'
+      keys_html: <kbd>space</kbd> <kbd>f</kbd> <kbd>b</kbd> <kbd>q</kbd>
+      title: Page through output
+      text: Forward a page, back a page, quit
+      long: <kbd>space</kbd> or <kbd>f</kbd> forward a page, <kbd>b</kbd> back a page, <kbd>q</kbd> quit.
+    - id: pager-copy
+      keys: '`w`, then `return`'
+      keys_html: <kbd>w</kbd> then <kbd>return</kbd>
+      title: Copy everything, then quit
+      text: Copy the whole output to the clipboard and quit. `q` keeps nothing, so press `w` before you leave
+      long: The whole output goes to the clipboard, not just the screen. <kbd>q</kbd> keeps nothing, so press <kbd>w</kbd> before you leave.
+    - id: pager-edit
+      keys: '`v`'
+      keys_html: <kbd>v</kbd>
+      title: Open the file in your editor
+      text: 'In `less file`: open the file in your editor at the line shown. Not for piped output, which includes bat''s'
+      long: In <code>less file</code>, at the line on screen. Not for piped output, which includes bat's.
+  - title: Dotfiles helpers
+    tag: run <code>dotfuncs</code> for the full list
+    intro: |
+      Run `dotfuncs` for the full list.
+    rows:
+    - id: note
+      keys: '`n text`'
+      keys_html: <code>n text</code>
+      title: Jot a note for this project
+      text: Append a timestamped note to `~/notes/<repo>.md`. `notes` reads them back, `note -e` edits
+      long: Appends a timestamped line to <code>~/notes/&lt;repo&gt;.md</code>. <code>notes</code> reads them back, <code>note -e</code> edits.
+    - id: dotguide
+      keys: '`dotguide`'
+      keys_html: <code>dotguide</code>
+      title: Open this guide
+      text: Open this guide in the browser. `dotguide md` shows this Markdown version
+      long: Opens it in your browser, at the profile for this machine. <code>dotguide md</code> shows the Markdown version in the terminal.
+    - id: dotguide-tip
+      keys: '`dotguide tip`'
+      keys_html: <code>dotguide tip</code>
+      title: One Daily row from this guide
+      text: One Daily row from this guide. The same line greets every new terminal, tab and split; `DOTFILES_NO_TIP=1` in `~/.zshrc.local` turns that off
+      long: The same line greets every new terminal, tab and split. <code>DOTFILES_NO_TIP=1</code> in <code>~/.zshrc.local</code> turns that off.
+    - id: dotguide-search
+      keys: '`dotguide words`'
+      title: Search this guide
+      text: 'Search this guide from the terminal: `dotguide git push`, `dotguide clipboard`. A command you pick lands on the prompt, ready to run'
+    - id: whichpkg
+      keys: '`whichpkg cmd`'
+      keys_html: <code>whichpkg cmd</code>
+      title: Find the package for a command
+      text: Which Homebrew formula or apt package provides a command you don't have
+      long: Which Homebrew formula, or apt package on Ubuntu, provides a command you don't have.
+    - id: brewup
+      keys: '`brewup`'
+      keys_html: <code>brewup</code>
+      title: Update all packages
+      text: Homebrew update, install everything in the Brewfile, upgrade
+      long: Homebrew update, install everything in the Brewfile, upgrade.
+    - id: awsp
+      keys: '`awsp` / `awsx`'
+      keys_html: <code>awsp</code> <code>awsx</code>
+      title: Pick the AWS profile for this terminal
+      text: Pick the AWS profile for this terminal only, or clear it. The prompt shows profile and region, and a red PROD badge when the name contains "prod"
+      long: Only this terminal, so another tab is unaffected. The prompt shows profile and region, and a red PROD badge when the name contains "prod". <code>awsx</code> clears it.
+    - id: gcpp
+      keys: '`gcpp` / `gcpx`'
+      keys_html: <code>gcpp</code> <code>gcpx</code>
+      title: Pick the gcloud configuration for this terminal
+      text: The same for a gcloud configuration, without changing what other terminals see
+      long: 'The same idea: other terminals keep the machine-wide configuration. <code>gcpx</code> clears it.'
+    - id: dotup
+      keys: '`dotup` / `dotstatus`'
+      keys_html: <code>dotup</code> <code>dotstatus</code>
+      title: Update the dotfiles / check their state
+      text: Update the dotfiles, Oh My Zsh and plugins / show machine type, last apply and pending changes
+      long: <code>dotup</code> pulls the dotfiles, Oh My Zsh and plugins. <code>dotstatus</code> shows machine type, last apply and pending changes.
+    - id: cq
+      keys: '`cq question`'
+      keys_html: <code>cq question</code>
+      only: personal
+      title: Ask Claude a quick question
+      text: Ask Claude a quick question and read the answer rendered, no quotes needed. `git diff \| cq review this` sends piped input, `cq -c …` follows up, `-m haiku` picks a model
+      long: The answer comes back rendered, and the question needs no quotes. <code>git diff | cq review this</code> sends piped input, <code>cq -c …</code> follows up, <code>-m haiku</code> picks a model.
+    - id: claudeup
+      keys: '`claudeup`'
+      keys_html: <code>claudeup</code>
+      only: personal
+      title: Configure Claude Code MCP servers
+      text: Configure Claude Code MCP servers (interactive)
+      long: Interactive; reads keys from <code>~/.secrets</code>.
+    - id: xcodeup
+      keys: '`xcodeup`'
+      keys_html: <code>xcodeup</code>
+      only: personal
+      title: Install or update Xcode
+      text: Install or update Xcode via xcodes and aria2, select the toolchain, fetch the iOS platform
+      long: Uses xcodes with aria2 for faster downloads, selects the toolchain, fetches the iOS platform.
+  - title: macOS, as the setup leaves it
+    title_html: macOS, as your setup leaves it
+    tag: from run_once_macos_defaults.sh
+    rows:
+    - id: kbd-access
+      keys: Tab in dialogs
+      keys_html: <kbd>tab</kbd> in dialogs
+      title: Tab reaches every button
+      text: 'Full keyboard access: Tab reaches every button, Space presses it'
+      long: 'Full keyboard access is on: <kbd>tab</kbd> moves to any control, <kbd>space</kbd> presses it. No mouse needed for "Don''t Save".'
+    - id: clip
+      keys: '`⌘Space` then `⌘4`'
+      keys_html: <kbd>⌘</kbd><kbd>space</kbd> then <kbd>⌘</kbd><kbd>4</kbd>
+      title: Clipboard history in Spotlight
+      text: Clipboard history in Spotlight (macOS 26), turned on by the setup
+      long: Your setup turns on Spotlight's clipboard history (macOS 26). Earlier copies are a keystroke away.
+    - id: hidden
+      keys: '`⌘⇧.`'
+      keys_html: <kbd>⌘</kbd><kbd>⇧</kbd><kbd>.</kbd>
+      title: Toggle hidden files in Finder
+      text: Toggle hidden files in Finder (shown by default here, with path and status bars)
+      long: They're shown by default here, with the path bar and status bar on. This hides them again when they're in the way.
+    - id: quotes
+      keys: typing
+      keys_html: typing
+      title: Straight quotes and dashes everywhere
+      text: Smart quotes, smart dashes and double-space full stops are off, so pasted code still runs
+      long: Smart quotes, smart dashes and double-space full stops are off, so code pasted from Notes or Mail still runs.
+  - title: Rectangle
+    tag: window snapping
+    intro: |
+      Rectangle's recommended shortcuts, plus three settings the dotfiles add:
+      halves cycle through widths, a key for a centred half, and macOS's own
+      edge-drag tiling off so only Rectangle snaps a dragged window.
+    intro_html: 'Rectangle''s recommended shortcuts, plus three settings the dotfiles add: halves cycle through widths, a key for a centred half, and macOS''s own edge-drag tiling off so only Rectangle snaps a dragged window. If they don''t work, check Rectangle''s settings.'
+    rows:
+    - id: rect-half
+      keys: '`⌃⌥←` / `⌃⌥→`'
+      keys_html: <kbd>⌃</kbd><kbd>⌥</kbd> + <kbd>←</kbd> <kbd>→</kbd>
+      daily: true
+      title: Left / right half
+      text: Left / right half of the screen. Press again for two thirds, then one third
+      long: Snaps the window to that half of the screen. Press again for two thirds, then one third.
+    - id: rect-centre-half
+      keys: '`⌃⌥⇧C`'
+      keys_html: <kbd>⌃</kbd><kbd>⌥</kbd><kbd>⇧</kbd><kbd>C</kbd>
+      title: Centred half
+      text: Centred half. Press again for two thirds, then one third
+      long: The middle half of the screen. Press again for two thirds, then one third.
+    - id: rect-thirds
+      keys: '`⌃⌥D` / `⌃⌥F` / `⌃⌥G`'
+      keys_html: <kbd>⌃</kbd><kbd>⌥</kbd> + <kbd>D</kbd> <kbd>F</kbd> <kbd>G</kbd>
+      title: Left / centre / right third
+      text: 'Left / centre / right third: three windows side by side on a wide screen'
+      long: Three windows side by side on a wide screen.
+    - id: rect-max
+      keys: '`⌃⌥Return`'
+      keys_html: <kbd>⌃</kbd><kbd>⌥</kbd><kbd>return</kbd>
+      title: Maximise
+      text: Maximise. `⌃⌥Delete` restores the previous size
+      long: <kbd>⌃</kbd><kbd>⌥</kbd><kbd>delete</kbd> restores the previous size.
+    - id: rect-display
+      keys: '`⌃⌥⌘←` / `⌃⌥⌘→`'
+      keys_html: <kbd>⌃</kbd><kbd>⌥</kbd><kbd>⌘</kbd> + <kbd>←</kbd> <kbd>→</kbd>
+      title: Move to the other display
+      text: Move the window to the other display
+      long: Keeps the window's size and position.

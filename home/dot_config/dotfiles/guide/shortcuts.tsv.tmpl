@@ -1,0 +1,36 @@
+{{- /* Source of ~/.config/dotfiles/guide/shortcuts.tsv, the index that
+       `dotguide <query>` searches. One line per row of .chezmoidata/guide.yaml
+       that this machine gets, tab-separated:
+
+         command   what to put on the prompt, or - for a key press. Never
+                   empty: a shell's read drops an empty first field
+         keys      the keys or command, as plain text
+         title     the row's short name
+         text      the row's sentence, as plain text
+         section   the section it is in
+
+       A row counts as a command when its keys are code with no key glyph or
+       placeholder in them; the first of several alternatives is the one used. */ -}}
+{{- $work := eq .machine_type "work" -}}
+{{- $tier := "personal" -}}
+{{- if $work }}{{ $tier = "work" }}{{ end -}}
+{{- range $s := .guide.sections -}}
+{{-   range $s.rows -}}
+{{-     $only := get . "only" -}}
+{{-     if or (not $only) (eq $only $tier) -}}
+{{-       $text := .text -}}
+{{-       if and $work (get . "text_work") }}{{ $text = .text_work }}{{ end -}}
+{{-       $command := "-" -}}
+{{-       if and (hasPrefix "`" .keys) (not (regexMatch "[⌃⌥⌘⇧␣…]" .keys)) (not (contains "<kbd>" (get . "keys_html"))) -}}
+{{-         $command = regexFind "^`[^`]+`" .keys | trimAll "`" | replace "\\|" "|" -}}
+{{-       end -}}
+{{-       $keys := .keys -}}
+{{-       if hasPrefix "``" $keys -}}
+{{-         $keys = $keys | trimPrefix "``" | trimSuffix "``" | trim -}}
+{{-       else -}}
+{{-         $keys = $keys | replace "`" "" | replace "\\|" "|" -}}
+{{-       end -}}
+{{ $command }}{{ "\t" }}{{ $keys }}{{ "\t" }}{{ .title }}{{ "\t" }}{{ $text | replace "`" "" | replace "\\|" "|" }}{{ "\t" }}{{ $s.title }}
+{{       end -}}
+{{-   end -}}
+{{- end -}}
