@@ -57,7 +57,7 @@ With scope confirmed, read what the last few retros produced and what became of 
 
 Report a short fate summary before proposing anything new:
 
-- **Accepted** — merged or closed-completed. Did they pay off? Say so where the evidence exists ("the allow rule from #241 fired this session"), and say "no evidence yet" where it doesn't.
+- **Accepted** — merged or closed-completed. Did they pay off? Say so where the evidence exists ("the guard from #241 fired this session"), and say "no evidence yet" where it doesn't.
 - **Rejected** — closed not-planned, or open and untouched across several sessions.
 - **Pending** — filed recently, no verdict yet.
 

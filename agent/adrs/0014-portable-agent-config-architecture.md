@@ -4,6 +4,8 @@
   2026-08-13 by [ADR-0016](0016-capability-delivery-principles.md)** —
   which narrows decision 3: per-repo marketplace configuration is not the
   delivery route for everything it implies here. Read 0016 alongside this.
+- **Amended**: 2026-12-17 by [ADR-0030](0030-ban-list-replaces-the-allowlist.md)
+  — **decision 6 no longer holds.** The allowlist is deleted, not frozen.
 - **Amended**: 2026-08-27 by [#312](https://github.com/pmgledhill102/agentic-coding-config/issues/312)
   — **decisions 3, 4, 5 and 7 no longer hold.** The dual-manifest plugin was
   published, never adopted, and has been withdrawn: `dotfiles` declined it

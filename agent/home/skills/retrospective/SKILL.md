@@ -57,7 +57,7 @@ With scope confirmed, read what the last few retros produced and what became of 
 
 Report a short fate summary before proposing anything new:
 
-- **Accepted** — merged or closed-completed. Did they pay off? Say so where the evidence exists ("the allow rule from #241 fired this session"), and say "no evidence yet" where it doesn't.
+- **Accepted** — merged or closed-completed. Did they pay off? Say so where the evidence exists ("the guard from #241 fired this session"), and say "no evidence yet" where it doesn't.
 - **Rejected** — closed not-planned, or open and untouched across several sessions.
 - **Pending** — filed recently, no verdict yet.
 
@@ -122,7 +122,7 @@ Merge the step-3 levers and step-4 candidates into **at most 3 proposals, ranked
    | Installs | Brewfile / dotfiles |
    | Skills | chezmoi (until #142) |
    | Context | fragments → the workstation profile |
-   | Permissions/hooks | chezmoi-managed allowlist |
+   | Permissions/hooks | chezmoi-managed `settings.json`: deny rules, auto mode prose rules, hooks. Never a `Bash` allow rule |
    | Memory | machine-local memory dir |
 
    A proposal may target the *other* surface — a change that only matters in a

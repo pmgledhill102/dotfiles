@@ -209,8 +209,8 @@ Anything portable belongs in the core fragment, not here.
 ### Other MCP servers
 
 Configured per-machine via `claude mcp add` and stored in `~/.claude.json`,
-not in this repo. `home/settings.json.md` records which of their tools are
-auto-approved and why.
+not in this repo. None of their tools has an allow rule: in auto mode each
+call is reviewed like any other.
 
 ## Claude Code in a cloud sandbox
 

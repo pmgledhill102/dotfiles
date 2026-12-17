@@ -275,18 +275,18 @@ Anything portable belongs in the core fragment, not here.
 ### Other MCP servers
 
 Configured per-machine via `claude mcp add` and stored in `~/.claude.json`,
-not in this repo. `home/settings.json.md` records which of their tools are
-auto-approved and why.
+not in this repo. None of their tools has an allow rule: in auto mode each
+call is reviewed like any other.
 
 ## Claude Code on a durable machine
 
-True only where Claude Code runs under the permission allowlist chezmoi
-delivers: a command that matches no allow rule stops for a prompt.
+True only where Claude Code runs under the settings chezmoi delivers: a few
+credential files no tool may read, and auto mode review of everything else.
 
 - **Commit messages.** Use repeated `-m` flags for the paragraphs (`git commit -m "Title" -m "Body" -m "Co-Authored-By: Claude <noreply@anthropic.com>"`) rather than an editor or a heredoc.
 - **For multi-line content, prefer a file over inline.** Use a tool's `--*-file` flag (`--body-file=PATH` for issues and PRs, `--input` for API JSON) or a surgical edit tool, rather than `--body "$(cat …)"` — it avoids quoting edge cases, renders correctly, and keeps the command readable in a transcript
 - **Prefer `mcp__github__*` tools over the `gh` CLI for all GitHub operations** when the GitHub MCP server is connected. Only fall back to `gh` if the MCP server is unavailable or a specific capability is missing
 - **Three of them overflow the context limit unless called carefully.** `list_issues` must always be given `fields` — `["number", "title", "labels", "assignees", "state"]` costs around 750 tokens for a 36-issue repo, where an unfiltered call blows the limit somewhere past roughly 25 issues; never add `body`. One page of it is not the full list a dedup needs: filter server-side with `labels` to the candidate's `type:` label, or page to exhaustion via `pageInfo.endCursor`/`after`. `list_pull_requests` takes `fields` too: give it one and never include `body`, and pull detail for a single PR with `pull_request_read`. Their `state` values also differ in case — `list_issues` takes `"OPEN"`, `list_pull_requests` takes `"open"`. `issue_read` with method `get_sub_issues` has no field filter either, and every row carries a full body plus a full `repository` object, so `perPage` bounds the page but cannot make a row cheap; to count children, a plain `get` on the parent returns `sub_issues_summary` without fetching any
 - **`gh` commands written into a skill or slash command are illustrative, not prescriptive.** Use the `mcp__github__*` equivalent when the MCP server is connected; fall back to `gh` where the MCP server is unavailable and `gh` is present. A cloud sandbox has no GitHub MCP server, so this preference lives here, in the durable-machine fragment. A literal command in an instruction otherwise overrides this preference at execution time, which is how a session ends up doing every discretionary GitHub op through MCP and every skill-driven one through the CLI
-- The GitHub MCP tools and `gh` are auto-approved to the same extent, so preferring MCP costs no extra prompts. The one asymmetry is scope: `Bash(gh issue create --repo pmgledhill102/*)` restricts CLI issue creation to the user's own repos, while `mcp__github__issue_write` cannot express that and is approved unscoped. Accepted deliberately — the tool takes an explicit `owner`, so a wrong-repo write is a visible argument rather than a silent default
-- `gh` equivalents remain correct when the MCP server is unavailable: `gh issue create --repo pmgledhill102/*` is auto-approved, and keeping `--repo` as the first flag is what makes the allow rule match
+- **The credential files are banned, to you and to the user alike**: `~/.secrets`, `~/.config/chezmoi/`, `~/.config/claude/telemetry/` and `~/.config/gh/hosts.yml`. A refusal on one is the design, not an obstacle: do not reach the same content by another route (an interpreter, sourcing the file, a copy), and tell the user to read it in his own terminal if he needs it. Programs that use those files themselves, such as `gh` and `chezmoi`, are fine
+- **Do not propose a `Bash(...)` allow rule.** A matching allow rule skips the auto mode review. A block that keeps recurring on routine work is answered with a prose `autoMode.allow` entry, through an issue

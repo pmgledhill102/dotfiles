@@ -100,6 +100,6 @@ fi
 # shellcheck disable=SC2016  # deliberate: the backticks are prose, not a
 # substitution -- and a finding here makes shellcheck echo this line, which
 # fails outright under an unset locale because the message contains an em dash.
-printf 'blocked: %s.\n\nPrinting a live credential puts it in the transcript, and a token passed as\nan argument is readable by every process on the machine via /proc/<pid>/cmdline.\n\nUse the broker instead: the gcp-credentials skill installs a short-lived token\nstraight to disk, where nothing has to echo it. For an API call, let gcloud or\nthe client library attach the credential rather than building the header by\nhand.\n\n(`gcloud auth list` is fine and is allowlisted — it prints no secret.)\n' \
+printf 'blocked: %s.\n\nPrinting a live credential puts it in the transcript, and a token passed as\nan argument is readable by every process on the machine via /proc/<pid>/cmdline.\n\nUse the broker instead: the gcp-credentials skill installs a short-lived token\nstraight to disk, where nothing has to echo it. For an API call, let gcloud or\nthe client library attach the credential rather than building the header by\nhand.\n\n(`gcloud auth list` is fine: it prints no secret.)\n' \
     "$blocked" >&2
 exit 2

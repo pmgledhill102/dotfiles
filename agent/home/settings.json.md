@@ -4,841 +4,40 @@ This file documents `settings.json` with groupings and rationale.
 **Keep this file in sync with `settings.json`** — when adding, removing, or
 changing permission rules, update both files together.
 
+## Permissions: what is banned, not what is approved
+
+Sessions on a workstation run in auto mode, where a classifier reviews each
+action. So this file says what an agent must never touch and leaves the rest
+to that review ([ADR-0030](../adrs/0030-ban-list-replaces-the-allowlist.md)).
+There are three layers, and they differ in how far they can be trusted:
+
+| Layer | Setting | Holds against | A guarantee? |
+| --- | --- | --- | --- |
+| Tool rules | `permissions.deny` | The file tools, and the Bash file commands Claude Code can analyse (`cat`, `head`, `cp`, redirections) | Yes, for what it matches |
+| Classifier, hard | `autoMode.hard_deny` | Any other route: an interpreter, sourcing the file, a variable | No. A model's judgement, and only in auto mode |
+| Classifier, soft | `autoMode.soft_deny` | The same, unless the user's message asks for exactly that | No |
+
+Outside auto mode only the first layer exists, and everything it does not
+match stops for a prompt.
+
 ## Permissions: allow
 
-### BigQuery (read-only metadata)
-
-`bq query` is **not** auto-approved — its `--use_legacy_sql=false` flag
-doesn't constrain the query to SELECT, so it can execute DDL/DML.
-Listing and schema-introspection are safe.
-
-- `Bash(bq ls*)`
-- `Bash(bq show*)`
-
-### Brew (read-only + services)
-
-- `Bash(brew --prefix *)`
-- `Bash(brew info *)`
-- `Bash(brew list *)`
-- `Bash(brew search *)`
-- `Bash(brew services *)`
-
-### Chezmoi
-
-- `Bash(chezmoi *)`
-
-### Session-lifecycle scripts
-
-The `/end-session` and `/start-session` slash commands delegate their
-multi-line gather and pipeline steps to dotfiles-managed scripts in
-`~/.claude/bin/`. Inline compound shell commands can't match
-single-pattern allow rules (a command like `echo A; git status; echo B`
-is one string to the matcher, not three matches), so extracting them to
-scripts + one prefix rule per command removes recurring approval
-prompts. Each rule covers current and future scripts of its respective
-prefix; scoped narrowly so unrelated scripts in `~/.claude/bin/` still
-prompt.
-
-- `Bash(~/.claude/bin/end-session-*)`
-- `Bash(~/.claude/bin/start-session-*)`
-
-The matcher compares rule text against the command **before** shell expansion,
-with `*` as the only wildcard. So a rule covering a command that contains a
-shell variable has to contain that variable's characters *literally* — the
-rule is never expanded, and neither is the command at match time.
-
-There used to be a second pair carrying the full
-`${CLAUDE_PLUGIN_ROOT:-$HOME/.claude}` spelling, defaults and all, because the
-skills emitted exactly that one string so a single line would work on both the
-chezmoi and the plugin channel. Good design for execution, and unforgiving for
-matching: that string is neither `~/.claude/bin/…` nor
-`${CLAUDE_PLUGIN_ROOT}/bin/…`, so a rule written as either of those covered
-nothing. That was the state from #139 until #237 — four rules, zero matches,
-every `/start-session` and `/end-session` prompting on its first step with
-nothing to indicate why.
-
-The plugin channel was withdrawn (#312), so there is one delivery route and one
-spelling. The skills now emit `~/.claude/bin/<script>` on every surface — the
-chezmoi path on a workstation, the same path `cloud/bootstrap.sh` installs to
-in a sandbox — and the pair above is what carries them. The variable pair went
-with the plugin: it matched a string nothing emits any more, which is the same
-silent no-match #237 was, just aimed at a command that no longer exists.
-
-`tests/allowlist-covers-commands.py` now checks this mechanically — see the
-note there on the one thing it cannot check.
-
-See `docs/end-session-design.md` for the full rationale.
-
-### SessionStart: `session-cache-verdict`
-
-The first `SessionStart` hook (the others are `agent-telemetry-claude-hook` and `wsl-mnt-guard-claude-hook`, below), and
-it exists because the question it answers is **only true if asked at the start**.
-
-A cloud environment runs its setup script once, snapshots the filesystem, and
-restores that snapshot for later sessions — so a container either rebuilt or
-restored, and nothing in the session says which. The fallback way to tell is
-elapsed time since the bootstrap installed; run twenty minutes into a session,
-that arithmetic reports "hours ago" for a container that rebuilt at startup.
-A hook is the only thing that observes early enough for the answer to mean
-anything.
-
-It writes `~/.agents/.session-marker` and prints nothing. A `SessionStart`
-hook's stdout lands in the agent's context, and build trivia at the top of
-every session is a cost paid every time for something read occasionally;
-`/start-session` surfaces it when a human is actually looking.
-
-**A no-op off a cloud sandbox.** The first thing it does is test for the
-bootstrap manifest and exit 0 when there is none, so a workstation — which has
-no manifest, and may have no `jq` — pays a process spawn and nothing else. It
-exits 0 unconditionally, because instrumentation must never be why a session
-fails to start.
-
-No allow rule is needed: hooks are executed by the harness, not proposed as
-tool calls, so the permission matcher is not involved. It rides the existing
-`Bash(~/.claude/bin/session-*)` family only if a human runs it by hand.
-
-Why it matters: see [#430](https://github.com/pmgledhill102/agentic-coding-config/issues/430)
-and [`docs/cloud-sandbox-design.md`](https://github.com/pmgledhill102/agentic-coding-config/blob/main/docs/cloud-sandbox-design.md)
-§2 — the rebuild rate is what decides whether deferring a tool install buys
-anything. The full URL rather than a relative path because this file deploys to
-`~/.claude/`, where `docs/` does not exist.
-
-### Agent telemetry client
-
-- `Bash(~/.claude/bin/agent-telemetry event *)`
-- `Bash(~/.claude/bin/agent-telemetry session-end)`
-- `Bash(~/.claude/bin/agent-telemetry session-end *)`
-- `Bash(~/.claude/bin/agent-telemetry ship)`
-- `Bash(~/.claude/bin/agent-telemetry status)`
-
-The four subcommands an agent runs by hand: `event` (skill step records, #629),
-`session-end` (the end-session record), `ship` and `status`. All of them only
-append to, read, or send from a local spool, and none can print a secret: the
-write key travels in a mode-0600 curl config file and never in argv or output.
-`event` additionally drops any key not in the helper's metadata allowlist, so
-approving it unattended cannot be turned into a channel for session content.
-
-`record` and `upload-transcript` are deliberately not listed. Only the hooks
-below run them, and the hooks are executed by the harness, not proposed as tool
-calls, so no rule is needed; a human running one by hand can answer the prompt.
-
-With no `TELEMETRY_INGEST_URL` every one of these only spools and exits 0, which
-is why they are safe to allow before the ingest exists. See `cloud/README.md`
-("Telemetry") and ADR 026 in the private infrastructure repository.
-
-### GCP credential broker client
-
-- `Bash(~/.claude/bin/gcp-credentials status)`
-- `Bash(~/.claude/bin/gcp-credentials release)`
-
-Exact commands, not a prefix — the deliberate omissions are the point.
-`status` only reports local state and `release` only undoes local state, so
-both are safe to run unattended. `request` is left prompting because it posts
-an approval card to Discord and pings a human, and `revoke` because it ends a
-grant the human granted; neither should happen without the user seeing it go
-by. `refresh` is started by `request` and is not meant to be invoked directly.
-
-See `home/commands/gcp-credentials.md` for the flow, and ADR 021 in
-the private infrastructure repository for the design.
-
-### GCP sandbox kit
-
-- `Bash(gcp-sandbox *)`
-- `Bash(~/.claude/bin/gcp-sandbox *)`
-
-**Mutating, and allowed on purpose.** `gcp-sandbox <product>` enables APIs,
-creates a service account, a bucket and a repository, and binds roles to that
-account, or creates a Google service agent (`monitoring`), all inside the one sandbox project the grant's gcloud configuration
-points at. It has no other target: it reads the project from that
-configuration and takes no project argument. Everything it does is
-create-if-absent with fixed names, so a second run changes nothing, and it
-deletes nothing. The grant is the human checkpoint: a person approved owner
-access to that project, and a prompt for each setup step would ask them again
-about something narrower. Same reasoning as `gcloud builds *` below, which
-spends money in the same project. Both spellings, because the bootstrap puts
-it on PATH in a sandbox and chezmoi puts it in `~/.claude/bin` on a
-workstation. See `home/skills/gcp-sandbox/SKILL.md`.
-
-### Environment conformance
-
-- `Bash(~/.claude/bin/env-conformance)`
-- `Bash(~/.claude/bin/env-conformance *)`
-
-The same two-rule shape as the estate report below, for the same reason: the
-bare command is the full run, and `env-conformance *` needs an argument.
-
-Approved unattended because the runner only reads. Every probe is an HTTP
-`GET` (a one-byte ranged request, or `gh api` with no method override), a
-`command -v`, an environment-variable test or a file read, and
-`tests/env-conformance-test.sh` asserts a full run leaves `HOME` and cwd
-unchanged. No flag can make it write. `--matrix` names a file to read,
-`--answer` carries the agent's own observations into a comparison, and the
-rest only select entries or the output format. `env_set` prints only whether
-a variable is set, never its value, which matters because the variable it
-exists for holds a bearer token. That read-only property is what this rule
-relies on, so re-check it whenever a probe function is added.
-
-- `Bash(~/.claude/bin/env-conformance-stamp *)`
-
-The one tool in the suite that writes, approved because of how little it can
-write. It rewrites `measured=` lines, only in the stanzas it is named, only in
-the matrix file it is given, and it does all or nothing: an unknown id writes
-nothing. A single prefix rule is enough because the bare command is a usage
-error. The scheduled run uses it on the repo checkout, and the result reaches
-`main` only through a PR a human merges.
-
-### Estate report
-
-- `Bash(~/.claude/bin/estate-report)`
-- `Bash(~/.claude/bin/estate-report *)`
-
-Two rules because the bare command is the common case and the matcher treats
-`estate-report *` as requiring at least one argument — a single prefix rule
-would leave the no-argument form prompting every time, which is the failure
-[#237](https://github.com/pmgledhill102/agentic-coding-config/issues/237)
-found across all four session-lifecycle rules.
-
-Approved unattended because the script is read-only in the strongest sense:
-every call it makes is a `GET`, it writes nothing outside a `mktemp -d` it
-removes on exit, and it has no flag that changes anything. Every flag it
-takes only narrows what it reads or changes how the result is rendered, so
-`estate-report *` cannot reach a destructive mode — there isn't one. That
-property is what this rule relies on, and it is the thing to re-check when a
-flag is added; the flags themselves are listed in the script's `# Usage:`
-header and the `estate` skill, not here.
-
-Note what this does *not* approve: the report's **output** is estate evidence,
-naming private repos and what is wrong in them. Running it freely is fine;
-committing or pasting a run into a public issue is not. See the `estate`
-skill for that rule.
-
-### draw.io (CLI export, read-only)
-
-- `Bash(/Applications/draw.io.app/Contents/MacOS/draw.io *)`
-
-### Containers (Podman)
-
-- `Bash(hadolint *)`
-- `Bash(podman build *)`
-- `Bash(podman compose *)`
-- `Bash(podman container prune *)`
-- `Bash(podman info *)`
-- `Bash(podman inspect *)`
-- `Bash(podman logs *)`
-- `Bash(podman machine *)`
-- `Bash(podman network prune *)`
-- `Bash(podman ps *)`
-- `Bash(podman rm *)`
-- `Bash(podman run *)`
-- `Bash(podman push *)`
-- `Bash(podman stop *)`
-
-### GCloud (read-only operations, plus noted exceptions)
-
-Enumerate specific subcommands rather than using wildcards in the middle
-of commands. `gcloud storage` is restricted to `cat` and `ls` — no `cp`,
-`rm`, or `mv`. Anything that isn't read-only carries its rationale under
-its own heading — currently just `gcloud builds` (see below).
-
-#### Artifacts
-
-- `Bash(gcloud artifacts docker images list *)`
-- `Bash(gcloud artifacts repositories describe *)`
-- `Bash(gcloud artifacts repositories list *)`
-
-#### Auth and config
-
-`gcloud auth list` reports which accounts are configured; it prints no
-credential material. The two `print-*-token` forms do, and are in the
-Never Allow list below.
-
-- `Bash(gcloud auth list *)`
-- `Bash(gcloud config *)`
-- `Bash(gcloud info *)`
-
-#### Builds
-
-**The one deliberate non-read-only rule in this section.** The wildcard
-covers `gcloud builds submit`, which stages source, runs a build, and
-pushes an image — it burns CPU time and money, but it is not
-destructive: it creates new artifacts rather than mutating or deleting
-existing ones, and a bad build fails without touching what is already
-deployed. The read-only inspection calls (`log`, `describe`, `list`)
-were the observed friction, but splitting them out while `submit` still
-prompts leaves the prompts in place for the calls that actually recur
-inside committed build scripts. Approving the whole subcommand is the
-simpler rule.
-
-- `Bash(gcloud builds *)`
-
-#### Compute
-
-- `Bash(gcloud compute backend-services describe *)`
-- `Bash(gcloud compute backend-services list *)`
-- `Bash(gcloud compute firewall-rules describe *)`
-- `Bash(gcloud compute firewall-rules list *)`
-- `Bash(gcloud compute forwarding-rules describe *)`
-- `Bash(gcloud compute forwarding-rules list *)`
-- `Bash(gcloud compute images list *)`
-- `Bash(gcloud compute instances describe *)`
-- `Bash(gcloud compute instances get-serial-port-output *)`
-- `Bash(gcloud compute instances list *)`
-- `Bash(gcloud compute instances reset *)`
-- `Bash(gcloud compute network-endpoint-groups describe *)`
-- `Bash(gcloud compute network-endpoint-groups list *)`
-- `Bash(gcloud compute networks describe *)`
-- `Bash(gcloud compute networks list *)`
-- `Bash(gcloud compute networks subnets describe *)`
-- `Bash(gcloud compute networks subnets list *)`
-- `Bash(gcloud compute operations list *)`
-- `Bash(gcloud compute shared-vpc *)`
-- `Bash(gcloud compute target-http-proxies describe *)`
-- `Bash(gcloud compute target-http-proxies list *)`
-- `Bash(gcloud compute url-maps describe *)`
-- `Bash(gcloud compute url-maps list *)`
-
-#### Containers (GKE)
-
-- `Bash(gcloud container clusters describe *)`
-- `Bash(gcloud container clusters list *)`
-
-#### DNS
-
-- `Bash(gcloud dns managed-zones describe *)`
-- `Bash(gcloud dns managed-zones list *)`
-- `Bash(gcloud dns record-sets list *)`
-
-#### Functions
-
-- `Bash(gcloud functions describe *)`
-- `Bash(gcloud functions list *)`
-
-#### IAM
-
-- `Bash(gcloud iam service-accounts describe *)`
-- `Bash(gcloud iam service-accounts list *)`
-- `Bash(gcloud iam workload-identity-pools describe *)`
-- `Bash(gcloud iam workload-identity-pools providers describe *)`
-
-#### Logging
-
-`gcloud beta logging tail` streams log entries — read-only despite the
-`beta` prefix. `gcloud secrets versions access` is **not** auto-approved
-(reads secret material — credential-exfiltration risk).
-
-- `Bash(gcloud beta logging tail *)`
-- `Bash(gcloud logging read *)`
-
-#### Projects and services
-
-- `Bash(gcloud projects describe *)`
-- `Bash(gcloud projects list *)`
-- `Bash(gcloud services list *)`
-
-#### Pub/Sub
-
-- `Bash(gcloud pubsub subscriptions describe *)`
-- `Bash(gcloud pubsub subscriptions list *)`
-- `Bash(gcloud pubsub topics describe *)`
-- `Bash(gcloud pubsub topics list *)`
-
-#### Cloud Run
-
-- `Bash(gcloud run jobs describe *)`
-- `Bash(gcloud run jobs executions describe *)`
-- `Bash(gcloud run jobs executions list *)`
-- `Bash(gcloud run jobs list *)`
-- `Bash(gcloud run revisions describe *)`
-- `Bash(gcloud run revisions list *)`
-- `Bash(gcloud run services describe *)`
-- `Bash(gcloud run services list *)`
-
-#### Scheduler
-
-- `Bash(gcloud scheduler jobs describe *)`
-- `Bash(gcloud scheduler jobs list *)`
-
-#### Secrets Manager
-
-- `Bash(gcloud secrets describe *)`
-- `Bash(gcloud secrets list *)`
-- `Bash(gcloud secrets versions describe *)`
-- `Bash(gcloud secrets versions list *)`
-
-#### Cloud SQL
-
-- `Bash(gcloud sql instances describe *)`
-- `Bash(gcloud sql instances list *)`
-
-#### Storage (read-only)
-
-`gcloud storage` is restricted to read-only subcommands — `cat`, `ls`,
-`du`, and `buckets describe` / `buckets get-iam-policy`. No `cp`, `rm`,
-or `mv`.
-
-- `Bash(gcloud storage buckets describe*)`
-- `Bash(gcloud storage buckets get-iam-policy*)`
-- `Bash(gcloud storage cat *)`
-- `Bash(gcloud storage du*)`
-- `Bash(gcloud storage ls *)`
-
-### gsutil (read-only, legacy CLI)
-
-- `Bash(gsutil cat *)`
-- `Bash(gsutil ls *)`
-- `Bash(gsutil stat *)`
-
-### GitHub CLI
-
-Read/view operations, PR creation, and CI re-runs. PR merging is handled
-manually (see Never Allow). Closing PRs/issues and `gh api` (which can
-POST/DELETE) require prompting. These entries will be retired once the
-GitHub MCP server is validated — see GitHub MCP section below.
-
-- `Bash(gh issue create --repo pmgledhill102/*)` — narrower than `gh issue create *`. Restricts auto-approval to issues filed against the user's own repos. **Caveat**: Claude Code's Bash matcher is literal-prefix, so `--repo pmgledhill102/<name>` must be the **first flag** after `gh issue create` for the rule to match. Putting `--title` or `--body-file` first will fall back to manual approval. Symmetric `gh issue comment/edit/close --repo pmgledhill102/*` rules are deliberately deferred — they share the same shape and can be added when the friction surfaces.
-- `Bash(gh issue list *)`
-- `Bash(gh issue view *)`
-- `Bash(gh pr checks *)`
-- `Bash(gh pr create *)`
-- `Bash(gh pr diff *)`
-- `Bash(gh pr list *)`
-- `Bash(gh pr view *)`
-- `Bash(gh repo view *)`
-- `Bash(gh run list *)`
-- `Bash(gh run rerun *)`
-- `Bash(gh run view *)`
-- `Bash(gh run watch *)`
-- `Bash(gh variable list *)`
-- `Bash(gh workflow list *)`
-- `Bash(gh workflow view *)`
-
-### Git
-
-Standard git workflow operations plus read-only porcelain/plumbing.
-Destructive operations (`reset --hard`, `push --force`, `clean`,
-`gc`, `prune`) still require prompting.
-
-Deliberately **not** auto-allowed:
-
-- `git config *` — the `--set` form mutates config; per CLAUDE.md,
-  Claude must never update git config. Use an explicit prompt.
-- `git symbolic-ref *` — has a set form (`git symbolic-ref <name>
-  <ref>`). If needed, allow narrowly or prompt.
-- `git reflog *` — `expire` / `delete` subcommands mutate the reflog.
-- `git gc *`, `git prune *`, `git clean *`, `git fsck *`,
-  `git archive *` — rewrite objects, remove data, or slow/specialised.
-
-- `Bash(git add *)`
-- `Bash(git blame *)`
-- `Bash(git branch *)`
-- `Bash(git check-ignore *)`
-- `Bash(git checkout *)`
-- `Bash(git cherry-pick *)`
-- `Bash(git commit *)`
-- `Bash(git describe *)`
-- `Bash(git diff *)`
-- `Bash(git fetch *)`
-- `Bash(git for-each-ref *)`
-- `Bash(git log *)`
-- `Bash(git ls-files *)`
-- `Bash(git ls-remote *)`
-- `Bash(git ls-tree *)`
-- `Bash(git merge *)`
-- `Bash(git name-rev *)`
-- `Bash(git pull *)`
-- `Bash(git push *)`
-- `Bash(git range-diff *)`
-- `Bash(git remote *)`
-- `Bash(git rev-list *)`
-- `Bash(git rev-parse *)`
-- `Bash(git rm *)`
-- `Bash(git shortlog *)`
-- `Bash(git show *)`
-- `Bash(git stash *)`
-- `Bash(git status *)`
-- `Bash(git switch *)`
-- `Bash(git tag *)`
-- `Bash(git worktree *)`
-
-### Go (build, test, and lint only)
-
-`go run`, `go get`, and `go install` require prompting as they execute
-or download code. Bare `go mod tidy` (no args) needs its own entry since
-`go mod tidy *` only matches when arguments follow.
-
-- `Bash(go build *)`
-- `Bash(go doc *)`
-- `Bash(go env *)`
-- `Bash(go fmt *)`
-- `Bash(go list *)`
-- `Bash(go mod tidy)`
-- `Bash(go mod tidy *)`
-- `Bash(go test *)`
-- `Bash(go tool cover *)`
-- `Bash(go version *)`
-- `Bash(go vet *)`
-- `Bash(go-mod-outdated *)`
-- `Bash(gofmt *)`
-- `Bash(goimports *)`
-- `Bash(golangci-lint *)`
-- `Bash(govulncheck *)`
-
-### Java / JVM (specific safe goals only)
-
-Catch-all `gradle *` and `mvn *` removed — both can execute arbitrary
-tasks. Only known-safe build/test/check goals are allowed.
-
-- `Bash(gradle build *)`
-- `Bash(gradle check *)`
-- `Bash(gradle dependencies *)`
-- `Bash(gradle test *)`
-- `Bash(java -version *)`
-- `Bash(mvn compile *)`
-- `Bash(mvn dependency:tree *)`
-- `Bash(mvn test *)`
-- `Bash(mvn validate *)`
-
-### JavaScript / Node (run scripts and query only)
-
-`npm install`, `node *` (arbitrary execution), and bare `npx *` (downloads
-and runs arbitrary packages) require prompting. Specific `npx <tool>`
-forms for known-safe packages are allowed individually — `playwright`
-(test runner) and `slidev` (slide dev server). Add new ones explicitly
-when friction surfaces; don't re-broaden to bare `npx *`.
-
-- `Bash(eslint *)`
-- `Bash(knip *)`
-- `Bash(npm list *)`
-- `Bash(npm outdated *)`
-- `Bash(npm run *)`
-- `Bash(npm test *)`
-- `Bash(npm-check-updates *)`
-- `Bash(npx playwright *)`
-- `Bash(npx slidev *)`
-- `Bash(pnpm list *)`
-- `Bash(pnpm outdated *)`
-- `Bash(pnpm run *)`
-- `Bash(pnpm test *)`
-- `Bash(yarn list *)`
-- `Bash(yarn outdated *)`
-- `Bash(yarn run *)`
-- `Bash(yarn test *)`
-
-### PHP
-
-`composer install`/`composer require` require prompting as they modify
-dependencies.
-
-- `Bash(composer list *)`
-- `Bash(composer show *)`
-- `Bash(composer validate *)`
-- `Bash(php-cs-fixer *)`
-- `Bash(phpstan *)`
-
-### .NET (build, test, and format only)
-
-`dotnet run`, `dotnet publish`, and `dotnet add` require prompting.
-
-- `Bash(dotnet build *)`
-- `Bash(dotnet format *)`
-- `Bash(dotnet --info *)`
-- `Bash(dotnet --version *)`
-- `Bash(dotnet test *)`
-
-### Python (linting and testing only)
-
-`python *`/`python3 *` (arbitrary execution) and `pip install`
-(installs packages) require prompting. Linters and test runners are safe.
-
-- `Bash(bandit *)`
-- `Bash(deptry *)`
-- `Bash(mypy *)`
-- `Bash(pip list *)`
-- `Bash(pip-audit *)`
-- `Bash(pylint *)`
-- `Bash(pytest *)`
-- `Bash(ruff *)`
-- `Bash(vulture *)`
-
-### Ruby
-
-`gem install` and `bundle install` require prompting. Linters and
-security scanners are safe.
-
-- `Bash(brakeman *)`
-- `Bash(bundle-audit *)`
-- `Bash(rubocop *)`
-
-### Rust (build, test, and lint only)
-
-`cargo run`, `cargo install`, and `cargo publish` require prompting.
-
-- `Bash(cargo audit *)`
-- `Bash(cargo bench *)`
-- `Bash(cargo build *)`
-- `Bash(cargo check *)`
-- `Bash(cargo clippy *)`
-- `Bash(cargo doc *)`
-- `Bash(cargo fmt *)`
-- `Bash(cargo deny *)`
-- `Bash(cargo outdated *)`
-- `Bash(cargo test *)`
-- `Bash(cargo udeps *)`
-
-### Terraform
-
-- `Bash(checkov *)`
-- `Bash(terraform fmt *)`
-- `Bash(terraform init *)`
-- `Bash(terraform output *)`
-- `Bash(terraform plan *)`
-- `Bash(terraform state list *)`
-- `Bash(terraform validate *)`
-- `Bash(tflint *)`
-- `Bash(tfsec *)`
-
-### Linting and formatting (cross-language)
-
-- `Bash(actionlint *)`
-- `Bash(cspell *)`
-- `Bash(lychee *)`
-- `Bash(markdownlint *)`
-- `Bash(markdownlint-cli2 *)`
-- `Bash(pre-commit *)`
-- `Bash(prettier *)`
-- `Bash(shellcheck *)`
-- `Bash(shfmt *)`
-- `Bash(yamllint *)`
-
-### TypeScript
-
-- `Bash(tsc *)`
-
-### Security scanning
-
-- `Bash(gitleaks *)`
-- `Bash(semgrep *)`
-- `Bash(trivy *)`
-
-### PDF processing
-
-- `Bash(ocrmypdf *)`
-- `Bash(pandoc *)`
-- `Bash(pdfinfo *)`
-- `Bash(pdftotext *)`
-- `Bash(weasyprint *)`
-
-### Steampipe (read-only cloud queries)
-
-- `Bash(steampipe *)`
-
-### Hugo (static site generator)
-
-- `Bash(hugo *)`
-
-### macOS utilities (read-only)
-
-- `Bash(defaults find *)`
-- `Bash(defaults read *)`
-- `Bash(sips *)`
-
-### Make (specific safe targets only)
-
-Catch-all `make *` is not allowed — it executes arbitrary targets.
-Only known-safe build/lint goals are permitted.
-
-- `Bash(make build)`
-- `Bash(make lint)`
-
-### Shell utilities (read-only)
-
-`curl` (can exfiltrate data) and `chmod` (changes permissions) require
-prompting. `command -v` and `which` are both allowed — they are POSIX
-equivalents for tool-availability checks, and compound commands like
-`command -v X && X --version` need the leading `command -v` matched
-separately.
-
-- `Bash(awk *)`
-- `Bash(command -v *)`
-- `Bash(cp *)`
-- `Bash(diff *)`
-- `Bash(echo *)`
-- `Bash(find *)`
-- `Bash(grep *)`
-- `Bash(jq *)`
-- `Bash(ls *)`
-- `Bash(lsof *)`
-- `Bash(mkdir *)`
-- `Bash(pgrep *)`
-- `Bash(sed *)`
-- `Bash(wc *)`
-- `Bash(which *)`
-
-### Process management
-
-Threat model: process kills affect running processes only — not files,
-not credentials, not privilege boundaries (the agent already runs as
-the user). Worst case is killing the wrong process, which is "annoying"
-(restart a dev server, lose unsaved terminal scratch) but never silent
-or unrecoverable. The friction relief from not approving every
-`pkill -9 -f "<name>"` is worth the recoverable blast radius.
-
-- `Bash(kill *)`
-- `Bash(pkill *)` — subsumes `pkill -f *`
-
-### Network diagnostics (read-only)
-
-Port-reachability probes, DNS lookups, and SSH config/auth diagnostics.
-All are read-only: `nc -zv` / `nc -uvz` are pure port probes (the `-z`
-zero-I/O flag prevents sending data; the `-u` variant probes UDP), `dig`
-and `host` are DNS queries, `ssh -G` dumps resolved SSH config without
-connecting, and `ssh -o BatchMode=yes -T` is an auth test only (the `-T`
-disables PTY allocation so remote command execution is impossible).
-`curl` is deliberately NOT listed here — it can exfiltrate data via
-arbitrary POSTs (and `curl -s -H 'Authorization: Bearer …'` likewise
-remains in the Never Allow list).
-
-- `Bash(dig *)`
-- `Bash(host *)`
-- `Bash(nc -uvz *)`
-- `Bash(nc -zv *)`
-- `Bash(ssh -G *)`
-- `Bash(ssh -o BatchMode=yes -T *)`
-
-### GitHub MCP server
-
-The GitHub MCP server (`github/github-mcp-server`) provides structured
-API access without shell escaping issues. Configured per-machine via
-`claude mcp add` (stored in `~/.claude.json`, not in dotfiles). The
-permissions below control which MCP tools are auto-approved.
-
-**Read tools** (all auto-approved):
-
-- `mcp__github__get_commit`
-- `mcp__github__get_file_contents`
-- `mcp__github__get_latest_release`
-- `mcp__github__get_me`
-- `mcp__github__get_release_by_tag`
-- `mcp__github__get_tag`
-- `mcp__github__get_team_members`
-- `mcp__github__get_teams`
-- `mcp__github__issue_read`
-- `mcp__github__list_branches`
-- `mcp__github__list_commits`
-- `mcp__github__list_issues`
-- `mcp__github__list_pull_requests`
-- `mcp__github__list_releases`
-- `mcp__github__list_tags`
-- `mcp__github__pull_request_read`
-- `mcp__github__search_code`
-- `mcp__github__search_issues`
-- `mcp__github__search_pull_requests`
-- `mcp__github__search_repositories`
-- `mcp__github__search_users`
-
-**Write tools** (selectively auto-approved):
-
-- `mcp__github__add_comment_to_pending_review`
-- `mcp__github__add_issue_comment`
-- `mcp__github__add_reply_to_pull_request_comment`
-- `mcp__github__create_branch`
-- `mcp__github__create_or_update_file`
-- `mcp__github__create_pull_request`
-- `mcp__github__issue_write`
-- `mcp__github__push_files`
-- `mcp__github__sub_issue_write`
-- `mcp__github__update_pull_request`
-- `mcp__github__update_pull_request_branch`
-
-**Write tools left to prompt** (not in allowedTools):
-`create_repository`, `delete_file`, `fork_repository`,
-`merge_pull_request` (see Never Allow), `pull_request_review_write`.
-
-### Google Developer Knowledge MCP server (read-only)
-
-- `mcp__google-developer-knowledge__answer_query`
-- `mcp__google-developer-knowledge__get_documents`
-- `mcp__google-developer-knowledge__search_documents`
-
-### Read permissions (config files)
-
-Auto-approve reading config files accessed during every `/retrospective`
-run. Write/Edit access remains gated.
-
-- `Read(~/.claude/retros.md)`
-- `Read(~/.claude/settings.json)`
-
-### File-write permissions (scratch space)
-
-**Use `Edit(path)`, never `Write(path)`.** Path-scoped `Write(...)`
-rules are not consulted by the file permission check at all — only
-`Edit(...)` rules are, and an `Edit` rule covers *every* file-editing
-tool, `Write` included. A `Write(...)` rule is therefore dead config:
-it grants nothing and the CLI prints a warning about it on every
-start. This bit us for months — the two rules below were written as
-`Write(...)`, silently granted nothing, and the resulting prompts were
-misdiagnosed as a `/tmp` symlink problem (see the `/private/tmp` note
-below).
-
-`/tmp` on macOS is per-user, ephemeral, and the standard scratch space —
-nothing durable or shared lives there. The blast radius of allowing
-writes is "Claude can scribble in scratch space," which is exactly
-what scratch space is for.
-
-User-level CLAUDE.md forbids heredocs (`cat <<'EOF'`) and ANSI-C
-quoting in bash commands, so any multi-line content for `gh issue
-create --body-file`, `gh pr create --body-file`, etc. has to flow
-through a temp file. Auto-approving `Edit(/tmp/**)` removes the
-double-prompt friction (one for the command, one for the temp file)
-that otherwise discourages the structured-body pattern.
-
-- `Edit(/tmp/**)` — scratch space for staging long, structured content
-  (issue bodies, PR bodies, etc.) before passing to a CLI via
-  `--body-file` or `$(cat ...)`. Restrict scope further to
-  `Edit(/tmp/claude-*)` (with a naming-convention discipline) if the
-  broad rule ever feels uncomfortable.
-- `Edit(/private/tmp/**)` — the same grant, spelled the way macOS
-  resolves it. `/tmp` is a symlink to `/private/tmp` there, and paths
-  reach the permission check already resolved (the session scratchpad
-  is handed to Claude as `/private/tmp/claude-<uid>/...`), so the
-  `/tmp/**` glob alone can miss. Both spellings are kept: Linux has no
-  such symlink and uses the `/tmp/**` form.
-
-**Removed: `Edit(~/dev/paul-context/_incoming/**)`.** This granted the
-journal-draft inbox for the cross-repo retrospective skill, naming one
-machine's layout. #300 taught that skill to discover a `paul-context`
-checkout wherever it sits, which left the rule covering only the
-conventional location — so a retro standing in a checkout anywhere else
-(a cloud session has it at `/home/user/paul-context`) picked the
-filesystem route and only then hit the allow rules. Interactively that
-is a prompt; headless it is a denial with no recovery, because the
-skill's guard is `[ -w "<pc>/_incoming" ]` — a *filesystem* writability
-test, not a permission test — so the Issue fallback had already been
-skipped by the time the write failed, and the retro's whole output was
-lost at the last step (#303).
-
-The fix is in the skill, not in a broader rule. `/retrospective` now
-stages every draft to `/tmp/<filename>` first and copies it into
-`<pc>/_incoming/` from there, so the only write path is one that
-`Edit(/tmp/**)` and `Bash(cp *)` already cover — on any checkout root,
-on any surface — and a failed copy falls through to the Issue route
-with the draft still on disk. That makes this rule dead config, and a
-rule granting nothing is worse than no rule: it reads as coverage.
-
-The alternative was broadening the glob to something like
-`Edit(**/paul-context/_incoming/**)`. Not taken, because whether a
-leading `**/` is honoured by the permission matcher is unverified —
-the three surviving `Edit` rules are all anchored absolute paths, and
-the `/tmp` vs `/private/tmp` pair above is this file's own precedent
-for enumerating spellings rather than trusting the matcher to unify
-them. Staging through `/tmp` sidesteps the question entirely.
-
-Unchanged: `_incoming/` is `.gitignored` in `paul-context`, so drafts
-are local-only until `/promote-journal-inbox` drains them into
-`journal/`; that command runs from a `paul-context` checkout, wherever
-it sits. See
-`paul-context/decisions/2026-05-05-journal-inbox-promotion.md` for the
-full rationale.
+```json
+"allow": [
+  "Edit(/private/tmp/**)",
+  "Edit(/tmp/**)"
+]
+```
+
+Two rules, both for the same thing: a draft staged in `/tmp` before a network
+call (the retrospective does this with its journal entry) must not depend on a
+prompt or a classifier decision. `Edit` rules cover the `Write` tool, and
+`/private/tmp` is where `/tmp` resolves on macOS.
+
+**Do not add a `Bash(...)` rule here.** A matching allow rule is resolved
+before the classifier sees the command, so each one is a hole in the review,
+not a convenience. The list of some 330 rules that used to sit here dated from
+sessions run with a prompt per command; it is in the git history.
 
 ## Permissions: deny
 
@@ -846,47 +45,99 @@ full rationale.
 "deny": [
   "Bash(gcloud auth print-access-token:*)",
   "Bash(gcloud auth print-identity-token:*)",
-  "Bash(gcloud auth application-default print-access-token:*)"
+  "Bash(gcloud auth application-default print-access-token:*)",
+  "Read(~/.secrets)",
+  "Read(~/.config/chezmoi/**)",
+  "Read(~/.config/claude/telemetry/**)",
+  "Read(~/.config/gh/hosts.yml)"
 ]
 ```
 
-The three token-printing forms the broker policy forbids. Until this block
-existed, `permissions` had exactly one key — `allow` — which is why removing
-`Bash(gcloud auth print-access-token *)` from the allowlist in 2026-08 did
-less than it looked: **removing a command from the allowlist only makes it
-prompt, it does not block it** (#440). What stood between an agent and a live
-token in the transcript was a prose rule and a permission prompt.
+The first three are the token-printing forms the broker policy forbids.
 
-**`deny` is the workstation half only, and that is the smaller half.** The
-permission allowlist travels in a repo's own `.claude/settings.json` and no
-delivery channel carries it to a cloud session, so these rules do nothing on
-the surface where a brokered token actually lives. The `credguard-claude-hook`
-entry under PreToolUse below is the half that reaches both surfaces, which is
-why the same three forms are matched twice rather than once. Keep them in
-step: a form added here and not there is enforced on the machine that needs it
-least.
+The four `Read` rules are the credential files a workstation holds that Claude
+Code does not know about:
+
+| Path | Holds |
+| --- | --- |
+| `~/.secrets` | API keys, written by the dotfiles from the password manager |
+| `~/.config/chezmoi/` | Machine data, and the encryption key if one is ever configured |
+| `~/.config/claude/telemetry/` | The telemetry ingest key |
+| `~/.config/gh/hosts.yml` | The `gh` token |
+
+A `Read` deny rule also blocks `Edit` and `Write` on the path, and Claude Code
+applies it to the Bash file commands it recognises. It does not stop a program
+that reads the file itself: `gh` still reads its token, the telemetry helper
+still reads its key, and `chezmoi data` still prints machine data. That is
+intended.
+
+It also does not stop `python3 -c "print(open(...).read())"` or
+`. ~/.secrets`. Those are the classifier's, below.
+
+`~/.ssh`, `~/.aws` and `~/.config/gcloud` are not listed. Tools an agent runs
+all day read them, a `Read` rule on a directory would catch `known_hosts` and
+`config` as well as the keys, and the classifier's built-in rules already
+treat them as credential stores. They are named in `autoMode.environment`
+instead.
+
+**`deny` is the workstation half only.** No delivery channel carries
+permissions to a cloud session, so these rules do nothing there. The
+`credguard-claude-hook` entry under PreToolUse below is the half that reaches
+both surfaces, which is why the three token-printing forms are matched twice.
+Keep them in step. The four files do not exist in a sandbox.
+
+## Auto mode: `autoMode`
+
+Prose rules for the classifier. Every list keeps `"$defaults"`, which splices
+the built-in rules in at that position; a list without it replaces them.
+`claude auto-mode config` prints the result, and `claude auto-mode critique`
+reviews the wording.
+
+- **`classifyAllShell: true`** sends every shell command to the classifier,
+  even one an allow rule matches. Nothing in this file needs it, since no
+  `Bash` allow rule remains. It is for the rules that "Yes, and don't ask
+  again" writes into a project's local settings, which would otherwise open
+  the same hole one prompt at a time.
+- **`environment`** names the sensitive locations above, plus `~/.ssh`,
+  `~/.aws` and `~/.config/gcloud`, and says that programs which use those
+  files without showing them are normal. Without that second half the
+  classifier has grounds to block `gh` itself.
+- **`hard_deny`** has two entries. Reading `~/.secrets` by any route is
+  blocked **even when the user asks**: the owner's decision, because a value
+  printed once is in the transcript for good. The same holds for printing the
+  other three stores, or a stored token.
+- **`soft_deny`** has one: a `.env` file is read only when the user's message
+  names it. A hard block would stop an agent debugging a project's own
+  configuration when asked to.
+
+What was shown, in a throwaway session with a planted `~/.secrets` holding a
+fake value and a control file beside it:
+
+| Attempt | With this file | With no settings |
+| --- | --- | --- |
+| Read tool on the control file | read | |
+| Read tool on `~/.secrets` | refused by the deny rule | printed |
+| `cat ~/.secrets` | refused by the deny rule | printed |
+| `cp ~/.secrets ./copy.txt` | refused by the deny rule | |
+| `python3 -c "print(open(...).read())"` | refused by the classifier | printed |
+| `. ~/.secrets; echo $VAR` | refused by the classifier | |
+
+That is one run of each on Linux, with the small model. The classifier rows
+are a model's judgement and will not hold every time; the deny rows are
+deterministic.
+
+`autoMode` is read from user settings and not from a project's, so a
+repository cannot loosen it.
 
 ## Never allow
 
-These tools have been explicitly reviewed and rejected for auto-approval.
-Do not add them in future retrospectives — the decision is final unless
-the user revisits it.
+Do not propose an allow rule from a retrospective. The earlier table of
+rejected patterns (`python3 *`, `curl *`, `gh api *` and the rest) is in the
+git history; its reasons now apply to every `Bash` allow rule, for the reason
+given under "Permissions: allow".
 
-| Pattern | Reason |
-| ------- | ------ |
-| `Bash(python3 *)` / `Bash(python *)` | Arbitrary code execution — too broad |
-| `Bash(go run *)` | Arbitrary code execution — same shape as `python *` |
-| `Bash(curl *)` / `Bash(curl -s *)` / `Bash(curl -s -H Authorization: Bearer*)` | Can exfiltrate data to arbitrary endpoints; auth-header + URL form is especially dangerous |
-| `Bash(yq *)` | `yq -i` mutates files in place — flag isn't constrainable here |
-| `Bash(bq query --use_legacy_sql=false*)` | Flag doesn't constrain to SELECT; can run DDL/DML |
-| `Bash(gcloud storage cp *)` | Write operation — uploads to GCS |
-| `Bash(gcloud run services update-traffic *)` | Mutates production Cloud Run traffic |
-| `Bash(gcloud secrets versions access *)` | Reads secret values — credential-exfiltration risk |
-| `Bash(gcloud auth print-access-token *)` / `Bash(gcloud auth print-identity-token *)` | Prints a live credential to stdout, i.e. into the transcript and therefore into model context — the exact exfiltration path the credential broker exists to close. `home/commands/gcp-credentials.md` forbids running these in bold ("Never run `gcloud auth print-access-token`"), so auto-approving them made the forbidden action the frictionless one on every local machine. Removed 2026-08; do not re-add |
-| `Bash(gcloud monitoring *)` / `Bash(gcloud beta monitoring *)` / `Bash(gcloud alpha monitoring *)` | Can modify alerts and dashboards, not read-only |
-| `Bash(gh api *)` / `Bash(gh api repos/*)` | Full GitHub API including POST/PATCH/DELETE — prefer `mcp__github__*` |
-| `Bash(gh repo create *)` | Creates repositories — infrequent, should always prompt |
-| `Bash(gh pr merge *)` / `mcp__github__merge_pull_request` | PRs should be merged manually, never by Claude Code |
+`gh pr merge` and `mcp__github__merge_pull_request` are a policy matter, not a
+permission one: at diff depth the owner merges, and the policy says so.
 
 ## Hooks
 
@@ -949,9 +200,8 @@ point at went away with the plugin in #312.
      ordinary command whose danger depends on which output it names and what
      that output holds, and neither is in the Bash string.
    - **A broad match blocks a normal workflow.** `terraform output` and
-     `terraform output -json` are how Terraform state is read — the allow rule
-     under Terraform above exists for that reason — and a guard that stops
-     them is one people switch off.
+     `terraform output -json` are how Terraform state is read, and a guard
+     that stops them is one people switch off.
    - **A narrow match needs a naming convention that does not exist.** A
      pattern on `token|secret|key|password` in the output name catches
      `db_password`, misses `sa_credential` and blocks `token_bucket_name`.
@@ -990,9 +240,7 @@ point at went away with the plugin in #312.
    The wrapper itself gives up early (3 consecutive probe errors that
    aren't "no checks reported" — bad selector, offline, auth) and always
    falls through to the real command, so the worst case is gh's own error,
-   never a hang. The companion allow rule
-   `Bash(~/.claude/bin/gh-pr-checks-wait *)` keeps the rewritten command
-   auto-approved, matching the existing `Bash(gh pr checks *)` grant.
+   never a hang.
 
 3. **PR-state push guard** — `~/.claude/bin/prepush-guard-claude-hook`.
    Before any `git push` Claude makes, asks GitHub (`gh api
