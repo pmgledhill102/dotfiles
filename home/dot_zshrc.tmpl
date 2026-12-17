@@ -233,8 +233,19 @@ eval "$(starship init zsh)"
 __starship_full_prompt=$PROMPT
 __starship_full_rprompt=$RPROMPT
 
+# The collapsed prompt comes from the `transient` profile in starship.toml, not
+# `starship module character`: `module` prints raw colour codes without zsh's
+# %{...%} markers, so zsh counted them as ~11 visible columns and the redraw
+# after Enter overwrote the command line at the wrong place. `prompt` adds the
+# markers; it also adds add_newline's leading newline, which is stripped here.
+__starship_transient_prompt() {
+  local p
+  p=$(starship prompt --profile transient --status="${STARSHIP_CMD_STATUS:-0}")
+  print -rn -- "${p#$'\n'}"
+}
+
 __starship_transient_accept_line() {
-  PROMPT='$(starship module character)'
+  PROMPT='$(__starship_transient_prompt)'
   RPROMPT=''
   zle reset-prompt
   PROMPT=$__starship_full_prompt
