@@ -31,8 +31,10 @@ Zsh + Oh My Zsh with quality-of-life add-ons:
 - **`zsh-autosuggestions`** — fish-style as-you-type history suggestions
 - **`zsh-syntax-highlighting`** — commands turn green/red before you press
   Enter
-- **`colored-man-pages`**, **`command-not-found`**, **`extract`** (one
-  command for any archive), **`copypath`**, **`copyfile`**
+- **`colored-man-pages`**, **`extract`** (one command for any archive),
+  **`copypath`**, **`copyfile`**. Not `command-not-found`: it made every
+  mistyped command wait on a package lookup (about 2s with Homebrew). Run
+  `whichpkg <command>` to do that lookup when you want it
 - **Starship prompt** with transient-prompt collapse so scrollback stays
   clean
 - **fzf** wired for `Ctrl-R` history search and fuzzy file pickers
@@ -65,6 +67,12 @@ You don't need to remember chezmoi or brew incantations:
   themselves (`auto_updates`, e.g. Discord, VS Code, Chrome) are left
   alone, so the run never stops on a sudo prompt — set
   `BREWUP_UPGRADE_SELF_UPDATING=1` to upgrade them anyway
+- **`cq <question>`** — ask Claude a quick question and get the answer
+  rendered through `mdc`, with no quotes needed (`?` and `*` aren't globbed).
+  Piped input goes along with it (`git diff | cq review this`), `cq -c`
+  follows up the last conversation in this directory and `-m haiku` picks a
+  model. Redirected, it writes plain Markdown. Wraps `claude -p`, so it uses
+  your Claude subscription; defined only where Claude Code is installed
 - **`claudeup`** — interactive Claude Code MCP server setup (GitHub MCP
   wired to your `gh` auth token, Google Developer Knowledge keyed from
   Bitwarden)
@@ -78,6 +86,8 @@ You don't need to remember chezmoi or brew incantations:
   terminal, and `dotguide tip` prints one of its Daily rows. The same tip
   appears above the first prompt of every new terminal, tab and split; set
   `DOTFILES_NO_TIP=1` in `~/.zshrc.local` to turn that off
+- **`whichpkg <command>`** — which Homebrew formula or apt package provides
+  a command you don't have
 - **`dotfuncs`** — list every custom function with its one-line description
   so you can rediscover what's available after `dotup`
 
@@ -266,8 +276,10 @@ run `chezmoi apply`.
 dotup                 # Pull latest dotfiles + update OMZ, plugins, Starship
 brewup                # brew update + install Brewfile + brew upgrade + rustup update
 claudeup              # Interactive Claude Code MCP server setup
+cq what is a bloom filter?  # Quick Claude question, answer rendered (-c follows up)
 xcodeup               # macOS: install/select latest Xcode via xcodes
 dotstatus             # Machine type, source path, last applied, pending changes
+whichpkg htop         # Which brew formula / apt package provides a command
 dotfuncs              # List all custom shell functions with descriptions
 dotguide              # macOS: open the shortcut guide (dotguide md: in the terminal)
 dotguide tip          # macOS: one Daily shortcut, as shown when a terminal opens

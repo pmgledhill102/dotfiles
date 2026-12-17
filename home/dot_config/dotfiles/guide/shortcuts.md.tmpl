@@ -150,9 +150,11 @@ Run `dotfuncs` for the full list.
 | `n text` | Append a timestamped note to `~/notes/<repo>.md`. `notes` reads them back, `note -e` edits |
 | `dotguide` | Open this guide in the browser. `dotguide md` shows this Markdown version |
 | `dotguide tip` | One Daily row from this guide. The same line greets every new terminal, tab and split; `DOTFILES_NO_TIP=1` in `~/.zshrc.local` turns that off |
+| `whichpkg cmd` | Which Homebrew formula or apt package provides a command you don't have |
 | `brewup` | Homebrew update, install everything in the Brewfile, upgrade |
 | `dotup` / `dotstatus` | Update the dotfiles, Oh My Zsh and plugins / show machine type, last apply and pending changes |
 {{- if not $work }}
+| `cq question` | Ask Claude a quick question and read the answer rendered, no quotes needed. `git diff \| cq review this` sends piped input, `cq -c …` follows up, `-m haiku` picks a model |
 | `claudeup` | Configure Claude Code MCP servers (interactive) |
 | `xcodeup` | Install or update Xcode via xcodes and aria2, select the toolchain, fetch the iOS platform |
 {{- end }}
