@@ -79,8 +79,12 @@ You don't need to remember chezmoi or brew incantations:
 - **`xcodeup`** — macOS only: install/update the latest Xcode via
   `xcodes`, point the toolchain at it, and download the iOS platform
   (simulator runtime). Interactive — Apple sign-in can't be automated
-- **`dotstatus`** — machine type, source path, last applied, and any
-  pending changes
+- **`dotstatus`** — machine type, source path, the commit and date last
+  applied, and any pending changes. Every successful apply records itself
+  in `~/.local/state/dotfiles/applied`; a machine that has gone 5 days
+  without one says so once a day when a terminal opens. Set
+  `DOTFILES_STALE_DAYS` in `~/.zshrc.local` to change the threshold, or
+  to `0` to turn the reminder off
 - **`dotguide`** — macOS only: open the shortcut guide for this machine's
   profile in the browser; `dotguide md` shows the Markdown version in the
   terminal, and `dotguide tip` prints one of its Daily rows. The same tip
@@ -88,6 +92,13 @@ You don't need to remember chezmoi or brew incantations:
   `DOTFILES_NO_TIP=1` in `~/.zshrc.local` to turn that off
 - **`whichpkg <command>`** — which Homebrew formula or apt package provides
   a command you don't have
+- **`awsp`** / **`gcpp`** — pick the AWS profile or gcloud configuration
+  for **this terminal only** (fzf picker, or pass a name); `awsx` and `gcpx`
+  clear it. A terminal starts with neither, the prompt shows what is picked,
+  and anything with "prod" in its name gets a red badge. `~/.aws/config`
+  is not managed, so no account details are in this repository; keep it
+  free of a `[default]` profile so a command in the wrong tab fails
+  instead of reaching an account
 - **`dotfuncs`** — list every custom function with its one-line description
   so you can rediscover what's available after `dotup`
 
@@ -174,7 +185,7 @@ chezmoi init --apply pmgledhill102
 
 This installs chezmoi, packages (Homebrew/apt/winget), shell config (Zsh +
 Oh My Zsh or PowerShell), Starship prompt, git-delta, lazygit, VS Code
-settings, JetBrains Mono Nerd Font, and platform-specific defaults.
+extensions, JetBrains Mono Nerd Font, and platform-specific defaults.
 
 On Windows the PowerShell profile lives at
 `~\.config\powershell\Microsoft.PowerShell_profile.ps1`, as on macOS and
@@ -344,6 +355,22 @@ chezmoi init --apply
 # home/.chezmoi.toml.tmpl. They render into ~/.config/mise/config.toml as
 # "npm:" tools, and run_onchange_after_install-mise-tools runs
 # `mise install` whenever the list or the config changes (ADR-0021).
+```
+
+### Release-age cooldown
+
+mise, npm and uv skip any version published in the last **7 days**, so a
+malicious release that is caught and pulled within a week never reaches
+these machines. It applies when a tool asks for "latest" or a range; an
+exact version or a lockfile entry is installed as written. Homebrew has no
+equivalent, so brew-installed tools are not covered.
+
+To take an urgent fix sooner, lift it for one command:
+
+```bash
+MISE_MINIMUM_RELEASE_AGE=0s mise upgrade node
+npm install --min-release-age=0 some-package
+env -u UV_EXCLUDE_NEWER uv tool upgrade some-tool
 ```
 
 ## Secret Management

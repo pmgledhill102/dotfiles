@@ -3,7 +3,8 @@
 	email = {{ .email | quote }}
 
 [core]
-	editor = code --wait
+	# No editor here: Git falls back to $VISUAL and $EDITOR, which .zshrc sets
+	# to VS Code locally and nano over SSH.
 	pager = delta
 	excludesfile = ~/.gitignore_global
 
@@ -21,16 +22,54 @@
 
 [diff]
 	colorMoved = default
+	algorithm = histogram
+	renames = true
+	mnemonicPrefix = true
 
 [init]
 	defaultBranch = main
 
 [pull]
-	rebase = true
+	# merges, not true: PR branches here receive merges of main, and a plain
+	# rebase on pull would flatten those merge commits.
+	rebase = merges
 
 [push]
 	default = simple
 	autoSetupRemote = true
+	followTags = true
+
+[fetch]
+	# Branches are deleted on merge, so drop the stale remote-tracking refs.
+	# pruneTags also deletes local tags that are gone from the remote.
+	prune = true
+	pruneTags = true
+
+[branch]
+	sort = -committerdate
+
+[tag]
+	sort = version:refname
+
+[column]
+	ui = auto
+
+[rerere]
+	enabled = true
+	# Off on purpose: a remembered resolution is applied to the working tree
+	# but not staged, so it is looked at before it is committed.
+	autoupdate = false
+
+[rebase]
+	autoSquash = true
+	autoStash = true
+	updateRefs = true
+
+[commit]
+	verbose = true
+
+[worktree]
+	guessRemote = true
 
 [alias]
 	st = status

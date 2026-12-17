@@ -35,6 +35,8 @@ AppData/
 {{- if eq .chezmoi.os "windows" }}
 run_once_install-packages.sh
 install-packages.sh
+run_after_zz-record-applied.sh
+zz-record-applied.sh
 run_once_macos_defaults.sh
 macos_defaults.sh
 run_once_after_install-brewfile.sh
@@ -159,7 +161,6 @@ install-cship.sh
 .config/mise/
 run_onchange_after_install-mise-tools.sh
 install-mise-tools.sh
-.config/Code/
 .config/ghostty/
 .config/vscode-extensions
 run_once_install-vscode-extensions.sh

@@ -100,3 +100,6 @@ out/
 *.temp
 *.bak
 *.cache
+
+# Claude Code keeps its git worktrees here, inside the repo it is working on
+.claude/worktrees/

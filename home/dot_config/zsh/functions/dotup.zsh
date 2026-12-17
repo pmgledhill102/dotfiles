@@ -19,8 +19,25 @@ dotup() {
   # No -v: verbose mode prints the full unified diff of every changed file,
   # which buries the run in noise on each dotup. Without it, chezmoi applies
   # quietly and git's own pull summary still reports what came in.
+  # The commit applied before this run, from the record the last apply left
+  # (see dotstatus.zsh), so the run can end by saying what came in.
+  local before="" after=""
+  typeset -f _dotfiles_applied >/dev/null && before="$(_dotfiles_applied commit)"
+
   # shellcheck disable=SC2209  # PAGER=cat is an env prefix, not an assignment
   PAGER=cat chezmoi update --init --refresh-externals
+
+  typeset -f _dotfiles_applied >/dev/null && after="$(_dotfiles_applied commit)"
+  case "$before$after" in
+    *unknown* | "") ;;
+    *)
+      if [ -n "$before" ] && [ -n "$after" ] && [ "$before" != "$after" ]; then
+        printf "\n==> New since your last update:\n"
+        # First parent only: one line per merged pull request, not per commit.
+        chezmoi git -- --no-pager log --first-parent --format='  %s' -n 15 "$before..$after" 2>/dev/null
+      fi
+      ;;
+  esac
 
   if [ -d "$ZSH" ]; then
     printf "\n==> Updating Oh My Zsh...\n"

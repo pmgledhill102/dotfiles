@@ -1,0 +1,27 @@
+#!/bin/sh
+# Record what was just applied, for dotstatus and the stale-machine notice.
+#
+# Runs after everything else on every apply (the zz- sorts it last), so it is
+# only reached when the apply got that far: a failed apply leaves the previous
+# record in place. Never fails the apply itself.
+#
+# Written as key=value lines so the shell can read it at start-up without
+# starting a process.
+
+dir="$HOME/.local/state/dotfiles"
+mkdir -p "$dir" 2>/dev/null || exit 0
+
+commit=unknown
+if [ -n "${CHEZMOI_WORKING_TREE:-}" ] && command -v git >/dev/null 2>&1; then
+  commit=$(git -C "$CHEZMOI_WORKING_TREE" rev-parse HEAD 2>/dev/null) || commit=unknown
+fi
+
+{
+  printf 'commit=%s\n' "$commit"
+  printf 'applied=%s\n' "$(date +%s)"
+  printf 'date=%s\n' "$(date '+%Y-%m-%d %H:%M')"
+  printf 'chezmoi=%s\n' {{ .chezmoi.version.version | quote }}
+  printf 'tier=%s\n' {{ .machine_type | quote }}
+} >"$dir/applied.tmp" 2>/dev/null && mv "$dir/applied.tmp" "$dir/applied" 2>/dev/null
+
+exit 0

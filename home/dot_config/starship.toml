@@ -7,7 +7,7 @@ command_timeout = 2000
 add_newline = true
 
 # Set the format of the prompt
-format = """${env_var.MACHINE_LABEL}$os$username$directory$git_branch$git_status$nodejs$golang$julia$python$ruby$rust\
+format = """${env_var.MACHINE_LABEL}${custom.cloud_prod}$os$username$directory$git_branch$git_status$aws$gcloud$nodejs$golang$julia$python$ruby$rust\
 $line_break$character"""
 
 # Right Prompt Configuration
@@ -130,11 +130,42 @@ symbol = " "
 style = "fg:#bb9af7"
 format = "[$symbol$output]($style) "
 
-#[aws]
-#symbol = ""
-#format = '[$symbol ($profile@$region)]($style) '
-#style = "fg:#FFA400"
+# Cloud context. A terminal has none until awsp or gcpp picks one (see
+# ~/.config/zsh/functions), so these render nothing in a fresh terminal and an
+# empty prompt means "nothing selected".
 #
+# force_display: without it the module hides a profile whose credentials it
+# does not recognise, which includes one signed in with `aws login`.
+[aws]
+symbol = "aws "
+format = '[$symbol$profile(@$region)( \[$duration\])]($style) '
+style = "fg:#FFA400"
+force_display = true
+
+# Shown only where this terminal set CLOUDSDK_ACTIVE_CONFIG_NAME (gcpp does),
+# not for the machine-wide active configuration.
+[gcloud]
+symbol = "gcp "
+format = '[$symbol$active(/$project)]($style) '
+style = "fg:#4285F4"
+detect_env_vars = ["CLOUDSDK_ACTIVE_CONFIG_NAME"]
+
+# A red badge, first in the prompt, when the AWS profile, the gcloud
+# configuration or its project has "prod" in the name. Starship cannot restyle
+# a module by its value, so this is a module of its own. It reads environment
+# variables and one small file, so it holds however the context was set.
+[custom.cloud_prod]
+when = '''
+n="${CLOUDSDK_ACTIVE_CONFIG_NAME:-}"
+p=""
+[ -n "$n" ] && p=$(sed -n 's/^project *= *//p' "${CLOUDSDK_CONFIG:-$HOME/.config/gcloud}/configurations/config_$n" 2>/dev/null)
+case "${AWS_PROFILE:-}$n$p${CLOUDSDK_CORE_PROJECT:-}" in *[Pp][Rr][Oo][Dd]*) exit 0 ;; esac
+exit 1
+'''
+shell = ["sh"]
+format = "[ PROD ]($style) "
+style = "bold fg:#FFFFFF bg:#C62828"
+
 #[azure]
 #disabled = false
 #format = "[ﴃ $subscription]($style) "
@@ -177,10 +208,6 @@ format = "[$time]($style) "
 style = "fg:#2e9599"
 use_12hr = false
 
-#[gcloud]
-#format = "on [ $project]($style) "
-#style = "fg:#d83cbe"
-#
 #[kubernetes]
 #format = 'on [ﴱ $context(::$namespace)]($style) '
 #style = "fg:#d83cbe"

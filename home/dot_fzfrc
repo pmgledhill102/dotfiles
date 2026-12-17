@@ -1,0 +1,12 @@
+# fzf defaults, read through FZF_DEFAULT_OPTS_FILE (set in .zshrc; fzf 0.48+).
+# One place for the look of every picker: Ctrl-R, Ctrl-T, Alt-C, ** Tab, zi.
+# Per-picker options (previews) are in .zshrc, beside the commands they use.
+
+# A panel under the prompt, not a full-screen takeover, with the query on top.
+--height=60%
+--layout=reverse
+--border=rounded
+--info=inline
+
+# Ctrl-/ shows or hides the preview, in every picker that has one.
+--bind=ctrl-/:toggle-preview

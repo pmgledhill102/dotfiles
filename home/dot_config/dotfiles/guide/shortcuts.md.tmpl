@@ -21,11 +21,11 @@ typing #.
 
 | Keys | What it does |
 | --- | --- |
-| `⌃R` | **Daily.** Search command history: fuzzy, across 50,000 commands shared between terminals. `⌃R` again switches to time order |
-| `⌃T` | **Daily.** Insert a file path. Type the command first (`code`, `git add`, `bat`), then `⌃T`. Skips .git, node_modules and gitignored files. Tab picks several |
+| `⌃R` | **Daily.** Search command history: fuzzy, across 50,000 commands shared between terminals. `⌃R` again switches to time order, `⌃/` shows a long command in full |
+| `⌃T` | **Daily.** Insert a file path. Type the command first (`code`, `git add`, `bat`), then `⌃T`. Skips .git, node_modules and gitignored files. Tab picks several; `⌃/` hides the file preview |
 | `z name` | **Daily.** Jump to a directory you've used, ranked by frequency and recency. Several words narrow it: `z dev api` |
 | `zi` | Pick from those directories in fzf, for when `z` guesses wrong |
-| `⌥C` (right ⌥) | cd into any subdirectory, including ones zoxide hasn't seen |
+| `⌥C` (right ⌥) | cd into any subdirectory, including ones zoxide hasn't seen, with a preview of what is inside |
 | `**` then Tab | Fuzzy completion mid-command: `code ~/dev/**`, `cd ~/dev/dot**`, `kill -9 **`, `ssh **` |
 | `rg text` | Search inside files. `-i` ignores case, `-l` lists file names, `-t py` limits to Python |
 | `fd name` | Find files by name. `fd '\.tf$' ~/dev`, `-H` includes hidden, `-e md` filters by extension |
@@ -152,6 +152,8 @@ Run `dotfuncs` for the full list.
 | `dotguide tip` | One Daily row from this guide. The same line greets every new terminal, tab and split; `DOTFILES_NO_TIP=1` in `~/.zshrc.local` turns that off |
 | `whichpkg cmd` | Which Homebrew formula or apt package provides a command you don't have |
 | `brewup` | Homebrew update, install everything in the Brewfile, upgrade |
+| `awsp` / `awsx` | Pick the AWS profile for this terminal only, or clear it. The prompt shows profile and region, and a red PROD badge when the name contains "prod" |
+| `gcpp` / `gcpx` | The same for a gcloud configuration, without changing what other terminals see |
 | `dotup` / `dotstatus` | Update the dotfiles, Oh My Zsh and plugins / show machine type, last apply and pending changes |
 {{- if not $work }}
 | `cq question` | Ask Claude a quick question and read the answer rendered, no quotes needed. `git diff \| cq review this` sends piped input, `cq -c …` follows up, `-m haiku` picks a model |
@@ -175,7 +177,7 @@ defaults.
 
 | Keys | What it does |
 | --- | --- |
-| `⌃⌥←` / `⌃⌥→` | **Daily.** Left / right half; press again to cycle through a third and two-thirds |
+| `⌃⌥←` / `⌃⌥→` | **Daily.** Left / right half of the screen |
 | `⌃⌥D` / `⌃⌥F` / `⌃⌥G` | Left / centre / right third: three windows side by side on a wide screen |
 | `⌃⌥Return` | Maximise. `⌃⌥Delete` restores the previous size |
 | `⌃⌥⌘←` / `⌃⌥⌘→` | Move the window to the other display |

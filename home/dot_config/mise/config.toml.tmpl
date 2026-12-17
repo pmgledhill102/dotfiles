@@ -12,6 +12,12 @@ java = "temurin-25"
 {{- end }}
 
 [settings]
+# Hold back anything published in the last week. node = "lts" and the npm tools
+# above resolve to the newest release, and a malicious release is usually pulled
+# within days. mise's own default is 24h. An exact version is never held back.
+# One-off override: MISE_MINIMUM_RELEASE_AGE=0s mise upgrade <tool>
+minimum_release_age = "7d"
+
 # Read the version files projects already carry: .nvmrc and .node-version for
 # Node, .java-version and .sdkmanrc for Java. mise ignores them unless enabled.
 idiomatic_version_file_enable_tools = ["node", "java"]

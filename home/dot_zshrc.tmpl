@@ -107,15 +107,28 @@ zstyle ':completion:*' matcher-list 'm:{a-z}={A-Z}'
 # You may need to manually set your language environment
 # export LANG=en_US.UTF-8
 
-# Preferred editor
-export EDITOR="code --wait"
-
-# CLI editor (for git commit messages in terminal, etc.)
-export VISUAL="nano"
+# Editor: VS Code where it can open a window, nano everywhere else. VISUAL is
+# what most tools read first and EDITOR is the fallback, so both get the same
+# value. Over SSH `code` is absent or cannot reach a display, except inside a
+# VS Code remote terminal, where its own `code` shim works.
+if command -v code >/dev/null 2>&1 && { [ -z "${SSH_CONNECTION:-}" ] || [ "${TERM_PROGRAM:-}" = "vscode" ]; }; then
+  export EDITOR="code --wait"
+else
+  export EDITOR="nano"
+fi
+export VISUAL="$EDITOR"
+export SUDO_EDITOR="nano"
 
 # Telemetry opt-outs
 export HOMEBREW_NO_ANALYTICS=1
 export DOTNET_CLI_TELEMETRY_OPTOUT=1
+
+# Release-age cooldown: npm and uv skip anything published in the last 7 days,
+# matching minimum_release_age in mise's config. As environment variables, not
+# ~/.npmrc or uv.toml, so no file that may hold a token is managed. A project's
+# own pinned or locked versions are unaffected by either.
+export NPM_CONFIG_MIN_RELEASE_AGE=7
+export UV_EXCLUDE_NEWER="7 days"
 
 # Claude Code's OpenTelemetry export, only once this machine holds a telemetry
 # key and URL (written by run_after_setup-claude-telemetry). settings.json sets
@@ -174,7 +187,24 @@ fi
 if command -v fd >/dev/null 2>&1; then
   export FZF_DEFAULT_COMMAND='fd --type f --hidden --follow --exclude .git --exclude node_modules --exclude .cache'
   export FZF_CTRL_T_COMMAND="$FZF_DEFAULT_COMMAND"
+  # Alt-C lists directories the same way, so it skips what Ctrl-T skips.
+  export FZF_ALT_C_COMMAND='fd --type d --hidden --follow --exclude .git --exclude node_modules --exclude .cache'
 fi
+
+# fzf: shared look in ~/.fzfrc; previews here. Each preview is set only when its
+# tool exists, so a machine without bat or eza gets a plain picker, not an error.
+export FZF_DEFAULT_OPTS_FILE="$HOME/.fzfrc"
+if command -v bat >/dev/null 2>&1; then
+  # Ctrl-T: the file under the cursor, highlighted. Capped so a huge file is instant.
+  export FZF_CTRL_T_OPTS="--preview 'bat --color=always --style=numbers --line-range=:300 {}'"
+fi
+if command -v eza >/dev/null 2>&1; then
+  # Alt-C: two levels of the directory under the cursor.
+  export FZF_ALT_C_OPTS="--preview 'eza --tree --level=2 --color=always {} | head -100'"
+fi
+# Ctrl-R: the whole command, wrapped, for one-liners wider than the list.
+# Hidden until Ctrl-/ so short history looks as it always did.
+export FZF_CTRL_R_OPTS="--preview 'echo {}' --preview-window=down:3:hidden:wrap"
 
 # mise: Node and Java versions, and npm CLIs (ADR-0021). A per-directory
 # hook rather than shims, so a project's mise.toml or .nvmrc takes effect on cd.
@@ -217,10 +247,17 @@ zle -N accept-line __starship_transient_accept_line
 # shellcheck source=/dev/null
 [ -f "$HOME/.zshrc.local" ] && source "$HOME/.zshrc.local"
 
-# Tip of the day: one Daily row from the shortcut guide, above the first prompt
-# of every new terminal, tab and split. Last, so ~/.zshrc.local can set
-# DOTFILES_NO_TIP=1 to turn it off. Defined in functions/dotguide.zsh, which is
-# only deployed where the guide is.
-if typeset -f _dotguide_startup_tip >/dev/null; then
+# One line above the first prompt. Last, so ~/.zshrc.local can set
+# DOTFILES_NO_TIP=1 or DOTFILES_STALE_DAYS first.
+#
+# Normally the tip of the day: a Daily row from the shortcut guide, in every new
+# terminal, tab and split (functions/dotguide.zsh, deployed only where the guide
+# is). Once a day, on a machine that has not applied its dotfiles for 5 days, a
+# reminder takes its place (functions/dotstatus.zsh). Neither shows in scripts,
+# pipes, CI or an agent's shell.
+if [[ -o interactive ]] && [ -t 1 ] && [ -z "${CI:-}${CLAUDECODE:-}${CODEX_SANDBOX:-}" ] \
+  && typeset -f _dotfiles_stale_notice >/dev/null && _dotfiles_stale_notice; then
+  :
+elif typeset -f _dotguide_startup_tip >/dev/null; then
   _dotguide_startup_tip
 fi

@@ -373,19 +373,6 @@ Test-Validation "XDG_CONFIG_HOME is set" {
     -not [string]::IsNullOrEmpty($env:XDG_CONFIG_HOME)
 }
 
-# VS Code Configuration
-Write-Host ""
-Write-Host "Validating VS Code configuration..."
-Write-Host "-----------------------------------"
-
-Test-Validation "VS Code settings exist" {
-    Test-Path "$HOME\.config\Code\User\settings.json"
-}
-
-Test-Validation "VS Code keybindings exist" {
-    Test-Path "$HOME\.config\Code\User\keybindings.json"
-}
-
 # Validate JetBrains Mono Nerd Font
 Write-Host ""
 Write-Host "Validating fonts..."
