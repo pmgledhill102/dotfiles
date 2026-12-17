@@ -476,16 +476,6 @@ if grep -qi 'microsoft\|wsl' /proc/version 2>/dev/null; then
   fi
 fi
 
-# VS Code configuration validation (cross-platform)
-echo ""
-echo "Validating VS Code configuration..."
-echo "-----------------------------------"
-# GUI app configs are not applied on minimal machines (.chezmoiignore).
-if [ "$MACHINE_TYPE" != "minimal" ]; then
-  validate_test "VS Code settings exist" "[ -f \"\$HOME/.config/Code/User/settings.json\" ]"
-  validate_test "VS Code keybindings exist" "[ -f \"\$HOME/.config/Code/User/keybindings.json\" ]"
-fi
-
 echo ""
 echo "================================"
 echo "Validation Summary"

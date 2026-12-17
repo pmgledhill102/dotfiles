@@ -174,7 +174,7 @@ chezmoi init --apply pmgledhill102
 
 This installs chezmoi, packages (Homebrew/apt/winget), shell config (Zsh +
 Oh My Zsh or PowerShell), Starship prompt, git-delta, lazygit, VS Code
-settings, JetBrains Mono Nerd Font, and platform-specific defaults.
+extensions, JetBrains Mono Nerd Font, and platform-specific defaults.
 
 On Windows the PowerShell profile lives at
 `~\.config\powershell\Microsoft.PowerShell_profile.ps1`, as on macOS and

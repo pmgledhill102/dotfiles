@@ -159,7 +159,6 @@ install-cship.sh
 .config/mise/
 run_onchange_after_install-mise-tools.sh
 install-mise-tools.sh
-.config/Code/
 .config/ghostty/
 .config/vscode-extensions
 run_once_install-vscode-extensions.sh

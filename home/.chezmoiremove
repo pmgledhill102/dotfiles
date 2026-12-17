@@ -1,0 +1,9 @@
+{{- /* Targets chezmoi deletes on apply. Always a template.
+
+     VS Code settings used to be managed at ~/.config/Code/User, which VS Code
+     reads on Linux only. Elsewhere the copies were never read, so remove them.
+     On Linux they are the live settings: left alone, now unmanaged. */ -}}
+{{- if ne .chezmoi.os "linux" }}
+.config/Code/User/settings.json
+.config/Code/User/keybindings.json
+{{- end }}
