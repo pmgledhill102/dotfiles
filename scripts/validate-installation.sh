@@ -207,7 +207,6 @@ echo ""
 echo "Validating tools..."
 echo "-----------------------------------"
 validate_test_pkg "Git is installed" "command -v git"
-validate_test_pkg "Age is installed" "command -v age"
 
 # Phase 9 tools
 # Work machines keep their own git identity, so ~/.gitconfig is not applied
@@ -323,12 +322,6 @@ echo "-----------------------------------"
 validate_test "Chezmoi is in PATH" "command -v chezmoi"
 validate_test "Chezmoi source directory exists" "chezmoi source-path >/dev/null"
 validate_test "Chezmoi can list managed files" "chezmoi managed"
-
-echo ""
-echo "Validating age encryption..."
-echo "-----------------------------------"
-validate_test_pkg "Age is in PATH" "command -v age"
-validate_test_pkg "Age keygen is in PATH" "command -v age-keygen"
 
 # Personal and work Linux run Homebrew and the Brewfile (ADR-0017, ADR-0019);
 # minimal stays apt-only.

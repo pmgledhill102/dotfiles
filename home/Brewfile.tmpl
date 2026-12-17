@@ -114,7 +114,8 @@ cask "rectangle"
 # ADR-0020 exception (3 Well regarded): a young single-vendor app, ~3k
 # installs a year. Also (4 Cross-platform): macOS 15+ on Apple silicon only.
 # Earns it: persistent terminal sessions, which nothing else here gives since
-# tmux was removed (#514).
+# tmux was removed (#514). Its terminal font is set by
+# run_onchange_after_macos-rex-terminal.sh.
 cask "rex-app"
 cask "steam"
 # ADR-0020 exception (6 Plain-text config): settings live in the app and the
