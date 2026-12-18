@@ -61,7 +61,8 @@ You don't need to remember chezmoi or brew incantations:
 
 - **`dotup`** — pull latest dotfiles, update Oh My Zsh + plugins, refresh
   nano syntax, update Starship (Linux without Homebrew), then reload aliases/functions in
-  the current shell
+  the current shell. `dotup --candidate` takes the newest publish before the
+  install test has passed it; the next plain `dotup` goes back to `main`
 - **`brewup`** — macOS and personal Linux: `brew update` + install everything in your Brewfile +
   `brew upgrade` + `rustup update`, in one step. Casks that update
   themselves (`auto_updates`, e.g. Discord, VS Code, Chrome) are left
@@ -105,6 +106,8 @@ You don't need to remember chezmoi or brew incantations:
   is not managed, so no account details are in this repository; keep it
   free of a `[default]` profile so a command in the wrong tab fails
   instead of reaching an account
+- **`gcx`** — GCP access on this machine: bare `gcx` shows status and help;
+  `gcx login`, `gcx project ID`, `gcx admin [MINUTES]`, `gcx logout`
 - **`dotfuncs`** — list every custom function with its one-line description
   so you can rediscover what's available after `dotup`
 
@@ -291,6 +294,7 @@ run `chezmoi apply`.
 
 ```bash
 dotup                 # Pull latest dotfiles + update OMZ, plugins, Starship
+dotup --candidate     # The same, from the publish still in the install test
 brewup                # brew update + install Brewfile + brew upgrade + rustup update
 claudeup              # Interactive Claude Code MCP server setup
 cq what is a bloom filter?  # Quick Claude question, answer rendered (-c follows up)
