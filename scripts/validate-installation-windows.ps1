@@ -252,7 +252,6 @@ $tools = @(
     "git",
     "chezmoi",
     "starship",
-    "age",
     "pwsh"
 )
 
@@ -328,19 +327,6 @@ Test-Validation "Chezmoi source directory exists" {
 Test-Validation "Chezmoi can list managed files" {
     chezmoi managed | Out-Null
     $LASTEXITCODE -eq 0
-}
-
-# Validate Age Encryption
-Write-Host ""
-Write-Host "Validating age encryption..."
-Write-Host "-----------------------------------"
-
-Test-Validation-Pkg "Age is in PATH" {
-    Get-Command age -ErrorAction SilentlyContinue
-}
-
-Test-Validation-Pkg "Age-keygen is in PATH" {
-    Get-Command age-keygen -ErrorAction SilentlyContinue
 }
 
 # Validate Registry Settings

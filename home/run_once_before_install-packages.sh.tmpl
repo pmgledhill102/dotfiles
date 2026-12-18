@@ -25,7 +25,7 @@ case "$(uname -s)" in
     # removed snapd, using generic install
     # ncurses-term provides terminal definitions for modern terminals like Ghostty
     # ncurses-bin provides 'tic' command needed to compile terminfo
-    sudo apt-get install -y git zsh age ncurses-term ncurses-bin
+    sudo apt-get install -y git zsh ncurses-term ncurses-bin
 
 {{- if eq .machine_type "minimal" }}
     # Personal and work machines get Starship from the Brewfile (ADR-0017,
@@ -154,7 +154,7 @@ case "$(uname -s)" in
     echo "Installing packages with Homebrew..."
     # Add packages here
     # Check if tools are installed before trying to install/upgrade to save time/errors
-    brew install chezmoi zsh ghostty age starship || true
+    brew install chezmoi zsh ghostty starship || true
 
     if [ ! -f "$HOME/.oh-my-zsh/oh-my-zsh.sh" ]; then
       echo "Installing Oh My Zsh..."
