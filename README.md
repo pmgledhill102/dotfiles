@@ -99,15 +99,16 @@ You don't need to remember chezmoi or brew incantations:
   split; set `DOTFILES_NO_TIP=1` in `~/.zshrc.local` to turn that off
 - **`whichpkg <command>`** — which Homebrew formula or apt package provides
   a command you don't have
-- **`awsp`** / **`gcpp`** — pick the AWS profile or gcloud configuration
-  for **this terminal only** (fzf picker, or pass a name); `awsx` and `gcpx`
-  clear it. A terminal starts with neither, the prompt shows what is picked,
-  and anything with "prod" in its name gets a red badge. `~/.aws/config`
+- **`awsp`** / **`gcx use`** — pick the AWS profile or gcloud configuration
+  for **this terminal only** (fzf picker, or pass a name); `awsx` and
+  `gcx use --clear` clear it. A terminal starts with neither, the prompt
+  shows what is picked, and anything with "prod" in its name gets a red badge. `~/.aws/config`
   is not managed, so no account details are in this repository; keep it
   free of a `[default]` profile so a command in the wrong tab fails
   instead of reaching an account
 - **`gcx`** — GCP access on this machine: bare `gcx` shows status and help;
-  `gcx login`, `gcx project ID`, `gcx admin [MINUTES]`, `gcx logout`
+  `gcx login`, `gcx project` (fzf picker, or pass an ID), `gcx use`,
+  `gcx admin [MINUTES]`, `gcx logout`
 - **`dotfuncs`** — list every custom function with its one-line description
   so you can rediscover what's available after `dotup`
 

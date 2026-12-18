@@ -135,7 +135,7 @@ symbol = " "
 style = "fg:#bb9af7"
 format = "[$symbol$output]($style) "
 
-# Cloud context. A terminal has none until awsp or gcpp picks one (see
+# Cloud context. A terminal has none until awsp or gcx use picks one (see
 # ~/.config/zsh/functions), so these render nothing in a fresh terminal and an
 # empty prompt means "nothing selected".
 #
@@ -147,7 +147,7 @@ format = '[$symbol$profile(@$region)( \[$duration\])]($style) '
 style = "fg:#FFA400"
 force_display = true
 
-# Shown only where this terminal set CLOUDSDK_ACTIVE_CONFIG_NAME (gcpp does),
+# Shown only where this terminal set CLOUDSDK_ACTIVE_CONFIG_NAME (gcx use does),
 # not for the machine-wide active configuration.
 [gcloud]
 symbol = "gcp "

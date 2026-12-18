@@ -461,12 +461,12 @@ guide:
       title: Pick the AWS profile for this terminal
       text: Pick the AWS profile for this terminal only, or clear it. The prompt shows profile and region, and a red PROD badge when the name contains "prod"
       long: Only this terminal, so another tab is unaffected. The prompt shows profile and region, and a red PROD badge when the name contains "prod". <code>awsx</code> clears it.
-    - id: gcpp
-      keys: '`gcpp` / `gcpx`'
-      keys_html: <code>gcpp</code> <code>gcpx</code>
+    - id: gcx-use
+      keys: '`gcx use` / `gcx use --clear`'
+      keys_html: <code>gcx use</code> <code>gcx use --clear</code>
       title: Pick the gcloud configuration for this terminal
       text: The same for a gcloud configuration, without changing what other terminals see
-      long: 'The same idea: other terminals keep the machine-wide configuration. <code>gcpx</code> clears it.'
+      long: 'The same idea: other terminals keep the machine-wide configuration. <code>gcx use --clear</code> clears it.'
     - id: dotup
       keys: '`dotup` / `dotstatus`'
       keys_html: <code>dotup</code> <code>dotstatus</code>
@@ -530,27 +530,21 @@ guide:
   - title: Rectangle
     tag: window snapping
     intro: |
-      Rectangle's recommended shortcuts, plus three settings the dotfiles add:
-      halves cycle through widths, a key for a centred half, and macOS's own
-      edge-drag tiling off so only Rectangle snaps a dragged window.
-    intro_html: 'Rectangle''s recommended shortcuts, plus three settings the dotfiles add: halves cycle through widths, a key for a centred half, and macOS''s own edge-drag tiling off so only Rectangle snaps a dragged window. If they don''t work, check Rectangle''s settings.'
+      Rectangle's recommended shortcuts, unchanged. The dotfiles turn macOS's
+      own edge-drag tiling off, so only Rectangle snaps a dragged window.
+    intro_html: 'Rectangle''s recommended shortcuts, unchanged. The dotfiles turn macOS''s own edge-drag tiling off, so only Rectangle snaps a dragged window. If they don''t work, check Rectangle''s settings.'
     rows:
     - id: rect-half
       keys: '`⌃⌥←` / `⌃⌥→`'
       keys_html: <kbd>⌃</kbd><kbd>⌥</kbd> + <kbd>←</kbd> <kbd>→</kbd>
       daily: true
       title: Left / right half
-      text: Left / right half of the screen. Press again for two thirds, then one third
-      long: Snaps the window to that half of the screen. Press again for two thirds, then one third.
-    - id: rect-centre-half
-      keys: '`⌃⌥⇧C`'
-      keys_html: <kbd>⌃</kbd><kbd>⌥</kbd><kbd>⇧</kbd><kbd>C</kbd>
-      title: Centred half
-      text: Centred half. Press again for two thirds, then one third
-      long: The middle half of the screen. Press again for two thirds, then one third.
+      text: Left / right half of the screen
+      long: Snaps the window to that half of the screen.
     - id: rect-thirds
       keys: '`⌃⌥D` / `⌃⌥F` / `⌃⌥G`'
       keys_html: <kbd>⌃</kbd><kbd>⌥</kbd> + <kbd>D</kbd> <kbd>F</kbd> <kbd>G</kbd>
+      daily: true
       title: Left / centre / right third
       text: 'Left / centre / right third: three windows side by side on a wide screen'
       long: Three windows side by side on a wide screen.

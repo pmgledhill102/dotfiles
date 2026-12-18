@@ -212,6 +212,10 @@ if command -v mise >/dev/null 2>&1; then
   eval "$(mise activate zsh)"
 fi
 
+# Terminal colours the dot and up commands share (NO_COLOR turns them off)
+# shellcheck source=/dev/null
+[ -f "$HOME/.config/zsh/theme.zsh" ] && source "$HOME/.config/zsh/theme.zsh"
+
 # Load custom aliases
 # shellcheck source=/dev/null
 [ -f "$HOME/.config/zsh/aliases.zsh" ] && source "$HOME/.config/zsh/aliases.zsh"
