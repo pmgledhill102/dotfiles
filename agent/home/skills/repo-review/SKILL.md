@@ -327,6 +327,40 @@ File presence is all this phase checks. Whether the configured system actually *
 
 If `.pre-commit-config.yaml` exists, surface the file's last-modified date (`git log -1 --format=%ad -- .pre-commit-config.yaml`). If older than 12 months, action item P3.
 
+### CI relevance
+
+A workflow with no path conditions runs every job on every PR. Where a job is expensive, PRs that change only files it never reads pay its full cost for nothing. Check each job under `.github/workflows/` whose runtime is over about 2 minutes (e2e, browser, integration, docker build, a large matrix):
+
+1. **What the job reads.** The test config's fixture or storage directories, the build context, the inputs the build or suite actually opens.
+2. **What cannot affect it.** Paths that commonly change in PRs but the job never reads: content directories, `docs/`, `*.md`, `adrs/`.
+3. **Whether it runs on them.** If nothing in the workflow (no changes-detection output, no `if:` on the job) stops it running on a PR that touches only those paths, raise a **P2**: "`<job>` runs on `<paths>`-only PRs; N of the last M merged PRs were such, about X runner-minutes".
+
+Estimate N and M from merge history. For each merge on the default branch, the second parent's changes since the merge base are the PR's files:
+
+```sh
+for m in $(git log --first-parent --merges --since=60.days --format=%H origin/HEAD); do
+  echo "== $m"
+  git diff --name-only "$m^1...$m^2"
+done
+```
+
+A merge whose file list matches only step 2's paths counts towards N; every merge counts towards M. A repo that squash-merges has no merge commits here: use `git log --first-parent --since=60.days --format=%H` and `git diff --name-only "$c^" "$c"` per commit instead.
+
+Estimate X from the job's duration in recent check runs, times N:
+
+```sh
+gh api "repos/{owner}/{repo}/commits/<sha>/check-runs" \
+  --jq '.check_runs[] | [.name, .started_at, .completed_at] | @tsv'
+```
+
+**The suggested fix must keep the required check reporting on every PR.** A `paths:` filter on the trigger of a required workflow leaves the check Pending forever on a PR it skips, so the PR can never merge. Never suggest one. The pattern that works:
+
+- a **changes-detection job** that sets an output (for example `relevant: true|false`) from the PR's changed files;
+- the **expensive job** with `needs:` on it and `if:` on that output;
+- an **aggregator job** with `needs:` both and `if: always()`, which passes when the expensive job's result is `success`, or `skipped` only when the output says the skip was intended, and fails otherwise. The aggregator, not the expensive job, is the required check.
+
+**Negative control.** Before reporting a repo clean on this check, run it against a workflow with no path conditions at all (a scratch copy of the expensive job with its gating removed is enough) and confirm it produces the finding. A check that cannot fire proves nothing by staying quiet.
+
 ## Phase F — Settings versus behaviour
 
 Every other phase reads the working tree. This one asks whether the repo's GitHub-side configuration matches [`home/standards/github-standards.md`](https://github.com/pmgledhill102/dotfiles/blob/main/agent/home/standards/github-standards.md), and — more importantly — whether it is *having its intended effect*.
