@@ -374,7 +374,7 @@ if [[ "$(uname -s)" == "Darwin" ]]; then
   validate_test "Shortcut guide (HTML) is deployed" "[ -f \"\$HOME/.config/dotfiles/guide/shortcuts.html\" ]"
   validate_test "Shortcut guide (Markdown) is deployed" "[ -f \"\$HOME/.config/dotfiles/guide/shortcuts.md\" ]"
   validate_test "dotguide is deployed" "[ -f \"\$HOME/.config/zsh/functions/dotguide.zsh\" ]"
-  validate_test "dotguide tip prints a Daily row" "zsh -fc 'source \"\$HOME/.config/zsh/functions/dotguide.zsh\" && dotguide tip' | grep -q '^tip  '"
+  validate_test "dotguide tip prints a Daily row" "zsh -fc 'source \"\$HOME/.config/zsh/theme.zsh\" && source \"\$HOME/.config/zsh/functions/dotguide.zsh\" && dotguide tip' | grep -q '^tip  '"
 
   # Check for Nerd Font installation (macOS only via Brewfile)
   # Font cask installs are flaky on GitHub Actions runners (headless, no GUI),
