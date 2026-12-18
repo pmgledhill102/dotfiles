@@ -250,7 +250,7 @@ Write-Host ""
 
 # Verify critical tools are in PATH
 Write-Host "Verifying installed tools..."
-$tools = @("pwsh", "git", "chezmoi", "starship", "age", "delta", "lazygit")
+$tools = @("pwsh", "git", "chezmoi", "starship", "delta", "lazygit")
 $missingTools = @()
 
 foreach ($tool in $tools) {

@@ -88,6 +88,9 @@ brew "docker"
 brew "docker-buildx"
 brew "docker-compose"
 brew "fastlane"
+# Licence: Functional Source License (FSL-1.1-ALv2), not open source. Any use
+# is allowed except offering it as a competing commercial product; each
+# version becomes Apache 2.0 two years after release. Read 2026-12-17.
 brew "openai/tools/tart"
 brew "xcodegen"
 brew "xcodes"
@@ -114,12 +117,16 @@ cask "rectangle"
 # ADR-0020 exception (3 Well regarded): a young single-vendor app, ~3k
 # installs a year. Also (4 Cross-platform): macOS 15+ on Apple silicon only.
 # Earns it: persistent terminal sessions, which nothing else here gives since
-# tmux was removed (#514).
+# tmux was removed (#514). Its terminal font is set by
+# run_onchange_after_macos-rex-terminal.sh.
 cask "rex-app"
 cask "steam"
 # ADR-0020 exception (6 Plain-text config): settings live in the app and the
 # tailnet admin console, not in files. Earns it: the mesh VPN between machines.
 cask "tailscale-app"
+# Licence: MPL 2.0, plus BUSL 1.1 for the Terraform code it embeds; the
+# release binary is bound by both. BUSL bars only building a product that
+# competes with HashiCorp. Read 2026-12-17.
 cask "terraform-linters/tap/tflint"
 cask "visual-studio-code"
 # ADR-0020 exception (3 Well regarded): a small single-maintainer app.
@@ -190,6 +197,9 @@ cask "font-jetbrains-mono-nerd-font"
 cask "ghostty"
 # ADR-0020 exception (6 Plain-text config): see #516.
 cask "rectangle"
+# Licence: MPL 2.0, plus BUSL 1.1 for the Terraform code it embeds; the
+# release binary is bound by both. BUSL bars only building a product that
+# competes with HashiCorp. Read 2026-12-17.
 cask "terraform-linters/tap/tflint"
 {{- end }}
 {{- else }}

@@ -1,8 +1,8 @@
 #!/bin/sh
 
 # macOS System Defaults Configuration
-# This script applies macOS system settings for improved developer experience
-# Run once on initial setup
+# This script applies macOS system settings for improved developer experience.
+# run_onchange_: an edit here re-runs it on every Mac at the next apply.
 
 set -e
 
@@ -16,8 +16,10 @@ case "$(uname -s)" in
     # Show all file extensions
     defaults write NSGlobalDomain AppleShowAllExtensions -bool true
     
-    # Disable the "Are you sure you want to open this application?" dialog
-    defaults write com.apple.LaunchServices LSQuarantine -bool false
+    # Gatekeeper's "downloaded from the internet" check stays on. An earlier
+    # version of this script wrote LSQuarantine=false; remove it where it was
+    # written. The key is absent on a new machine, so a failure is expected.
+    defaults delete com.apple.LaunchServices LSQuarantine 2>/dev/null || true
     
     # Enable fast key repeat
     defaults write NSGlobalDomain KeyRepeat -int 2

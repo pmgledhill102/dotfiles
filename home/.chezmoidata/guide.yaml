@@ -501,7 +501,7 @@ guide:
       long: Uses xcodes with aria2 for faster downloads, selects the toolchain, fetches the iOS platform.
   - title: macOS, as the setup leaves it
     title_html: macOS, as your setup leaves it
-    tag: from run_once_macos_defaults.sh
+    tag: from run_onchange_macos_defaults.sh
     rows:
     - id: kbd-access
       keys: Tab in dialogs
