@@ -194,7 +194,7 @@ for v in $(env | sed -n 's/^\(CLOUDSDK_[A-Za-z0-9_]*\)=.*/\1/p'); do
 done
 unset GOOGLE_APPLICATION_CREDENTIALS GOOGLE_OAUTH_ACCESS_TOKEN GCP_ADMIN_ACCOUNT GCP_ADMIN_UNTIL GCP_ADMIN_ADC
 # A quiet window: no "Updates are available" from gcloud, and none of the
-# dotfiles' new-shell notices (dotguide's tip, dotstatus's staleness), so the
+# dotfiles' new-shell notices (dot guide's tip, dot status's staleness), so the
 # banner is what the shell opens under.
 CLOUDSDK_COMPONENT_MANAGER_DISABLE_UPDATE_CHECK=true
 DOTFILES_NO_TIP=1

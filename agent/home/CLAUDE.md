@@ -226,13 +226,13 @@ A merge to that repo does **not** reach this machine immediately. It is
 published to `pmgledhill102/dotfiles` under `agent/` first, and the external
 carries a `refreshPeriod` of 168h, so `chezmoi apply` can re-apply its cache.
 
-**`dotup` already handles this** — it runs `chezmoi update
+**`dot up` already handles this** — it runs `chezmoi update
 --refresh-externals`, which is pull plus apply with the cache bypassed, and
 it is the command to reach for after a merge. Drop to
 `chezmoi apply --refresh-externals` only when you want the apply without
-the rest of what `dotup` does (Oh My Zsh, plugins, Starship).
+the rest of what `dot up` does (Oh My Zsh, plugins, Starship).
 
-The same apply is what removes retired files: `dotup` triggers dotfiles'
+The same apply is what removes retired files: `dot up` triggers dotfiles'
 post-apply hook, which runs `~/.claude/bin/claude-prune-retired` against
 the `retired-paths` list that just arrived through the external.
 

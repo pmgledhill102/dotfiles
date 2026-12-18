@@ -286,7 +286,7 @@ delivered as a chezmoi *archive external* with a `refreshPeriod` of 168h, so
 inside that week-long window chezmoi reuses the cached archive and re-applies the
 same stale helper — the exit-8 message repeats verbatim, from the one instruction
 whose whole purpose was to end it. `--refresh-externals` is what forces the
-re-download. The same caveat applies to `dotup` when the period has not elapsed.
+re-download. The same caveat applies to `dot up` when the period has not elapsed.
 
 If the hint the broker printed says plain `chezmoi apply`, prefer the command
 above: the broker composes that string, and correcting it there is tracked
