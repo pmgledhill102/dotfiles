@@ -161,8 +161,8 @@ the dotfiles and the agent config and applies both.
 
 ### Secrets handled safely
 
-`age`-based encryption — secrets live in the repo encrypted, decrypt on
-first run with your key. No plaintext credentials in version control.
+Secrets live in Bitwarden, never in the repo. A personal machine fetches
+what it needs at apply time; nothing encrypted is committed.
 
 ### Confidence it works
 
@@ -383,26 +383,17 @@ env -u UV_EXCLUDE_NEWER uv tool upgrade some-tool
 
 ## Secret Management
 
-This repo uses `age` to encrypt sensitive files. chezmoi decrypts them
-automatically on apply.
+Bitwarden is the only secret store. Nothing secret is committed here, in
+plaintext or encrypted.
 
-### Setup
+On a personal machine, the first interactive `chezmoi apply` offers to fetch
+development secrets: it unlocks the Bitwarden CLI and writes the notes of the
+item named `dotfiles-secrets` to `~/.secrets` at mode 0600. The file is never
+managed by chezmoi. Work and minimal machines skip this.
 
-```bash
-age-keygen -o ~/.config/chezmoi/key.txt
-```
-
-Store this key in Bitwarden. Place it at `~/.config/chezmoi/key.txt` on each
-machine.
-
-### Adding Secrets
-
-```bash
-chezmoi edit --encrypted ~/.config/secret-file
-chezmoi apply
-```
-
-Highly sensitive secrets (API keys, passwords) belong in Bitwarden, not here.
+To add or rotate a value, edit that item in Bitwarden, then delete
+`~/.secrets` and run `chezmoi state delete-bucket --bucket=scriptState`
+followed by `chezmoi apply`, or edit `~/.secrets` by hand to match.
 
 ### Claude Code telemetry (personal machines)
 
