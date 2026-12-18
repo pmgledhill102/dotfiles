@@ -417,9 +417,9 @@ guide:
       text: 'In `less file`: open the file in your editor at the line shown. Not for piped output, which includes bat''s'
       long: In <code>less file</code>, at the line on screen. Not for piped output, which includes bat's.
   - title: Dotfiles helpers
-    tag: run <code>dotfuncs</code> for the full list
+    tag: run <code>dot</code> for the full list
     intro: |
-      Run `dotfuncs` for the full list.
+      Run `dot` for the full list.
     rows:
     - id: note
       keys: '`n text`'
@@ -427,34 +427,40 @@ guide:
       title: Jot a note for this project
       text: Append a timestamped note to `~/notes/<repo>.md`. `notes` reads them back, `note -e` edits
       long: Appends a timestamped line to <code>~/notes/&lt;repo&gt;.md</code>. <code>notes</code> reads them back, <code>note -e</code> edits.
-    - id: dotguide
-      keys: '`dotguide`'
-      keys_html: <code>dotguide</code>
+    - id: dot
+      keys: '`dot`'
+      keys_html: <code>dot</code>
+      title: Every command the dotfiles add
+      text: The dotfiles version, then every command and script they install. `dot help up` shows one command's options
+      long: The version applied here first, then every command and script these dotfiles install. <code>dot help up</code> shows one command's options.
+    - id: dot-guide
+      keys: '`dot guide`'
+      keys_html: <code>dot guide</code>
       title: Open this guide
-      text: Open this guide in the browser. `dotguide md` shows this Markdown version
-      long: Opens it in your browser, at the profile for this machine. <code>dotguide md</code> shows the Markdown version in the terminal.
-    - id: dotguide-tip
-      keys: '`dotguide tip`'
-      keys_html: <code>dotguide tip</code>
+      text: Open this guide in the browser. `dot guide md` shows this Markdown version
+      long: Opens it in your browser, at the profile for this machine. <code>dot guide md</code> shows the Markdown version in the terminal.
+    - id: dot-guide-tip
+      keys: '`dot guide tip`'
+      keys_html: <code>dot guide tip</code>
       title: One Daily row from this guide
       text: One Daily row from this guide. The same line greets every new terminal, tab and split; `DOTFILES_NO_TIP=1` in `~/.zshrc.local` turns that off
       long: The same line greets every new terminal, tab and split. <code>DOTFILES_NO_TIP=1</code> in <code>~/.zshrc.local</code> turns that off.
-    - id: dotguide-search
-      keys: '`dotguide words`'
+    - id: dot-guide-search
+      keys: '`dot guide words`'
       title: Search this guide
-      text: 'Search this guide from the terminal: `dotguide git push`, `dotguide clipboard`. A command you pick lands on the prompt, ready to run'
+      text: 'Search this guide from the terminal: `dot guide git push`, `dot guide clipboard`. A command you pick lands on the prompt, ready to run'
     - id: whichpkg
       keys: '`whichpkg cmd`'
       keys_html: <code>whichpkg cmd</code>
       title: Find the package for a command
       text: Which Homebrew formula or apt package provides a command you don't have
       long: Which Homebrew formula, or apt package on Ubuntu, provides a command you don't have.
-    - id: brewup
-      keys: '`brewup`'
-      keys_html: <code>brewup</code>
+    - id: dot-brew
+      keys: '`dot brew`'
+      keys_html: <code>dot brew</code>
       title: Update all packages
-      text: Homebrew update, install everything in the Brewfile, upgrade
-      long: Homebrew update, install everything in the Brewfile, upgrade.
+      text: Homebrew update, install everything in the Brewfile, upgrade. `dot up --all` runs it after the dotfiles
+      long: Homebrew update, install everything in the Brewfile, upgrade. <code>dot up --all</code> runs it after the dotfiles.
     - id: awsp
       keys: '`awsp` / `awsx`'
       keys_html: <code>awsp</code> <code>awsx</code>
@@ -462,22 +468,23 @@ guide:
       text: Pick the AWS profile for this terminal only, or clear it. The prompt shows profile and region, and a red PROD badge when the name contains "prod"
       long: Only this terminal, so another tab is unaffected. The prompt shows profile and region, and a red PROD badge when the name contains "prod". <code>awsx</code> clears it.
     - id: gcx-use
-      keys: '`gcx use` / `gcx use --clear`'
-      keys_html: <code>gcx use</code> <code>gcx use --clear</code>
-      title: Pick the gcloud configuration for this terminal
-      text: The same for a gcloud configuration, without changing what other terminals see
-      long: 'The same idea: other terminals keep the machine-wide configuration. <code>gcx use --clear</code> clears it.'
-    - id: dotup
-      keys: '`dotup` / `dotstatus`'
-      keys_html: <code>dotup</code> <code>dotstatus</code>
-      title: Update the dotfiles / check their state
-      text: Update the dotfiles, Oh My Zsh and plugins / show machine type, last apply and pending changes
-      long: <code>dotup</code> pulls the dotfiles, Oh My Zsh and plugins; <code>dotup --candidate</code> takes the newest publish before the install test passes it, until the next plain <code>dotup</code>. <code>dotstatus</code> shows machine type, last apply and pending changes.
-    - id: dotversion
-      keys: '`dotversion`'
+      keys: '`gcx sandbox` / `gcx estate` / `gcx use`'
+      keys_html: <code>gcx sandbox</code> <code>gcx estate</code> <code>gcx use</code>
+      title: GCP access for this terminal
+      text: Get this repo's sandbox or read-only org access for this terminal only, or switch it with a picker
+      long: 'The same idea: other terminals stay on <code>gcx everyday</code>, the machine default. <code>gcx use</code> picks a level or gcloud configuration, <code>gcx use --clear</code> clears it, and <code>gcx drop</code> revokes a level.'
+    - id: dot-up
+      keys: '`dot up`'
+      keys_html: <code>dot up</code>
+      title: Update the dotfiles
+      text: Update the dotfiles, Oh My Zsh and plugins. `--all` updates packages too; `--candidate` takes a publish still in the install test
+      long: Pulls the dotfiles, Oh My Zsh and plugins. <code>dot up --all</code> then runs <code>dot brew</code>; <code>dot up --candidate</code> takes the newest publish before the install test passes it, until the next plain <code>dot up</code>.
+    - id: dot-status
+      keys: '`dot status`'
+      keys_html: <code>dot status</code>
       title: Which dotfiles version is this?
-      text: 'The version applied here (`v52`), when, and its commit; the latest on GitHub and how far behind this machine is; a version still in the install test; and whether this shell predates the last apply. `--offline` skips the fetch'
-      long: 'The version applied here (<code>v52</code>), when, and its commit; the latest on GitHub and how far behind this machine is; a version still in the install test; and whether this shell started before the last apply. <code>--offline</code> skips the fetch.'
+      text: 'The version applied here (`v52`) and when; the latest on GitHub and how far behind this machine is; a version still in the install test; whether this shell predates the last apply; and pending changes. `--offline` skips the fetch'
+      long: 'The version applied here (<code>v52</code>) and when; the latest on GitHub and how far behind this machine is; a version still in the install test; whether this shell started before the last apply; and pending changes. <code>--offline</code> skips the fetch.'
     - id: cq
       keys: '`cq question`'
       keys_html: <code>cq question</code>
@@ -485,16 +492,30 @@ guide:
       title: Ask Claude a quick question
       text: Ask Claude a quick question and read the answer rendered, no quotes needed. `git diff \| cq review this` sends piped input, `cq -c …` follows up, `-m haiku` picks a model
       long: The answer comes back rendered, and the question needs no quotes. <code>git diff | cq review this</code> sends piped input, <code>cq -c …</code> follows up, <code>-m haiku</code> picks a model.
-    - id: claudeup
-      keys: '`claudeup`'
-      keys_html: <code>claudeup</code>
+    - id: ai
+      keys: '`ai request`'
+      keys_html: <code>ai request</code>
+      only: personal
+      title: Turn plain English into a command
+      text: Describe what you want and the command lands on the prompt, never run, for you to read, edit and run. `ai files over 100MB changed this week`
+      long: The command lands on the prompt for you to read, edit and run; nothing runs by itself. <code>ai files over 100MB changed this week</code>, no quotes needed.
+    - id: wtf
+      keys: '`wtf`'
+      keys_html: <code>wtf</code>
+      only: personal
+      title: Explain the command that just failed
+      text: Sends the last command and its exit status, never its output. `cmd 2>&1 \| wtf -o` sends the output too, `wtf why …` asks something particular
+      long: Sends the last command and its exit status, never its output. <code>cmd 2&gt;&amp;1 | wtf -o</code> sends the output too, <code>wtf why …</code> asks something particular.
+    - id: dot-claude
+      keys: '`dot claude`'
+      keys_html: <code>dot claude</code>
       only: personal
       title: Configure Claude Code MCP servers
       text: Configure Claude Code MCP servers (interactive)
       long: Interactive; reads keys from <code>~/.secrets</code>.
-    - id: xcodeup
-      keys: '`xcodeup`'
-      keys_html: <code>xcodeup</code>
+    - id: dot-xcode
+      keys: '`dot xcode`'
+      keys_html: <code>dot xcode</code>
       only: personal
       title: Install or update Xcode
       text: Install or update Xcode via xcodes and aria2, select the toolchain, fetch the iOS platform

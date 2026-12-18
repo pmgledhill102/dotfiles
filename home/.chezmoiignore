@@ -107,14 +107,14 @@ migrate-tart-to-openai-tap.sh
 run_onchange_after_install-cship.sh
 install-cship.sh
 # macOS-only commands: xcodes and Tart VMs (dotfiles#439)
-.config/zsh/functions/xcodeup.zsh
+.config/zsh/dot/xcode.zsh
 # The shortcut guide describes the macOS setup and opens with `open`
 .config/dotfiles/guide/
 # The less w key pipes to pbcopy, which Linux and WSL do not have yet
 .lesskey
 run_onchange_after_compile-lesskey.sh
 compile-lesskey.sh
-.config/zsh/functions/dotguide.zsh
+.config/zsh/dot/guide.zsh
 .local/bin/ci-vm-*
 # Colima and Homebrew's Docker CLI plugins are macOS-only; Linux runs Docker
 # Engine natively, with its plugins on the default path (ADR-0018)
@@ -133,13 +133,13 @@ setup-wsl-ssh-agent.sh
 {{- end }}
 
 # Homebrew + Brewfile: macOS, and personal and work Linux machines (ADR-0017,
-# ADR-0019). Minimal Linux machines stay apt-only, so brewup is not deployed
+# ADR-0019). Minimal Linux machines stay apt-only, so dot brew is not deployed
 # there.
 {{- if not (or (eq .chezmoi.os "darwin") (and (eq .chezmoi.os "linux") (ne $machineType "minimal"))) }}
 run_once_after_install-brewfile.sh
 install-brewfile.sh
 Brewfile
-.config/zsh/functions/brewup.zsh
+.config/zsh/dot/brew.zsh
 {{- end }}
 
 {{- if ne .chezmoi.os "linux" }}
@@ -148,6 +148,13 @@ install-ubuntu-packages.sh
 run_once_configure-wsl.sh
 configure-wsl.sh
 .config/ubuntu_pkglist
+{{- end }}
+
+# ai and wtf call Claude Code on the subscription login: personal machines
+# only. They deploy together, because wtf reaches Claude through ai.zsh.
+{{- if ne $machineType "personal" }}
+.config/zsh/functions/ai.zsh
+.config/zsh/functions/wtf.zsh
 {{- end }}
 
 # cship install script is macOS personal only

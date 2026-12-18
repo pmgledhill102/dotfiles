@@ -82,7 +82,7 @@ function cmd { chezmoi diff }
 # Load custom functions from ~/.config/powershell/functions/
 #
 # Mirrors the zsh side, which sources ~/.config/zsh/functions/*.zsh. Keeping
-# each function in its own file (rather than inline below) is what lets dotup
+# each function in its own file (rather than inline below) is what lets dot up
 # reload them by dot-sourcing this profile after an update, and keeps the
 # update commands discoverable as files.
 $functionsDir = Join-Path $HOME ".config/powershell/functions"

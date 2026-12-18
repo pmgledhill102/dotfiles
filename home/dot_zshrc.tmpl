@@ -266,9 +266,9 @@ zle -N accept-line __starship_transient_accept_line
 # DOTFILES_NO_TIP=1 or DOTFILES_STALE_DAYS first.
 #
 # Normally the tip of the day: a Daily row from the shortcut guide, in every new
-# terminal, tab and split (functions/dotguide.zsh, deployed only where the guide
+# terminal, tab and split (dot/guide.zsh, deployed only where the guide
 # is). Once a day, on a machine that has not applied its dotfiles for 5 days, a
-# reminder takes its place (functions/dotstatus.zsh). Neither shows in scripts,
+# reminder takes its place (dot/status.zsh). Neither shows in scripts,
 # pipes, CI or an agent's shell.
 if [[ -o interactive ]] && [ -t 1 ] && [ -z "${CI:-}${CLAUDECODE:-}${CODEX_SANDBOX:-}" ] \
   && typeset -f _dotfiles_stale_notice >/dev/null && _dotfiles_stale_notice; then
