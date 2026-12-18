@@ -323,6 +323,26 @@ validate_test "Chezmoi is in PATH" "command -v chezmoi"
 validate_test "Chezmoi source directory exists" "chezmoi source-path >/dev/null"
 validate_test "Chezmoi can list managed files" "chezmoi managed"
 
+echo ""
+echo "Validating the dot command..."
+echo "-----------------------------------"
+validate_test "dot is deployed" "[ -f \"\$HOME/.config/zsh/functions/dot.zsh\" ] && [ -f \"\$HOME/.config/zsh/dot/up.zsh\" ]"
+# zsh is installed after this script in the fast CI job.
+if command -v zsh >/dev/null 2>&1; then
+  validate_test "dot lists its commands" "zsh -fc 'source \"\$HOME/.config/zsh/theme.zsh\" && source \"\$HOME/.config/zsh/functions/dot.zsh\" && dot' | grep -q '^  up '"
+  # chezmoi init --source . leaves no source directory where source-path
+  # looks, so a CI install points dot at this checkout instead. A real
+  # machine has its clone there, and runs dot unchanged.
+  dot_shim=""
+  if ! [ -d "$(chezmoi source-path 2>/dev/null)" ]; then
+    dot_shim="chezmoi() { if [ \"\$1\" = source-path ]; then printf \"%s\\\\n\" \"$(pwd)\"; else command chezmoi \"\$@\"; fi; }; "
+  fi
+  validate_test "dot --version prints a version" "zsh -fc '${dot_shim}source \"\$HOME/.config/zsh/theme.zsh\" && source \"\$HOME/.config/zsh/functions/dot.zsh\" && dot --version' | grep -q '^dotfiles v'"
+fi
+# .chezmoiremove takes the old one-command files away; left behind, they
+# would still be sourced at shell start.
+validate_test "the old dot and up command files are gone" "! ls \"\$HOME/.config/zsh/functions/\" | grep -qE '^(dotup|dotstatus|dotversion|dotfuncs|dotguide|brewup|claudeup|xcodeup)\\.zsh\$'"
+
 # Personal and work Linux run Homebrew and the Brewfile (ADR-0017, ADR-0019);
 # minimal stays apt-only.
 if [[ "$(uname -s)" == "Linux" ]] && [ -n "$MACHINE_TYPE" ] && [ "$MACHINE_TYPE" != "minimal" ]; then
@@ -331,7 +351,7 @@ if [[ "$(uname -s)" == "Linux" ]] && [ -n "$MACHINE_TYPE" ] && [ "$MACHINE_TYPE"
   echo "-----------------------------------"
   validate_test_pkg "Homebrew is in PATH" "command -v brew"
   validate_test "Brewfile exists" "[ -f \"\$HOME/Brewfile\" ]"
-  validate_test "brewup is deployed" "[ -f \"\$HOME/.config/zsh/functions/brewup.zsh\" ]"
+  validate_test "dot brew is deployed" "[ -f \"\$HOME/.config/zsh/dot/brew.zsh\" ]"
   validate_test_pkg "Brewfile is satisfied" "brew bundle check --no-upgrade --file \"\$HOME/Brewfile\""
   # One owner per tool: the Brewfile's copy must be the one on PATH, not a
   # leftover from the apt-era installers.
@@ -343,7 +363,7 @@ elif [[ "$(uname -s)" == "Linux" ]] && [ "$MACHINE_TYPE" = "minimal" ]; then
   echo "Validating apt-only install (minimal)..."
   echo "-----------------------------------"
   validate_test "Homebrew is not installed" "[ ! -e /home/linuxbrew/.linuxbrew/bin/brew ]"
-  validate_test "brewup is not deployed" "[ ! -f \"\$HOME/.config/zsh/functions/brewup.zsh\" ]"
+  validate_test "dot brew is not deployed" "[ ! -f \"\$HOME/.config/zsh/dot/brew.zsh\" ]"
   # Minimal has fewer tools, so a missing guard in dot_zshrc or aliases.zsh
   # shows up here first as an error on every new shell (#503).
   # Print what zsh wrote, so a failure says which guard is missing.
@@ -373,8 +393,8 @@ if [[ "$(uname -s)" == "Darwin" ]]; then
   validate_test "Brewfile exists" "[ -f \"\$HOME/Brewfile\" ]"
   validate_test "Shortcut guide (HTML) is deployed" "[ -f \"\$HOME/.config/dotfiles/guide/shortcuts.html\" ]"
   validate_test "Shortcut guide (Markdown) is deployed" "[ -f \"\$HOME/.config/dotfiles/guide/shortcuts.md\" ]"
-  validate_test "dotguide is deployed" "[ -f \"\$HOME/.config/zsh/functions/dotguide.zsh\" ]"
-  validate_test "dotguide tip prints a Daily row" "zsh -fc 'source \"\$HOME/.config/zsh/theme.zsh\" && source \"\$HOME/.config/zsh/functions/dotguide.zsh\" && dotguide tip' | grep -q '^tip  '"
+  validate_test "dot guide is deployed" "[ -f \"\$HOME/.config/zsh/dot/guide.zsh\" ]"
+  validate_test "dot guide tip prints a Daily row" "zsh -fc 'source \"\$HOME/.config/zsh/theme.zsh\" && source \"\$HOME/.config/zsh/functions/dot.zsh\" && dot guide tip' | grep -q '^tip  '"
 
   # Check for Nerd Font installation (macOS only via Brewfile)
   # Font cask installs are flaky on GitHub Actions runners (headless, no GUI),

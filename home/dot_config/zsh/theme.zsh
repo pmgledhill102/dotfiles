@@ -8,7 +8,7 @@
 # value is empty and the output plain. DOTFILES_PALETTE points elsewhere, which
 # the tests use to load the repo's copy.
 #
-# Sourced by .zshrc before the functions, and again by dotup's reload.
+# Sourced by .zshrc before the functions, and again by dot up's reload.
 # Nothing here prints at shell start.
 
 # shellcheck source=/dev/null

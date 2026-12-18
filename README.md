@@ -57,13 +57,19 @@ Zsh + Oh My Zsh with quality-of-life add-ons:
 
 ### Short, memorable maintenance commands
 
-You don't need to remember chezmoi or brew incantations:
+You don't need to remember chezmoi or brew incantations, or a list of
+commands: they are all subcommands of `dot`.
 
-- **`dotup`** — pull latest dotfiles, update Oh My Zsh + plugins, refresh
+- **`dot`** (or `dot help`) — the dotfiles version applied here, then every
+  command and script these dotfiles install, each with its one-line
+  description. `dot help <command>` shows one command's options, and
+  `dot --version` prints only the version
+- **`dot up`** — pull latest dotfiles, update Oh My Zsh + plugins, refresh
   nano syntax, update Starship (Linux without Homebrew), then reload aliases/functions in
-  the current shell. `dotup --candidate` takes the newest publish before the
-  install test has passed it; the next plain `dotup` goes back to `main`
-- **`brewup`** — macOS and personal Linux: `brew update` + install everything in your Brewfile +
+  the current shell. `dot up --candidate` takes the newest publish before the
+  install test has passed it; the next plain `dot up` goes back to `main`.
+  `dot up --all` then runs `dot brew`; a plain `dot up` never touches packages
+- **`dot brew`** — macOS and personal Linux: `brew update` + install everything in your Brewfile +
   `brew upgrade` + `rustup update`, in one step. Casks that update
   themselves (`auto_updates`, e.g. Discord, VS Code, Chrome) are left
   alone, so the run never stops on a sudo prompt — set
@@ -74,27 +80,26 @@ You don't need to remember chezmoi or brew incantations:
   follows up the last conversation in this directory and `-m haiku` picks a
   model. Redirected, it writes plain Markdown. Wraps `claude -p`, so it uses
   your Claude subscription; defined only where Claude Code is installed
-- **`claudeup`** — interactive Claude Code MCP server setup (GitHub MCP
+- **`dot claude`** — interactive Claude Code MCP server setup (GitHub MCP
   wired to your `gh` auth token, Google Developer Knowledge keyed from
   Bitwarden)
-- **`xcodeup`** — macOS only: install/update the latest Xcode via
+- **`dot xcode`** — macOS only: install/update the latest Xcode via
   `xcodes`, point the toolchain at it, and download the iOS platform
   (simulator runtime). Interactive — Apple sign-in can't be automated
-- **`dotstatus`** — machine type, source path, the commit and date last
-  applied, and any pending changes. Every successful apply records itself
-  in `~/.local/state/dotfiles/applied`; a machine that has gone 5 days
-  without one says so once a day when a terminal opens. Set
-  `DOTFILES_STALE_DAYS` in `~/.zshrc.local` to change the threshold, or
-  to `0` to turn the reminder off
-- **`dotversion`** — the dotfiles version applied here (`v52`: the count
-  of published releases, the same on every machine), its commit and dates,
-  the latest on GitHub and how many versions behind this machine is, a
-  release still in the install test, and whether this shell started before
-  the last apply. `--offline` skips the fetch
-- **`dotguide`** — macOS only: open the shortcut guide for this machine's
-  profile in the browser; `dotguide md` shows the Markdown version in the
-  terminal, `dotguide git push` (any words) searches it and puts the command
-  you pick on the prompt, and `dotguide tip` prints one of its Daily rows.
+- **`dot status`** — the dotfiles version applied here (`v52`: the count
+  of published releases, the same on every machine), its commit and when
+  it was applied, the latest on GitHub and how many versions behind this
+  machine is, a release still in the install test, whether this shell
+  started before the last apply, the machine type, the source path, and any
+  pending changes. `--offline` skips the fetch. Every successful apply
+  records itself in `~/.local/state/dotfiles/applied`; a machine that has
+  gone 5 days without one says so once a day when a terminal opens. Set
+  `DOTFILES_STALE_DAYS` in `~/.zshrc.local` to change the threshold, or to
+  `0` to turn the reminder off
+- **`dot guide`** — macOS only: open the shortcut guide for this machine's
+  profile in the browser; `dot guide md` shows the Markdown version in the
+  terminal, `dot guide git push` (any words) searches it and puts the command
+  you pick on the prompt, and `dot guide tip` prints one of its Daily rows.
   The same tip appears above the first prompt of every new terminal, tab and
   split; set `DOTFILES_NO_TIP=1` in `~/.zshrc.local` to turn that off
 - **`whichpkg <command>`** — which Homebrew formula or apt package provides
@@ -109,8 +114,10 @@ You don't need to remember chezmoi or brew incantations:
 - **`gcx`** — GCP access on this machine: bare `gcx` shows status and help;
   `gcx login`, `gcx project` (fzf picker, or pass an ID), `gcx use`,
   `gcx admin [MINUTES]`, `gcx logout`
-- **`dotfuncs`** — list every custom function with its one-line description
-  so you can rediscover what's available after `dotup`
+- **Graphviz** — its program is also called `dot`. If it is installed, a
+  call shaped like one of its own (`dot -Tsvg graph.dot`, a file name, or a
+  graph piped in) passes straight through to it, and programs and scripts
+  never see the shell function at all
 
 ### Quick-capture project notes
 
@@ -145,7 +152,7 @@ Every machine gets the same `~/.claude/` config — written in a separate
 repo,
 [`agentic-coding-config`](https://github.com/pmgledhill102/agentic-coding-config),
 published to this repository's `agent/` directory, and mounted into
-`~/.claude/` via [chezmoi externals][chezmoi-externals]. One `dotup` pulls
+`~/.claude/` via [chezmoi externals][chezmoi-externals]. One `dot up` pulls
 the dotfiles and the agent config and applies both.
 
 - Curated permission allowlist so common dev/build/lint/GitHub commands
@@ -201,7 +208,7 @@ On Windows the PowerShell profile lives at
 `~\.config\powershell\Microsoft.PowerShell_profile.ps1`, as on macOS and
 Linux. Windows reads its profiles from `Documents`, so apply appends a short
 loader to both `$PROFILE` files: PowerShell 7 and Windows PowerShell 5.1.
-Open a new window afterwards to get `dotup` and the other functions. If 5.1
+Open a new window afterwards to get `dot up` and the other functions. If 5.1
 reports that running scripts is disabled, run
 `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
 
@@ -294,19 +301,19 @@ run `chezmoi apply`.
 ### Daily helpers
 
 ```bash
-dotup                 # Pull latest dotfiles + update OMZ, plugins, Starship
-dotup --candidate     # The same, from the publish still in the install test
-brewup                # brew update + install Brewfile + brew upgrade + rustup update
-claudeup              # Interactive Claude Code MCP server setup
+dot                   # Version, then every command and script, with descriptions
+dot up                # Pull latest dotfiles + update OMZ, plugins, Starship
+dot up --candidate    # The same, from the publish still in the install test
+dot up --all          # dot up, then dot brew
+dot brew              # brew update + install Brewfile + brew upgrade + rustup update
+dot claude            # Interactive Claude Code MCP server setup
+dot xcode             # macOS: install/select latest Xcode via xcodes
+dot status            # Version, latest on GitHub, machine, last applied, pending changes
+dot guide             # macOS: open the shortcut guide (dot guide md: in the terminal)
+dot guide git push    # macOS: search the guide; a command you pick lands on the prompt
+dot guide tip         # macOS: one Daily shortcut, as shown when a terminal opens
 cq what is a bloom filter?  # Quick Claude question, answer rendered (-c follows up)
-xcodeup               # macOS: install/select latest Xcode via xcodes
-dotstatus             # Machine type, source path, last applied, pending changes
-dotversion            # Version applied here, latest on GitHub, how far behind
 whichpkg htop         # Which brew formula / apt package provides a command
-dotfuncs              # List all custom shell functions with descriptions
-dotguide              # macOS: open the shortcut guide (dotguide md: in the terminal)
-dotguide git push     # macOS: search the guide; a command you pick lands on the prompt
-dotguide tip          # macOS: one Daily shortcut, as shown when a terminal opens
 ```
 
 ### Quick-capture notes
@@ -424,7 +431,7 @@ once that lands.
 
 | Surface | Tier | What this repo delivers | Agent config |
 | --- | --- | --- | --- |
-| macOS (Sonoma+), personal | **primary** | everything — Brewfile, defaults, Ghostty, xcodeup | full |
+| macOS (Sonoma+), personal | **primary** | everything — Brewfile, defaults, Ghostty, dot xcode | full |
 | macOS, work | supported | `work` tier | none |
 | Ubuntu 22.04+ / WSL | supported | packages and shell; no GUI applications. Personal tier runs Homebrew and the Brewfile ([ADR-0017](https://github.com/pmgledhill102/dotfiles-private/blob/main/docs/adrs/0017-homebrew-on-personal-linux.md)); work and minimal use apt | pending the OS/persistence split upstream |
 | Cloud sandbox (Ubuntu, ephemeral) | supported | `minimal`, scriptable without chezmoi | via agentic-coding-config's bootstrap |

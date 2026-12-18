@@ -1,24 +1,28 @@
 #!/bin/zsh
 # shellcheck shell=bash disable=SC2154 # c_* and _dot_colour_names: theme.zsh
-# Update dotfiles and plugins (does not install/upgrade packages)
+# dot up: update the dotfiles and plugins; --all then runs dot brew
 
-dotup() {
-  local candidate=0
-  case "${1:-}" in
-    --candidate) candidate=1 ;;
-    -h | --help)
-      echo "usage: dotup [--candidate]"
-      echo "Pulls and applies the dotfiles, then updates Oh My Zsh and plugins."
-      echo "--candidate installs the newest published version before the install"
-      echo "test has passed it. The next plain dotup goes back to main."
-      return 0
-      ;;
-    "") ;;
-    *)
-      echo "dotup: unknown option: $1 (try --help)" >&2
-      return 2
-      ;;
-  esac
+_dot_cmd_up() {
+  local candidate=0 all=0 arg
+  for arg in "$@"; do
+    case "$arg" in
+      --candidate) candidate=1 ;;
+      --all) all=1 ;;
+      -h | --help)
+        echo "usage: dot up [--candidate] [--all]"
+        echo "Pulls and applies the dotfiles, then updates Oh My Zsh and plugins."
+        echo "--candidate installs the newest published version before the install"
+        echo "test has passed it. The next plain dot up goes back to main."
+        echo "--all then runs dot brew, where Homebrew is installed. A plain dot up"
+        echo "never installs or upgrades packages."
+        return 0
+        ;;
+      *)
+        echo "dot up: unknown option: $arg (try dot help up)" >&2
+        return 2
+        ;;
+    esac
+  done
 
   _dotup_banner
   _dot_step "Updating dotfiles..."
@@ -42,13 +46,13 @@ dotup() {
   # (#461).
   # --refresh-externals forces chezmoi externals (e.g. agentic-coding-config
   # mounted at ~/.claude/) to re-fetch, bypassing their refreshPeriod. Cheap
-  # for small repos and the user is always online during dotup, so the
+  # for small repos and the user is always online during dot up, so the
   # always-latest semantics are worth the extra ~1s.
   # No -v: verbose mode prints the full unified diff of every changed file,
-  # which buries the run in noise on each dotup. Without it, chezmoi applies
+  # which buries the run in noise on each dot up. Without it, chezmoi applies
   # quietly and git's own pull summary still reports what came in.
   # The commit applied before this run, from the record the last apply left
-  # (see dotstatus.zsh), so the run can end by saying what came in.
+  # (see status.zsh), so the run can end by saying what came in.
   local before="" after=""
   typeset -f _dotfiles_applied >/dev/null && before="$(_dotfiles_applied commit)"
 
@@ -61,10 +65,15 @@ dotup() {
   local tty_state=""
   [ -t 0 ] && tty_state="$(stty -g 2>/dev/null)"
 
+  local applied_rc=0
   # shellcheck disable=SC2209  # PAGER=cat is an env prefix, not an assignment
-  PAGER=cat chezmoi update --init --refresh-externals
+  PAGER=cat chezmoi update --init --refresh-externals || applied_rc=$?
 
   [ -n "$tty_state" ] && stty "$tty_state" 2>/dev/null
+  # The same early exit leaves the cursor hidden: the bar hides it while it
+  # draws. That lives in the terminal, not the tty, so stty cannot bring it
+  # back. Show it again; harmless when it is already showing.
+  [ -t 1 ] && printf '\033[?25h'
 
   typeset -f _dotfiles_applied >/dev/null && after="$(_dotfiles_applied commit)"
   typeset -f _dotversion_number >/dev/null || after=""
@@ -73,7 +82,7 @@ dotup() {
     *)
       if [ -n "$before" ] && [ -n "$after" ] && [ "$before" != "$after" ]; then
         # Every published commit says "Publish dotfiles", so a log says
-        # nothing; the version numbers and a compare link do (dotversion.zsh).
+        # nothing; the version numbers and a compare link do (status.zsh).
         local url label=""
         [ "$(git -C "$src" symbolic-ref --quiet --short HEAD 2>/dev/null)" = candidate ] \
           && label=" (candidate, not yet through the install test)"
@@ -141,12 +150,30 @@ dotup() {
     done
   fi
 
-  echo
-  _dot_done "All updates complete."
+  # --all: packages too, with the Brewfile just pulled. Only after the
+  # dotfiles applied, so a failed pull never bundles a stale Brewfile.
+  if [ "$all" -eq 1 ]; then
+    echo
+    if [ "$applied_rc" -ne 0 ]; then
+      _dot_warn "The dotfiles did not apply, so dot brew was skipped."
+    elif typeset -f _dot_cmd_brew >/dev/null && command -v brew >/dev/null 2>&1; then
+      _dot_cmd_brew
+    else
+      _dot_note "No Homebrew on this machine, so there are no packages to update."
+    fi
+  fi
 
-  # Remind the user what custom commands are available post-update.
   echo
-  dotfuncs
+  if [ "$applied_rc" -eq 0 ]; then
+    _dot_done "All updates complete."
+  else
+    _dot_warn "Finished, but chezmoi update failed (exit $applied_rc)."
+  fi
+
+  # What there is to run, as plain dot shows it.
+  echo
+  typeset -f dot >/dev/null && dot
+  return "$applied_rc"
 }
 
 # The public repository's candidate branch holds the latest publish while the
@@ -166,7 +193,7 @@ _dotup_git() {
 _dotup_follow_candidate() {
   local _dotup_src="$1" candidate main
   if [ -z "$_dotup_src" ] || ! git -C "$_dotup_src" rev-parse --git-dir >/dev/null 2>&1; then
-    echo "dotup: cannot find the chezmoi source clone, so cannot follow the candidate" >&2
+    echo "dot up: cannot find the chezmoi source clone, so cannot follow the candidate" >&2
     return 1
   fi
   # Explicit refspecs, so a single-branch clone can follow it too.
@@ -179,7 +206,7 @@ _dotup_follow_candidate() {
       _dotup_follow_main "$_dotup_src"
       return
     fi
-    echo "dotup: could not reach GitHub to fetch the candidate" >&2
+    echo "dot up: could not reach GitHub to fetch the candidate" >&2
     return 1
   fi
   candidate="$(_dotup_git rev-parse --verify --quiet refs/remotes/origin/candidate)"
@@ -194,7 +221,7 @@ _dotup_follow_candidate() {
   # committed on it. The upstream is set by hand because --track refuses a
   # ref outside a single-branch clone's fetch refspec.
   _dotup_git switch --quiet -C candidate "$candidate" || {
-    echo "dotup: could not check out the candidate in $_dotup_src" >&2
+    echo "dot up: could not check out the candidate in $_dotup_src" >&2
     return 1
   }
   _dotup_git config branch.candidate.remote origin
@@ -204,10 +231,10 @@ _dotup_follow_candidate() {
   published="$(_dotup_git log -1 --format=%ct "$candidate" 2>/dev/null)"
   age=$(( ($(date +%s) - ${published:-0}) / 60 ))
   printf 'Following the candidate %s, published %s min ago.\n' "${candidate:0:7}" "$age"
-  echo "It has not passed the install test yet. The next plain dotup goes back to main."
+  echo "It has not passed the install test yet. The next plain dot up goes back to main."
 }
 
-# _dotup_follow_main SRC: leave the candidate for main, if a dotup --candidate
+# _dotup_follow_main SRC: leave the candidate for main, if a dot up --candidate
 # left the clone there. Any other branch, such as one install.sh was given,
 # is left alone.
 _dotup_follow_main() {
@@ -215,7 +242,7 @@ _dotup_follow_main() {
   [ -n "$_dotup_src" ] || return 0
   [ "$(git -C "$_dotup_src" symbolic-ref --quiet --short HEAD 2>/dev/null)" = candidate ] || return 0
   git -C "$_dotup_src" switch --quiet main || {
-    echo "dotup: could not switch $_dotup_src from the candidate back to main" >&2
+    echo "dot up: could not switch $_dotup_src from the candidate back to main" >&2
     return 1
   }
   echo "Left the candidate: following main again."
@@ -253,15 +280,3 @@ EOF
     printf '%s\n\n' "  dotfiles · plugins · shell"
   fi
 }
-
-# Tab completion for dotup's options. Oh My Zsh has run compinit before
-# .zshrc sources this file; where nothing has (no Oh My Zsh), compdef does
-# not exist and dotup simply has no completion.
-_dotup() {
-  _arguments \
-    '--candidate[install the publish still in the install test]' \
-    '(-h --help)'{-h,--help}'[show usage]'
-}
-if typeset -f compdef >/dev/null 2>&1; then
-  compdef _dotup dotup
-fi

@@ -1,15 +1,28 @@
 #!/bin/zsh
 # shellcheck shell=bash
-# Configure Claude Code MCP servers (interactive, personal machines only)
+# dot claude: configure Claude Code MCP servers (interactive, personal machines only)
 
-claudeup() {
+_dot_cmd_claude() {
+  case "${1:-}" in
+    -h | --help)
+      echo "usage: dot claude"
+      echo "Sets up Claude Code's MCP servers: GitHub from your gh token, and Google"
+      echo "Developer Knowledge with its key from Bitwarden. Interactive."
+      return 0
+      ;;
+    "") ;;
+    *)
+      echo "dot claude: unknown option: $1 (try dot help claude)" >&2
+      return 2
+      ;;
+  esac
   if ! command -v claude >/dev/null 2>&1; then
     _dot_error "Claude Code CLI is not installed."
     return 1
   fi
 
   if [ ! -t 0 ]; then
-    _dot_error "claudeup requires an interactive shell."
+    _dot_error "dot claude requires an interactive shell."
     return 1
   fi
 
@@ -27,7 +40,7 @@ claudeup() {
     read -r answer
     if [ "$answer" = "y" ]; then
       if ! command -v github-mcp-server >/dev/null 2>&1; then
-        _dot_warn "github-mcp-server not found — run 'brewup' first"
+        _dot_warn "github-mcp-server not found — run 'dot brew' first"
       elif ! command -v gh >/dev/null 2>&1; then
         _dot_warn "gh CLI not found — skipping GitHub MCP"
       else
@@ -79,7 +92,7 @@ claudeup() {
   echo "Run 'claude mcp list' to verify."
 }
 
-# Helper: retrieve a secret from Bitwarden (unlocks once per claudeup run)
+# Helper: retrieve a secret from Bitwarden (unlocks once per dot claude run)
 _claudeup_bw_get() {
   local item_name="$1"
 
