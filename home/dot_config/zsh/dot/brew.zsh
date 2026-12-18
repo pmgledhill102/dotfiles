@@ -1,6 +1,6 @@
 #!/bin/zsh
 # shellcheck shell=bash
-# Update Homebrew + Brewfile, then any non-brew package managers (rustup)
+# dot brew: update Homebrew + Brewfile, then any non-brew package managers (rustup)
 
 # Homebrew has no env var to silence these: they're printed unconditionally
 # via opoo (stderr) for anyone not in HOMEBREW_DEVELOPER mode, and upstream
@@ -27,7 +27,7 @@ _brewup_filter_noise() {
 # Homebrew tears that service down as part of an upgrade, probing both the user
 # AND the root launchd domain, and the root probe runs under sudo. So the very
 # thing that makes these apps self-updating is what makes `brew upgrade --cask`
-# stop dead on a password prompt, which defeats the point of brewup.
+# stop dead on a password prompt, which defeats the point of dot brew.
 #
 # Homebrew 6 compares the on-disk app bundle version for these casks, so one
 # that has already self-updated is skipped silently; it's the ones you haven't
@@ -67,7 +67,21 @@ _brewup_upgrade_casks() {
   fi
 }
 
-brewup() {
+_dot_cmd_brew() {
+  case "${1:-}" in
+    -h | --help)
+      echo "usage: dot brew"
+      echo "brew update, install what the Brewfile lists, then upgrade, then rustup update."
+      echo "Casks that update themselves are left alone; BREWUP_UPGRADE_SELF_UPDATING=1"
+      echo "upgrades them too. BREWUP_SKIP_RUST=1 skips rustup."
+      return 0
+      ;;
+    "") ;;
+    *)
+      echo "dot brew: unknown option: $1 (try dot help brew)" >&2
+      return 2
+      ;;
+  esac
   if ! command -v brew >/dev/null 2>&1; then
     _dot_error "Homebrew is not installed."
     return 1
@@ -89,7 +103,7 @@ brewup() {
     echo
     _dot_step "Installing packages from Brewfile..."
     # HOMEBREW_NO_ASK=1: Homebrew 6 defaults to ask-mode confirmation prompts;
-    # brewup's whole point is unattended install/upgrade.
+    # dot brew's whole point is unattended install/upgrade.
     # No HOMEBREW_BUNDLE_JOBS here: Homebrew removed the parallel bundle
     # installer in Homebrew/brew#23659 (6.0.18–6.0.22), so the lock races that
     # forced the sequential pin (dotfiles#368) can't happen; the variable is
@@ -107,8 +121,8 @@ brewup() {
   _brewup_upgrade_casks
 
   # Rust isn't in the Brewfile (rustup manages its own toolchain channel),
-  # but it IS a package-manager update, which is brewup's remit. Belongs
-  # here, not in dotup.
+  # but it IS a package-manager update, which is dot brew's remit. Belongs
+  # here, not in dot up.
   if command -v rustup >/dev/null 2>&1; then
     if [ "$BREWUP_SKIP_RUST" = "1" ]; then
       echo

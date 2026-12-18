@@ -1,28 +1,41 @@
 #!/bin/zsh
 # shellcheck shell=bash
-# Install/update Xcode via xcodes, select the toolchain, download the iOS platform
+# dot xcode: install/update Xcode via xcodes, select the toolchain, download the iOS platform
 
-xcodeup() {
+_dot_cmd_xcode() {
+  case "${1:-}" in
+    -h | --help)
+      echo "usage: dot xcode"
+      echo "Installs or updates the latest Xcode with xcodes, selects it, and downloads"
+      echo "the iOS platform. Interactive: it asks for your Apple ID. macOS only."
+      return 0
+      ;;
+    "") ;;
+    *)
+      echo "dot xcode: unknown option: $1 (try dot help xcode)" >&2
+      return 2
+      ;;
+  esac
   if [ "$(uname -s)" != "Darwin" ]; then
-    _dot_error "xcodeup is macOS-only."
+    _dot_error "dot xcode is macOS-only."
     return 1
   fi
 
   if ! command -v xcodes >/dev/null 2>&1; then
-    _dot_error "xcodes not found — run 'brewup' first."
+    _dot_error "xcodes not found — run 'dot brew' first."
     return 1
   fi
 
   # Xcode downloads come from Apple and need an Apple ID + 2FA, so this
-  # can never run unattended the way brewup does.
+  # can never run unattended the way dot brew does.
   if [ ! -t 0 ]; then
-    _dot_error "xcodeup requires an interactive shell (Apple ID sign-in)."
+    _dot_error "dot xcode requires an interactive shell (Apple ID sign-in)."
     return 1
   fi
 
   if ! command -v aria2c >/dev/null 2>&1; then
     _dot_note "aria2 not installed — download will be 3-5x slower."
-    echo "      'brewup' installs it from the Brewfile."
+    echo "      'dot brew' installs it from the Brewfile."
   fi
 
   _dot_step "Currently installed Xcode versions:"

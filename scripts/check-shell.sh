@@ -28,7 +28,7 @@ case "${1:-}" in
   syntax)
     bad=0
     count=0
-    for f in "$zhome/.zshrc" "$HOME/.config/zsh/functions"/*.zsh "$HOME/.config/zsh"/*.zsh; do
+    for f in "$zhome/.zshrc" "$HOME/.config/zsh/functions"/*.zsh "$HOME/.config/zsh/dot"/*.zsh "$HOME/.config/zsh"/*.zsh; do
       [ -f "$f" ] || continue
       count=$((count + 1))
       if ! zsh -n "$f"; then
