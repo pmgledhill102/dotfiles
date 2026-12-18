@@ -660,6 +660,56 @@ before the read it was held for costs the same second approval. This covers
 only a follow-up the session has already committed to; the default stays short
 and revoked.
 
+## On the owner's machine: `--tier everyday` and `gcp-admin`
+
+**Not available from a cloud sandbox.** The broker refuses the everyday tier
+(HTTP 403, with a hint the helper prints) for every request key but the owner's
+machine's, and posts no card. A session in a cloud sandbox uses the sandbox or
+estate tier; there is nothing to retry.
+
+On the owner's machine there is no resident admin gcloud login. Day-to-day GCP
+work runs on one day-long grant instead:
+
+```sh
+~/.claude/bin/gcp-credentials request --tier everyday --purpose "today's GCP work"
+~/.claude/bin/gcp-credentials wait --tier everyday
+```
+
+- **Reach:** the readonly-estate tier's, plus owner on every sandbox project.
+  Not staging or production writes, secrets, Terraform state, or the raw
+  telemetry bucket: those go through CI, or through the break-glass below.
+- **1h to 24h, default 24h.** No `--project` or `--repo`, as for the estate
+  tier.
+- **Its own grant, token and refresh loop**, beside any sandbox or estate grant.
+  Its gcloud configuration, `agent-broker-everyday`, **is activated**, because
+  it is meant to be the day's gcloud, and it has **no default project**: the
+  project the broker reports is the identity's home, not a place to work, so
+  pass `--project` on each call.
+- Without `--tier`, commands act on the sandbox grant, or on the only other tier
+  with a grant when the sandbox has none. With two other tiers live, pass
+  `--tier`.
+
+**Break-glass, for what no grant covers** (the kill-switch fast path,
+impersonating the runner dispatcher, a state restore, recovering CI):
+
+```sh
+~/.claude/bin/gcp-admin                       # an interactive shell, 30 minutes
+~/.claude/bin/gcp-admin --minutes 10 -- gcloud ...   # one command
+```
+
+It logs in with `gcloud auth login` into a throwaway mode-0700 config directory,
+never the default `~/.config/gcloud`, and writes no application-default
+credential. On exit, Ctrl-C or the time limit (at most 120 minutes) it runs
+`gcloud auth revoke --all` there and deletes the directory; a failed revoke is
+printed loudly and the directory kept for a retry. Start and end go to
+`break-glass.log` beside the broker client's state and to telemetry. The
+human runs it, never an agent: the login is a browser flow.
+
+**`status` warns when a resident login is back.** If gcloud's default
+directory holds a personal login or an application-default credential, `status`
+names the account and prints the revoke commands. It only warns, and never
+fails. Inside a `gcp-admin` window it says so instead.
+
 ## Other subcommands
 
 ```sh
@@ -668,9 +718,8 @@ and revoked.
 ~/.claude/bin/gcp-credentials revoke    # end the grant at the broker as well
 ```
 
-`status` and `release` are pre-approved in `settings.json`; `request`, `revoke`
-and `teardown` prompt, because all three reach the broker and two of them ping a
-human.
+`request`, `revoke` and `teardown` reach the broker, and two of them ping a
+human; `status` and `release` stay on this machine.
 
 Run `release` when finishing a session on a shared/local machine, so the human's
 gcloud configuration goes back to theirs. Run `revoke` when the access should

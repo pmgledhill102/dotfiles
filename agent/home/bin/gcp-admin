@@ -1,0 +1,297 @@
+#!/bin/sh
+# gcp-admin — a break-glass admin gcloud login that revokes itself.
+#
+# For the owner's machine, and for the writes no broker grant covers: the
+# kill-switch fast path, impersonating the runner dispatcher, a state restore,
+# recovering CI itself. Day-to-day work goes through
+# `gcp-credentials request --tier everyday` instead; this is what is left.
+#
+#   gcp-admin [--minutes N] [--account EMAIL] [-- COMMAND [ARG ...]]
+#
+# With a COMMAND it runs that; without one it opens an interactive $SHELL. In
+# both cases, in order:
+#
+#   1. a fresh mode-0700 directory becomes CLOUDSDK_CONFIG, so the admin login
+#      never lands in the default ~/.config/gcloud. A separate directory, not a
+#      gcloud configuration, because configurations share one credentials.db
+#   2. every other CLOUDSDK_* variable, GOOGLE_APPLICATION_CREDENTIALS and
+#      GOOGLE_OAUTH_ACCESS_TOKEN are unset: a preset one outranks the
+#      directory, and the window would run as something else
+#   3. `gcloud auth login --brief` there. No application-default login and no
+#      --update-adc, so no ADC file is written, in the window or anywhere
+#   4. the command or shell runs, for at most --minutes (default 30)
+#   5. on exit, Ctrl-C, HUP, or the time limit: `gcloud auth revoke --all`
+#      against the window's directory, then the directory is removed. A failed
+#      revoke is reported loudly and the directory is KEPT, so the revoke can
+#      be retried: deleting it would only hide a refresh token that is still
+#      live at Google
+#
+# A watchdog process enforces the limit and also closes the window if this
+# script dies without running its traps (kill -9). It ignores INT and HUP, so
+# a Ctrl-C or a closed terminal reaches it only as the window closing.
+#
+# Start and end are announced on stderr, appended to break-glass.log beside the
+# broker client's state, and recorded as `gcp-admin start` / `gcp-admin end`
+# telemetry events through agent-telemetry, which ships them when an ingest is
+# configured. Telemetry rather than the broker's Discord because agent-telemetry
+# is a client-side helper that already exists here; the broker posts approval
+# cards, and has no endpoint for a client to post anything else.
+#
+# NO TOKEN IS EVER PRINTED. Nothing here reads credentials.db's values or asks
+# gcloud for a token; the only identity printed is the account's email address.
+#
+# The window is a residual risk, accepted by the owner: while it is open,
+# another process running as the same user can read its directory. Keep it
+# short.
+#
+# Exit codes: the command's (or the shell's) own; 128+N after signal N; 1 when
+# the login or the revoke failed; 2 for a usage error.
+
+set -u
+
+PROG=$(basename "$0")
+HERE=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+
+DEFAULT_MINUTES=30
+MAX_MINUTES=120
+# The watchdog's tick. Also how late after the limit the window closes.
+TICK=2
+
+STATE_DIR="${CREDENTIAL_BROKER_HOME:-$HOME/.config/claude/credential-broker}"
+LOG_FILE="$STATE_DIR/break-glass.log"
+
+umask 077
+
+die() { # rc message
+    rc=$1
+    shift
+    echo "$PROG: $*" >&2
+    exit "$rc"
+}
+
+usage() {
+    cat >&2 <<'USAGE'
+usage: gcp-admin [--minutes N] [--account EMAIL] [-- COMMAND [ARG ...]]
+
+  Break-glass admin gcloud login in a throwaway config directory, revoked and
+  removed on exit, Ctrl-C or the time limit. Without COMMAND, opens $SHELL.
+
+  --minutes N      time limit, 1 to 120 (default 30)
+  --account EMAIL  the account to log in as (gcloud auth login's ACCOUNT)
+
+  Day-to-day GCP work belongs to the broker's everyday tier instead:
+    gcp-credentials request --tier everyday --purpose "..."
+USAGE
+    exit 2
+}
+
+now_s() { date -u '+%s'; }
+now_iso() { date -u '+%Y-%m-%dT%H:%M:%SZ'; }
+
+# safe_account prints an account id only when it reads as an email address.
+safe_account() {
+    case "$1" in
+        "" | *[!A-Za-z0-9._@+-]* | *@*@* | [!A-Za-z0-9]*) echo "(unprintable account id)" ;;
+        *@*) printf '%s\n' "$1" ;;
+        *) echo "(unprintable account id)" ;;
+    esac
+}
+
+# telemetry records an event and ships in the background. It never fails or
+# slows this script: agent-telemetry promises both, and a missing helper is
+# simply no telemetry.
+telemetry() { # name key=value...
+    t_bin=""
+    if [ -x "$HERE/agent-telemetry" ]; then
+        t_bin="$HERE/agent-telemetry"
+    elif command -v agent-telemetry > /dev/null 2>&1; then
+        t_bin=agent-telemetry
+    fi
+    [ -n "$t_bin" ] || return 0
+    "$t_bin" event gcp-admin "$@" > /dev/null 2>&1 || true
+    "$t_bin" ship --background > /dev/null 2>&1 || true
+    return 0
+}
+
+log_line() { # text
+    mkdir -p "$STATE_DIR" 2> /dev/null || return 0
+    printf '%s %s\n' "$(now_iso)" "$1" >> "$LOG_FILE" 2> /dev/null || true
+}
+
+# --- arguments ---------------------------------------------------------------
+
+MINUTES=$DEFAULT_MINUTES
+ACCOUNT=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --minutes) [ $# -ge 2 ] || usage; MINUTES=$2; shift 2 ;;
+        --account) [ $# -ge 2 ] || usage; ACCOUNT=$2; shift 2 ;;
+        --) shift; break ;;
+        -h | --help) usage ;;
+        -*) echo "$PROG: unknown option: $1" >&2; usage ;;
+        *) break ;;
+    esac
+done
+
+case "$MINUTES" in
+    '' | *[!0-9]*) die 2 "--minutes must be a whole number" ;;
+esac
+[ "$MINUTES" -ge 1 ] && [ "$MINUTES" -le "$MAX_MINUTES" ] ||
+    die 2 "--minutes must be between 1 and $MAX_MINUTES: a longer window is a resident credential by another name"
+LIMIT_S=$((MINUTES * 60))
+# For the test suite only, which cannot wait a minute per case.
+[ -z "${GCP_ADMIN_LIMIT_SECONDS:-}" ] || LIMIT_S=$GCP_ADMIN_LIMIT_SECONDS
+
+if [ $# -gt 0 ]; then MODE="command"; else MODE="shell"; fi
+
+[ -z "${GCP_ADMIN_WINDOW:-}" ] || die 2 "already inside a break-glass window ($GCP_ADMIN_WINDOW); use that one"
+command -v gcloud > /dev/null 2>&1 || die 1 "gcloud is not installed"
+
+# --- the window --------------------------------------------------------------
+
+# Every CLOUDSDK_* name in the environment. Names only: values are never read.
+for v in $(env | sed -n 's/^\(CLOUDSDK_[A-Za-z0-9_]*\)=.*/\1/p'); do
+    unset "$v"
+done
+unset GOOGLE_APPLICATION_CREDENTIALS GOOGLE_OAUTH_ACCESS_TOKEN
+
+BASE=$(mktemp -d "${TMPDIR:-/tmp}/gcp-admin.XXXXXX") || die 1 "could not create a temporary directory"
+chmod 700 "$BASE"
+CFG="$BASE/config"
+mkdir -m 700 "$CFG" || die 1 "could not create $CFG"
+CLOUDSDK_CONFIG=$CFG
+GCP_ADMIN_WINDOW=$CFG
+export CLOUDSDK_CONFIG GCP_ADMIN_WINDOW
+
+START_S=$(now_s)
+WRAPPER_PID=$$
+WATCHDOG_PID=""
+SIGNAL=""
+
+# close_window revokes the window's login and removes its directory. Run by
+# whichever of this script and the watchdog gets there first; the mkdir is the
+# lock, and fails for the second, or once the directory is gone.
+close_window() { # reason
+    mkdir "$BASE/closing" 2> /dev/null || return 0
+    cw_accounts=$(gcloud auth list --format='value(account)' 2> /dev/null || true)
+    if [ -z "$cw_accounts" ]; then
+        cw_result=no-login
+        rm -rf "$CFG"
+    elif gcloud auth revoke --all --quiet > /dev/null 2>&1; then
+        cw_result=revoked
+        rm -rf "$CFG"
+    else
+        cw_result=revoke-failed
+        {
+            echo ""
+            echo "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!"
+            echo "  $PROG: REVOKE FAILED — the admin login may still be live at Google."
+            echo "  Its directory is kept so the revoke can be retried:"
+            echo "    CLOUDSDK_CONFIG=$CFG gcloud auth revoke --all && rm -rf $BASE"
+            echo "  Or remove the grant at https://myaccount.google.com/permissions"
+            echo "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!"
+        } >&2
+    fi
+    printf '%s\n' "$cw_result" > "$BASE/result"
+    cw_dur=$(($(now_s) - START_S))
+    log_line "end result=$cw_result reason=$1 duration_s=$cw_dur"
+    telemetry end result="$cw_result" reason="$1" duration_s="$cw_dur"
+    if [ "$cw_result" != revoke-failed ]; then
+        echo "$PROG: break-glass window closed ($1): login $cw_result, directory removed" >&2
+    fi
+    return 0
+}
+
+# --- watchdog ----------------------------------------------------------------
+
+# Closes the window at the limit, or when this script has gone without closing
+# it, then ends the command. Polls rather than sleeping the whole limit, so it
+# also exits within a tick of the window closing normally.
+(
+    trap '' INT HUP
+    deadline=$((START_S + LIMIT_S))
+    while [ -d "$CFG" ] && [ ! -d "$BASE/closing" ]; do
+        if ! kill -0 "$WRAPPER_PID" 2> /dev/null; then
+            close_window wrapper-gone
+            rm -rf "$BASE" 2> /dev/null
+            exit 0
+        fi
+        if [ "$(now_s)" -ge "$deadline" ]; then
+            echo "" >&2
+            echo "$PROG: time limit of ${MINUTES}m reached — closing the window" >&2
+            close_window time-limit
+            wd_child=$(cat "$BASE/child.pid" 2> /dev/null || true)
+            if [ -n "$wd_child" ]; then
+                # HUP first: an interactive shell exits on it and ignores TERM.
+                kill -HUP "$wd_child" 2> /dev/null || true
+                sleep "$TICK"
+                kill -TERM "$wd_child" 2> /dev/null || true
+            fi
+            exit 0
+        fi
+        sleep "$TICK"
+    done
+    exit 0
+) &
+WATCHDOG_PID=$!
+
+finish() { # rc
+    close_window "${SIGNAL:-exit}"
+    [ -z "$WATCHDOG_PID" ] || kill "$WATCHDOG_PID" 2> /dev/null || true
+    fin_result=$(cat "$BASE/result" 2> /dev/null || echo revoke-failed)
+    if [ "$fin_result" = revoke-failed ]; then
+        exit 1
+    fi
+    rm -rf "$BASE"
+    exit "$1"
+}
+
+# A Ctrl-C reaches the foreground command as well, which handles it; this only
+# remembers it, and the window closes when the command returns. An interactive
+# shell ignores Ctrl-C at its prompt, so the window outlives one there, as a
+# terminal user expects. TERM and HUP are deferred by the shell until the
+# command returns too; the watchdog bounds how long that can be.
+trap 'SIGNAL=${SIGNAL:-interrupt}' INT
+trap 'SIGNAL=terminate; finish 143' TERM
+trap 'SIGNAL=hangup; finish 129' HUP
+
+# --- login -------------------------------------------------------------------
+
+log_line "start mode=$MODE limit=${MINUTES}m"
+telemetry start mode="$MODE" duration_s="$LIMIT_S"
+echo "$PROG: opening a break-glass admin window (limit ${MINUTES}m); log: $LOG_FILE" >&2
+
+if [ -n "$ACCOUNT" ]; then
+    gcloud auth login --brief "$ACCOUNT" || { SIGNAL=login-failed; echo "$PROG: login failed" >&2; finish 1; }
+else
+    gcloud auth login --brief || { SIGNAL=login-failed; echo "$PROG: login failed" >&2; finish 1; }
+fi
+WHO=$(gcloud auth list --filter=status:ACTIVE --format='value(account)' 2> /dev/null | head -1)
+[ -n "$WHO" ] || { SIGNAL=login-failed; echo "$PROG: no account is active after the login" >&2; finish 1; }
+WHO=$(safe_account "$WHO")
+log_line "login account=$WHO"
+
+UNTIL=$(date -u -r $((START_S + LIMIT_S)) '+%H:%M UTC' 2> /dev/null ||
+    date -u -d "@$((START_S + LIMIT_S))" '+%H:%M UTC' 2> /dev/null || echo "in ${MINUTES}m")
+{
+    echo ""
+    echo "=================================================================="
+    echo "  BREAK-GLASS: everything run here is $WHO, as admin."
+    echo "  Closes at $UNTIL, or when the $MODE exits; the login is revoked."
+    echo "  No application-default credential: client libraries and"
+    echo "  Terraform do not see this login."
+    echo "=================================================================="
+    echo ""
+} >&2
+
+# --- run ---------------------------------------------------------------------
+
+# Foreground, so the command keeps the terminal and its own Ctrl-C. The
+# exec'ing sh records the pid the command will run as, for the watchdog.
+if [ "$MODE" = command ]; then
+    sh -c 'echo $$ > "$1"; shift; exec "$@"' sh "$BASE/child.pid" "$@"
+else
+    sh -c 'echo $$ > "$1"; shift; exec "$@"' sh "$BASE/child.pid" "${SHELL:-/bin/sh}" -i
+fi
+RC=$?
+finish "$RC"
