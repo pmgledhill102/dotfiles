@@ -7,7 +7,7 @@ command_timeout = 2000
 add_newline = true
 
 # Set the format of the prompt
-format = """${env_var.MACHINE_LABEL}${custom.cloud_prod}$os$username$directory$git_branch$git_status$aws$gcloud$nodejs$golang$julia$python$ruby$rust\
+format = """${env_var.GCP_ADMIN_WINDOW}${custom.break_glass_left}${env_var.MACHINE_LABEL}${custom.cloud_prod}$os$username$directory$git_branch$git_status$aws$gcloud$nodejs$golang$julia$python$ruby$rust\
 $line_break$character"""
 
 # Right Prompt Configuration
@@ -22,6 +22,27 @@ right_format = """$cmd_duration$shell$battery$time"""
 variable = "MACHINE_LABEL"
 format = "[ $env_value ]($style) "
 style = "bold fg:#FFFFFF bg:#C62828"
+
+# A red badge, first in the prompt, while a gcp-admin break-glass window is
+# open: every command here runs as an org admin. gcp-admin exports
+# GCP_ADMIN_WINDOW only inside the window, so nothing renders anywhere else.
+# $env_value is left out on purpose: it is a temp path, and the badge only
+# needs to exist. The window unsets every CLOUDSDK_* variable, so [gcloud] and
+# custom.cloud_prod stay quiet in it and this is the only cue.
+[env_var.GCP_ADMIN_WINDOW]
+variable = "GCP_ADMIN_WINDOW"
+format = "[ ⚠ BREAK-GLASS ]($style) "
+style = "bold fg:#FFFFFF bg:#C62828"
+
+# Minutes until the window closes, beside the badge, from the epoch seconds
+# gcp-admin exports in GCP_ADMIN_UNTIL. It forks a shell per prompt, but only
+# inside the window: `when` is false everywhere else.
+[custom.break_glass_left]
+when = '[ -n "${GCP_ADMIN_UNTIL:-}" ]'
+command = 'echo "$(( (GCP_ADMIN_UNTIL - $(date +%s) + 59) / 60 ))m left"'
+shell = ["sh"]
+format = "[$output]($style) "
+style = "bold fg:#C62828"
 
 [os]
 format = "[$symbol]($style) "
