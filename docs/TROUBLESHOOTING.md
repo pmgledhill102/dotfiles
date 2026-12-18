@@ -277,7 +277,7 @@ cat ~/.zshrc | grep "oh-my-zsh"
 **Symptoms:**
 
 - An API key a script expects is not set
-- `claudeup` skips a server for want of a key
+- `dot claude` skips a server for want of a key
 
 **Diagnosis:**
 
@@ -783,14 +783,14 @@ July 2026):
 
 ### Stale rendered config after a new `[data.*]` key
 
-When `chezmoi update`/`dotup` says "config file template has changed, run
+When `chezmoi update`/`dot up` says "config file template has changed, run
 chezmoi init to regenerate config file" AND a template fails with
 "map has no entry for key X": a new `[data....]` block was added to
 `home/.chezmoi.toml.tmpl` after your local `~/.config/chezmoi/chezmoi.toml`
 was rendered. Fix: `chezmoi init` (no flags) — `promptChoiceOnce` reuses the
 existing `machine_type` answer. (Confirmed with PR #207: `[data.packages.npm]`.)
 
-`dotup` no longer hits this: it runs `chezmoi update --init`, which
+`dot up` no longer hits this: it runs `chezmoi update --init`, which
 regenerates the config before applying (#461). A bare `chezmoi update` or
 `chezmoi apply` still can, so after pulling a change to
 `home/.chezmoi.toml.tmpl` that way, run `chezmoi init` first.
@@ -804,14 +804,14 @@ to exec the `.sh` on Windows and CI fails with "%1 is not a valid Win32
 application" before the script's own platform check can fire. (Confirmed
 with PR #207 — the fix was a 2-line `.chezmoiignore` addition.)
 
-### Two clones: edits don't take effect until `dotup`
+### Two clones: edits don't take effect until `dot up`
 
 This repo exists twice locally: `~/dev/dotfiles` (working clone for
 editing/PRs) and `~/.local/share/chezmoi` (the clone chezmoi reads).
-Edits and merged PRs do NOT reach `$HOME` until `dotup` (`chezmoi update
+Edits and merged PRs do NOT reach `$HOME` until `dot up` (`chezmoi update
 -v`) fetches and applies. If a merged PR "isn't working", this is why.
 
-### `dotup` hangs silently on overwrite prompts
+### `dot up` hangs silently on overwrite prompts
 
 If a managed file has unmanaged local changes, `chezmoi update -v` waits on
 an interactive overwrite prompt in its own terminal — from anywhere else it

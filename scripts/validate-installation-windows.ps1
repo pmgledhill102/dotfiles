@@ -106,7 +106,7 @@ Test-Validation "PowerShell profile uses Starship" {
 }
 
 Test-Validation "PowerShell functions directory deployed" {
-    Test-Path "$HOME\.config\powershell\functions\dotup.ps1"
+    Test-Path "$HOME\.config\powershell\functions\dot.ps1"
 }
 
 # Both halves of the wiring, checked separately. Windows is the one surface
@@ -122,24 +122,24 @@ Test-Validation "Profile loads the functions directory" {
     }
 }
 
-Test-Validation "dotup.ps1 parses and defines dotup" {
-    $fn = "$HOME\.config\powershell\functions\dotup.ps1"
+Test-Validation "dot.ps1 parses and defines dot" {
+    $fn = "$HOME\.config\powershell\functions\dot.ps1"
     if (-not (Test-Path $fn)) { return $false }
     $errs = $null
     [System.Management.Automation.Language.Parser]::ParseFile($fn, [ref]$null, [ref]$errs) | Out-Null
     if ($errs -and $errs.Count -gt 0) { return $false }
-    (Get-Content $fn -Raw) -match 'function\s+dotup'
+    (Get-Content $fn -Raw) -match 'function\s+dot\s'
 }
 
 # The checks above only prove the files are right. Windows reads its profiles
 # from <Documents>, not ~/.config, so also start each shell with its profile
-# and ask whether dotup exists (#467).
+# and ask whether dot exists (#467).
 foreach ($shell in 'pwsh', 'powershell') {
-    Test-Validation "$shell loads the profile and defines dotup" {
+    Test-Validation "$shell loads the profile and defines dot" {
         # throw, not return: Test-Validation passes a false result when
         # $LASTEXITCODE is still 0 from an earlier command.
         if (-not (Get-Command $shell -ErrorAction SilentlyContinue)) { throw "$shell not found" }
-        & $shell -NoLogo -NonInteractive -Command 'if (Get-Command dotup -ErrorAction SilentlyContinue) { exit 0 } else { exit 1 }' | Out-Null
+        & $shell -NoLogo -NonInteractive -Command 'if (Get-Command dot -CommandType Function -ErrorAction SilentlyContinue) { exit 0 } else { exit 1 }' | Out-Null
         $LASTEXITCODE -eq 0
     }
 }

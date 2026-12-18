@@ -15,7 +15,7 @@
 if command -v claude >/dev/null 2>&1; then
 
   # The 'function' keyword stops zsh expanding the alias below when this file
-  # is sourced a second time (dotup does), which would fail with "defining
+  # is sourced a second time (dot up does), which would fail with "defining
   # function based on alias".
   function cq {
     # Exit with Claude's status, not mdcat's, when the answer is rendered.
