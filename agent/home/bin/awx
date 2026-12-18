@@ -1,0 +1,312 @@
+#!/bin/sh
+# awx — AWS access on the owner's machine, in gcx's shape. A help file for now.
+#
+# gcx fronts a credential broker. AWS has no broker yet, and where one should
+# run is undecided, so awx keeps gcx's verbs and prints, for each, the AWS CLI
+# commands to run by hand today. When a broker exists, each page becomes the
+# command it describes, and the muscle memory carries over.
+#
+#   awx | awx help        the overview
+#   awx LEVEL             everyday, sandbox, estate or admin: how to get it today
+#   awx status|use|drop   how to see, switch and sign out
+#   awx account           the profiles in ~/.aws/config, read from the file
+#
+# awx makes no AWS call and changes nothing: not ~/.aws, not the environment.
+# The only file it reads is the AWS config file (AWS_CONFIG_FILE, else
+# ~/.aws/config), for `awx account`. So no account ID is written in here.
+#
+# The pages are marked up a line at a time and rendered by render():
+#
+#   = TEXT    the page title
+#   $ TEXT    a command to copy: indented, and bold on a terminal
+#   ! TEXT    a warning: "Warning:" takes the attention colour
+#   ~ TEXT    a secondary note, dim
+#   > A  B    an overview row: A, an awx command, takes the command colour
+#   TEXT      plain
+#
+# Colour follows docs/style-guide.md ("Terminal output"), from the dotfiles'
+# palette.sh as gcx does: plain when stdout is not a terminal, NO_COLOR is set,
+# TERM is dumb or the palette is missing. A command to copy is bold, never
+# coloured.
+#
+# Exit codes: 0 for a page; 1 when awx account finds no config file; 2 for a
+# usage error.
+
+set -u
+
+PROG=awx
+
+colours() {
+    C_HEAD="" C_CMD="" C_WARN="" C_BOLD="" C_DIM="" C_LABEL="" C_RESET=""
+    [ -t 1 ] && [ -z "${NO_COLOR:-}" ] && [ "${TERM:-}" != dumb ] || return 0
+    co_palette=${DOTFILES_PALETTE:-$HOME/.config/dotfiles/palette.sh}
+    # shellcheck source=/dev/null
+    [ -r "$co_palette" ] && (. "$co_palette") > /dev/null 2>&1 || return 0
+    # shellcheck source=/dev/null
+    . "$co_palette"
+    C_HEAD=${DOT_C_HEAD:-}
+    C_CMD=${DOT_C_CMD:-}
+    C_WARN=${DOT_C_WARN:-}
+    C_BOLD=${DOT_C_BOLD:-}
+    C_DIM=${DOT_C_DIM:-}
+    C_LABEL=${DOT_C_LABEL:-}
+    C_RESET=${DOT_C_RESET:-}
+}
+
+render() {
+    colours
+    while IFS= read -r rl_line; do
+        case "$rl_line" in
+            '= '*) printf '%s%s%s\n' "$C_HEAD" "${rl_line#= }" "$C_RESET" ;;
+            '$ '*) printf '    %s%s%s\n' "$C_BOLD" "${rl_line#\$ }" "$C_RESET" ;;
+            '! '*) printf '  %sWarning:%s %s\n' "$C_WARN" "$C_RESET" "${rl_line#! }" ;;
+            '~ '*) printf '  %s%s%s\n' "$C_DIM" "${rl_line#\~ }" "$C_RESET" ;;
+            '> '*)
+                rl_row=${rl_line#> }
+                rl_cmd=${rl_row%%  *}
+                rl_rest=${rl_row#"$rl_cmd"}
+                printf '  %s%s%s%s\n' "$C_CMD" "$rl_cmd" "$C_RESET" "$rl_rest"
+                ;;
+            *) printf '%s\n' "$rl_line" ;;
+        esac
+    done
+}
+
+page_help() {
+    render <<'PAGE'
+= awx — AWS access on this machine (a help file, for now)
+
+awx prints the AWS CLI commands to run today, under the verbs gcx uses.
+It runs nothing itself: that waits for an AWS credential broker.
+
+> awx everyday         read-only across your organisation, Identity Center
+> awx sandbox          admin in the capped project, with aws login
+> awx estate           the same read-only sign-in, for an investigation
+> awx admin            break-glass admin in the management account
+> awx status           who this terminal is, and what is signed in
+> awx use              switch this terminal to a profile
+> awx drop             sign out of a level
+> awx account          the profiles here, and the account behind each
+
+~ Every AWS command names its profile: no profile is the default, so a tool
+~ that falls back to defaults finds nothing, not the management account.
+PAGE
+}
+
+page_everyday() {
+    render <<'PAGE'
+= awx everyday — read-only across your organisation
+
+One Identity Center sign-in covers every account. It opens a browser on this
+machine:
+$ aws sso login --sso-session <session>
+Then point this terminal at an account other than the management account:
+$ export AWS_PROFILE=<profile>
+$ aws sts get-caller-identity
+
+~ awx account lists the sessions and profiles in your config.
+~ The sign-in lasts as long as the access portal's session, 8h by default.
+! the read-only permission set reads data too: bucket objects and the like.
+! keep to the Regions you use. A sweep of every Region from a new sign-in
+~ looks like an attack, and AWS may treat it as one.
+! never add --use-device-code or --no-browser: approve on this machine.
+PAGE
+}
+
+page_sandbox() {
+    render <<'PAGE'
+= awx sandbox — admin in the capped project
+
+The capped project is an account AWS runs for you, with a monthly spend limit
+and one Region. Sign in to it with your console credentials, in a browser on
+this machine, and choose the project there:
+$ aws login --profile <project-profile>
+$ export AWS_PROFILE=<project-profile>
+$ aws sts get-caller-identity
+
+~ The credentials refresh every 15 minutes, for up to 12 hours.
+~ One Region only. Other Regions, and some services, are refused by policy.
+~ For an agent, add AWS's server for this directory only, naming the profile
+~ and a fixed proxy version, never @latest and never at user scope:
+$ claude mcp add aws-project -s local -e AWS_MCP_PROXY_PROFILES=<project-profile> -- uvx mcp-proxy-for-aws-cli==2.0.1 https://aws-mcp.us-east-1.api.aws/mcp --profile <project-profile>
+
+There is one project, not a pool yet: no lease and no wipe. Tidy what you
+made by hand before you walk away.
+! never aws login --remote: approve on the machine that uses it.
+PAGE
+}
+
+page_estate() {
+    render <<'PAGE'
+= awx estate — read-only across your organisation, for an investigation
+
+Today estate is the same sign-in as everyday: one read-only permission set
+exists. Give the investigation a terminal of its own:
+$ aws sso login --sso-session <session>
+$ export AWS_PROFILE=<profile>
+Organisation-wide reads are made from the management account's profile:
+$ aws organizations list-accounts --profile <management-profile>
+
+! keep to the Regions you use, and read only what the question needs.
+~ The full read-only set reads data: say so before an agent uses it.
+PAGE
+}
+
+page_admin() {
+    render <<'PAGE'
+= awx admin — break-glass admin in the management account
+
+Today that is the management account's IAM user, signed in with aws login.
+Open a throwaway shell first, so the login lands in a temporary cache and
+leaves nothing in ~/.aws/login/cache:
+$ zsh
+$ export AWS_LOGIN_CACHE_DIRECTORY="$(mktemp -d)"
+$ aws login --profile <admin-profile>
+$ export AWS_PROFILE=<admin-profile>
+$ aws sts get-caller-identity
+Do the one thing, then close it all:
+$ aws logout --profile <admin-profile>; rm -rf "$AWS_LOGIN_CACHE_DIRECTORY"; exit
+
+~ The first aws login of a new profile sets it up and asks for a Region.
+~ aws logout clears this machine's copy. The session AWS issued lasts until it
+~ expires, so keep the window short.
+! never start an agent in this shell, and never make this profile the default.
+PAGE
+}
+
+page_status() {
+    render <<'PAGE'
+= awx status — who this terminal is
+
+$ echo "${AWS_PROFILE:-no profile}"
+$ aws sts get-caller-identity
+$ aws configure list
+~ The first is this terminal's profile, the second who AWS says you are, the
+~ third where each setting came from: an AWS_* variable outranks the profile.
+PAGE
+}
+
+page_use() {
+    render <<'PAGE'
+= awx use — switch this terminal
+
+$ export AWS_PROFILE=<profile>
+Back to no profile, so every command has to name one:
+$ unset AWS_PROFILE
+~ Only this terminal changes. awx account lists the profiles.
+PAGE
+}
+
+page_drop() {
+    render <<'PAGE'
+= awx drop — sign out
+
+everyday and estate, the Identity Center sign-in:
+$ aws sso logout
+~ That signs out every Identity Center session on this machine.
+sandbox, or any one aws login profile:
+$ aws logout --profile <profile>
+Everything signed in with aws login:
+$ aws logout --all
+PAGE
+}
+
+# config_file names the AWS CLI's config file, as the CLI resolves it.
+config_file() {
+    printf '%s\n' "${AWS_CONFIG_FILE:-$HOME/.aws/config}"
+}
+
+# account_rows prints one tab-separated row per sso-session and profile in the
+# config file: kind, name, account, role or user, region. The account of an
+# aws login profile is read from its login_session ARN. No value but these
+# five is printed, so a key nobody thought of cannot leak.
+account_rows() { # file
+    awk '
+        function flush() {
+            if (name == "") return
+            if (kind == "sso-session") {
+                printf "session\t%s\t\t\t%s\n", name, sreg
+            } else {
+                k = "other"
+                if (acct != "") k = "sso"
+                else if (login != "") {
+                    k = "login"
+                    if (match(login, /::[0-9]+:/)) acct = substr(login, RSTART + 2, RLENGTH - 3)
+                    n = split(login, parts, "/")
+                    if (login ~ /:assumed-role\//) role = parts[2]
+                    else if (n > 1) role = parts[n]
+                }
+                printf "%s\t%s\t%s\t%s\t%s\n", k, name, acct, role, reg
+            }
+        }
+        function value(line) { sub(/^[^=]*=[ \t]*/, "", line); sub(/[ \t]+$/, "", line); return line }
+        /^[ \t]*[#;]/ { next }
+        /^[ \t]*\[/ {
+            flush()
+            name = ""; kind = ""; acct = ""; role = ""; reg = ""; sreg = ""; login = ""
+            h = $0
+            gsub(/^[ \t]*\[[ \t]*|[ \t]*\][ \t]*$/, "", h)
+            if (h ~ /^profile[ \t]+/) { kind = "profile"; sub(/^profile[ \t]+/, "", h) }
+            else if (h ~ /^sso-session[ \t]+/) { kind = "sso-session"; sub(/^sso-session[ \t]+/, "", h) }
+            else if (h == "default") kind = "profile"
+            else { kind = "" ; h = "" }
+            name = h
+            next
+        }
+        /^[ \t]*sso_account_id[ \t]*=/ { acct = value($0); next }
+        /^[ \t]*sso_role_name[ \t]*=/ { role = value($0); next }
+        /^[ \t]*login_session[ \t]*=/ { login = value($0); next }
+        /^[ \t]*sso_region[ \t]*=/ { sreg = value($0); next }
+        /^[ \t]*region[ \t]*=/ { reg = value($0); next }
+        END { flush() }
+    ' "$1"
+}
+
+page_account() {
+    pa_file=$(config_file)
+    colours
+    printf '%sawx account — the profiles in %s%s\n\n' "$C_HEAD" "$pa_file" "$C_RESET"
+    if [ ! -r "$pa_file" ]; then
+        echo "no AWS config file at $pa_file: aws configure sso, or aws login --profile NAME, makes one" >&2
+        return 1
+    fi
+    pa_rows=$(account_rows "$pa_file")
+    if [ -z "$pa_rows" ]; then
+        printf '  %snone yet%s\n' "$C_DIM" "$C_RESET"
+        return 0
+    fi
+    pa_tab=$(printf '\t')
+    printf '%s\n' "$pa_rows" | awk -F"$pa_tab" \
+        -v lab="$C_LABEL" -v cmd="$C_CMD" -v dim="$C_DIM" -v rst="$C_RESET" -v now="${AWS_PROFILE:-}" '
+        { for (i = 1; i <= 5; i++) f[NR, i] = $i
+          if (length($2) > w) w = length($2)
+          if (length($3) > wa) wa = length($3)
+          if (length($4) > wr) wr = length($4) }
+        END {
+            if (wa < 7) wa = 7
+            if (wr < 4) wr = 4
+            printf "  %s%-1s %-7s  %-" w "s  %-" wa "s  %-" wr "s  %s%s\n", dim, "", "kind", "name", "account", "role", "region", rst
+            for (r = 1; r <= NR; r++) {
+                mark = (f[r, 2] == now && f[r, 1] != "session") ? ">" : " "
+                printf "  %s %s%-7s%s  %s%-" w "s%s  %-" wa "s  %-" wr "s  %s\n", mark, lab, f[r, 1], rst, \
+                    cmd, f[r, 2], rst, (f[r, 3] == "" ? "-" : f[r, 3]), (f[r, 4] == "" ? "-" : f[r, 4]), \
+                    (f[r, 5] == "" ? "-" : f[r, 5])
+            }
+        }'
+    printf '\n  %s> is this terminal (AWS_PROFILE). sso profiles share their session'"'"'s sign-in;\n  login profiles sign in one by one with aws login.%s\n' "$C_DIM" "$C_RESET"
+}
+
+usage_error() { # message
+    echo "$PROG: $1" >&2
+    page_help >&2
+    exit 2
+}
+
+case "${1:-help}" in
+    help | -h | --help) page=help ;;
+    everyday | sandbox | estate | admin | status | use | drop | account) page=$1 ;;
+    *) usage_error "unknown command: $1" ;;
+esac
+[ $# -le 1 ] || usage_error "awx is a help file for now: '$PROG $page' takes no arguments"
+
+"page_$page"
