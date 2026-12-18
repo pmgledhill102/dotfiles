@@ -1,25 +1,36 @@
 #!/bin/sh
 # gcx — one short command for GCP access on the owner's machine.
 #
-# A dispatcher over gcp-credentials (the broker's everyday tier) and gcp-admin
+# A dispatcher over gcp-credentials (the broker's grants) and gcp-admin
 # (break-glass). It holds no credential logic of its own: every subcommand is
-# one call to one of those helpers, or a gcloud config read or write on the
-# everyday configuration. Run with no arguments it prints status, then help.
+# one call to one of those helpers, a gcloud config read or write, or a read of
+# a grant file's expiry and project, which hold no secret.
+#
+# Each level of access is a subcommand of its own name:
+#
+#   gcx everyday   read the org, owner on every sandbox; every terminal
+#   gcx sandbox    owner on this repo's sandbox project (the broker creates
+#                  it on the same approval when the repo has none); this
+#                  terminal only
+#   gcx estate     read-only across the org; this terminal only
+#   gcx admin      break-glass admin window (gcp-admin)
 #
 #   gcx                          status, then help
 #   gcx status                   status only
-#   gcx login [--ttl D] [--purpose TEXT]
-#                                get the everyday grant, waiting for approval
-#   gcx project [ID | --clear]   pick (fzf), set or clear the everyday default
-#                                project; with no terminal or no fzf, show it
-#   gcx use [NAME | --clear]     the gcloud configuration for this terminal only.
-#                                It changes the shell's environment, so the zsh
-#                                function the dotfiles install runs it, calling
-#                                `gcx use-name` here to pick and check the name
-#   gcx admin [MINUTES] [ARG...] break-glass admin window (gcp-admin)
-#   gcx logout                   revoke the everyday grant
+#   gcx use [LEVEL|NAME|--clear] switch this terminal (fzf picker with none)
+#   gcx drop [LEVEL|--all]       revoke a level (picker with none)
+#   gcx project [ID | --clear]   everyday's default project, every terminal
 #   gcx completion zsh           print a zsh completion function
 #   gcx help                     help
+#
+# A level already held is not asked for again: the command switches the
+# terminal and says how long is left. --force asks again.
+#
+# A script cannot change its caller's environment, so switching a terminal
+# goes through the zsh function the dotfiles install: it runs every
+# subcommand with GCX_EXPORT_FILE naming a temp file, and applies what gcx
+# writes there, `set NAME` or `clear`, to CLOUDSDK_ACTIVE_CONFIG_NAME. Without
+# that variable gcx prints the export line to run instead.
 #
 # Exit codes: the called helper's own; 0 for bare gcx and help; 2 for a usage
 # error.
@@ -29,9 +40,13 @@ set -u
 PROG=gcx
 HERE=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 
-# Must match EVERYDAY_GCLOUD_CONFIG in gcp-credentials.
+# Must match the *_GCLOUD_CONFIG names and CB_HOME in gcp-credentials.
 EVERYDAY_CONFIG=agent-broker-everyday
-DEFAULT_PURPOSE="everyday GCP work (gcx login)"
+SANDBOX_CONFIG=agent-broker
+ESTATE_CONFIG=agent-broker-estate
+CB_HOME="${CREDENTIAL_BROKER_HOME:-$HOME/.config/claude/credential-broker}"
+LEVELS="everyday sandbox estate"
+
 
 die() { # rc message
     rc=$1
@@ -78,19 +93,27 @@ help_plain() {
 gcx — GCP access on this machine
 
   gcx                          status, then this help
-  gcx status                   grant, token, refresh and gcloud state
-  gcx login [--ttl D]          get the day's grant (1h-24h, default 24h) and
-                               wait for approval
-  gcx project [ID | --clear]   pick, set or clear the default project for
-                               every terminal, so gcloud needs no --project
-  gcx use [NAME | --clear]     pick the gcloud configuration for this
-                               terminal only
+  gcx status                   what you hold, and this terminal's gcloud
+
+  gcx everyday [--ttl D]       read the org, owner on every sandbox; every
+                               terminal (1h-24h, default 24h)
+  gcx sandbox [--ttl D]        owner on this repo's sandbox, created if it has
+                               none; this terminal (24h-7d, default 24h)
+  gcx estate [--ttl D]         read-only across the org; this terminal
+                               (1h-24h, default 4h)
   gcx admin [MINUTES] [-- CMD] break-glass admin login, with app creds;
                                exit or Ctrl-D closes and revokes it
                                (default 30 minutes, at most 120)
-  gcx logout                   revoke the day's grant
+
+  gcx use [LEVEL | --clear]    switch this terminal to a level or a gcloud
+                               configuration; a picker with no argument
+  gcx drop [LEVEL | --all]     revoke a level; a picker with no argument
+  gcx project [ID | --clear]   everyday's default project, for every terminal
+
   gcx completion zsh           zsh completion: eval "$(gcx completion zsh)"
   gcx help                     this help
+
+  Levels take --purpose TEXT and --force; sandbox takes --project ID.
 HELP
 }
 
@@ -151,7 +174,7 @@ project_line() {
         return 0
     fi
     if ! everyday_config_exists; then
-        echo "$pl_label ${pl_dim}none (no $EVERYDAY_CONFIG configuration yet: gcx login, or gcx project ID)$pl_reset"
+        echo "$pl_label ${pl_dim}none (no $EVERYDAY_CONFIG configuration yet: gcx everyday, or gcx project ID)$pl_reset"
     else
         pl_project=$(everyday_project)
         if [ -n "$pl_project" ]; then
@@ -162,7 +185,11 @@ project_line() {
     fi
     if [ -n "${CLOUDSDK_ACTIVE_CONFIG_NAME:-}" ] &&
         [ "$CLOUDSDK_ACTIVE_CONFIG_NAME" != "$EVERYDAY_CONFIG" ]; then
-        echo "          $pl_warn${pl_mark}this terminal uses '$CLOUDSDK_ACTIVE_CONFIG_NAME' (CLOUDSDK_ACTIVE_CONFIG_NAME), not $EVERYDAY_CONFIG; gcx use --clear$pl_reset"
+        if pl_level=$(config_level "$CLOUDSDK_ACTIVE_CONFIG_NAME"); then
+            echo "${C_LABEL}terminal$C_RESET$C_DIM:$C_RESET $C_BOLD$pl_level$C_RESET $pl_dim($(level_desc "$pl_level"); other terminals are on everyday; gcx use --clear)$pl_reset"
+        else
+            echo "          $pl_warn${pl_mark}this terminal uses '$CLOUDSDK_ACTIVE_CONFIG_NAME' (CLOUDSDK_ACTIVE_CONFIG_NAME), not $EVERYDAY_CONFIG; gcx use --clear$pl_reset"
+        fi
     fi
     return 0
 }
@@ -205,19 +232,7 @@ cmd_status() {
     return "$cs_rc"
 }
 
-cmd_login() {
-    cl_has_purpose=0
-    for cl_arg in "$@"; do
-        case "$cl_arg" in
-            --purpose | --purpose=*) cl_has_purpose=1 ;;
-        esac
-    done
-    cl_bin=$(helper gcp-credentials)
-    if [ "$cl_has_purpose" -eq 1 ]; then
-        exec "$cl_bin" request --tier everyday --wait "$@"
-    fi
-    exec "$cl_bin" request --tier everyday --wait --purpose "$DEFAULT_PURPOSE" "$@"
-}
+
 
 # A GCP project id: 6-30 characters, lowercase letters, digits and hyphens,
 # starting with a letter and not ending with a hyphen.
@@ -259,7 +274,7 @@ cmd_project() {
 
     valid_project_id "$1" || die 2 "not a GCP project id: $1"
 
-    # Created here when gcx project comes before the first gcx login, so the
+    # Created here when gcx project comes before the first gcx everyday, so the
     # project is waiting when the grant arrives. gcp-credentials finds the
     # configuration already there and keeps a project it did not set.
     if ! everyday_config_exists; then
@@ -284,7 +299,7 @@ can_pick() {
 pick_project() {
     pp_list=$(CLOUDSDK_ACTIVE_CONFIG_NAME="$EVERYDAY_CONFIG"         gcloud projects list --format='value(projectId,name)' --sort-by=projectId 2> /dev/null) || pp_list=""
     if [ -z "$pp_list" ]; then
-        echo "$PROG: could not list projects (gcx login first, or pass an id: gcx project ID)" >&2
+        echo "$PROG: could not list projects (gcx everyday first, or pass an id: gcx project ID)" >&2
         return 1
     fi
     pp_now=$(everyday_config_exists && everyday_project)
@@ -297,14 +312,14 @@ pick_project() {
 }
 
 # cmd_use_name picks or checks a gcloud configuration and prints its name, for
-# the zsh function behind `gcx use`, which exports it: a script cannot change
-# the environment of the shell that ran it.
+# a dotfiles gcx function older than GCX_EXPORT_FILE, which exports it itself.
+# Remove once that function is gone everywhere.
 cmd_use_name() {
     [ $# -le 1 ] || usage_error "use takes one configuration name, or --clear"
     have_gcloud || die 1 "gcloud is not installed"
     un_names=$(gcloud config configurations list --format='value(name)' 2> /dev/null)
     [ -n "$un_names" ] ||
-        die 1 "no gcloud configurations yet: gcx login creates $EVERYDAY_CONFIG"
+        die 1 "no gcloud configurations yet: gcx everyday creates $EVERYDAY_CONFIG"
     if [ $# -eq 0 ]; then
         if can_pick; then
             printf '%s\n' "$un_names" |
@@ -331,44 +346,371 @@ cmd_admin() {
     exec "$ca_bin" --minutes "$ca_minutes" "$@"
 }
 
-cmd_logout() {
-    [ $# -eq 0 ] || usage_error "logout takes no arguments"
-    exec "$(helper gcp-credentials)" revoke --tier everyday
+
+# --- levels ------------------------------------------------------------------
+
+is_level() { # word
+    case "$1" in everyday | sandbox | estate) return 0 ;; esac
+    return 1
+}
+
+level_tier() { # level
+    case "$1" in
+        everyday) echo everyday ;;
+        sandbox) echo sandbox ;;
+        estate) echo readonly-estate ;;
+    esac
+}
+
+level_config() { # level
+    case "$1" in
+        everyday) echo "$EVERYDAY_CONFIG" ;;
+        sandbox) echo "$SANDBOX_CONFIG" ;;
+        estate) echo "$ESTATE_CONFIG" ;;
+    esac
+}
+
+# config_level names the level a gcloud configuration belongs to, or fails.
+config_level() { # config
+    case "$1" in
+        "$EVERYDAY_CONFIG") echo everyday ;;
+        "$SANDBOX_CONFIG") echo sandbox ;;
+        "$ESTATE_CONFIG") echo estate ;;
+        *) return 1 ;;
+    esac
+}
+
+level_desc() { # level
+    case "$1" in
+        everyday) echo "owner on sandboxes, read the org" ;;
+        sandbox) echo "owner on a repo's sandbox" ;;
+        estate) echo "read-only across the org" ;;
+    esac
+}
+
+# The grant file gcp-credentials keeps per tier. gcx reads only its expiry and
+# project, neither of them secret.
+level_grant_file() { # level
+    case "$1" in
+        everyday) echo "$CB_HOME/grant-everyday.json" ;;
+        sandbox) echo "$CB_HOME/grant.json" ;;
+        estate) echo "$CB_HOME/grant-readonly-estate.json" ;;
+    esac
+}
+
+# The same two spellings as gcp-credentials' rfc3339_to_epoch: BSD, then GNU.
+rfc3339_to_epoch() {
+    date -u -j -f '%Y-%m-%dT%H:%M:%SZ' "$1" '+%s' 2> /dev/null ||
+        date -u -d "$1" '+%s' 2> /dev/null ||
+        echo ""
+}
+
+# level_left prints the seconds a level's grant has left, and fails when there
+# is no live grant.
+level_left() { # level
+    ll_file=$(level_grant_file "$1")
+    [ -f "$ll_file" ] || return 1
+    ll_exp=$(jq -r '.grant_expires_at // ""' < "$ll_file" 2> /dev/null) || return 1
+    ll_epoch=$(rfc3339_to_epoch "$ll_exp")
+    [ -n "$ll_epoch" ] || return 1
+    ll_s=$((ll_epoch - $(date -u +%s)))
+    [ "$ll_s" -gt 0 ] || return 1
+    echo "$ll_s"
+}
+
+# level_project prints the project a level works in, or nothing.
+level_project() { # level
+    case "$1" in
+        sandbox) jq -r '.project // ""' < "$(level_grant_file sandbox)" 2> /dev/null || true ;;
+        everyday) everyday_config_exists && everyday_project ;;
+    esac
+    return 0
+}
+
+humanise() { # seconds
+    hu_d=$(($1 / 86400))
+    hu_h=$((($1 % 86400) / 3600))
+    hu_m=$((($1 % 3600) / 60))
+    if [ "$hu_d" -gt 0 ]; then
+        echo "${hu_d}d ${hu_h}h"
+    elif [ "$hu_h" -gt 0 ]; then
+        echo "${hu_h}h ${hu_m}m"
+    else
+        echo "${hu_m}m"
+    fi
+}
+
+# --- this terminal -----------------------------------------------------------
+
+# switch_terminal hands the zsh function a configuration to export, or prints
+# the export line where there is no function to do it.
+switch_terminal() { # config what
+    if [ -n "${GCX_EXPORT_FILE:-}" ]; then
+        printf 'set %s\n' "$1" > "$GCX_EXPORT_FILE"
+        echo "this terminal: $2"
+    else
+        echo "this terminal: $2. Run this to switch it (the dotfiles' gcx function does it for you):"
+        echo "  export CLOUDSDK_ACTIVE_CONFIG_NAME=$1"
+    fi
+}
+
+clear_terminal() { # why
+    if [ -n "${GCX_EXPORT_FILE:-}" ]; then
+        echo clear > "$GCX_EXPORT_FILE"
+        echo "this terminal: $1"
+    else
+        echo "this terminal: $1. Run: unset CLOUDSDK_ACTIVE_CONFIG_NAME"
+    fi
+}
+
+# switch_to_level points this terminal at a level, except everyday, which is
+# the machine default already and needs nothing but a pinned terminal cleared.
+switch_to_level() { # level
+    if [ "$1" = everyday ]; then
+        if [ -n "${CLOUDSDK_ACTIVE_CONFIG_NAME:-}" ] &&
+            [ "$CLOUDSDK_ACTIVE_CONFIG_NAME" != "$EVERYDAY_CONFIG" ]; then
+            clear_terminal "back on everyday, the machine default"
+        fi
+        return 0
+    fi
+    switch_terminal "$(level_config "$1")" "$1 ($(level_desc "$1")); other terminals are unchanged"
+}
+
+# --- asking for a level ------------------------------------------------------
+
+# origin_name prints the repo name of this directory's git origin, or fails.
+origin_name() {
+    on_url=$(git remote get-url origin 2> /dev/null) || return 1
+    [ -n "$on_url" ] || return 1
+    on_name=${on_url##*/}
+    on_name=${on_name##*:}
+    printf '%s\n' "${on_name%.git}"
+}
+
+cmd_level() { # level [option...]
+    cv_level=$1
+    shift
+    cv_force=0 cv_ttl="" cv_purpose="" cv_project=""
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --force) cv_force=1; shift ;;
+            --ttl) [ $# -ge 2 ] || usage_error "--ttl takes a duration"; cv_ttl=$2; shift 2 ;;
+            --purpose) [ $# -ge 2 ] || usage_error "--purpose takes text"; cv_purpose=$2; shift 2 ;;
+            --project)
+                [ "$cv_level" = sandbox ] || usage_error "only sandbox takes --project: $cv_level is not scoped to a project"
+                [ $# -ge 2 ] || usage_error "--project takes a project id"
+                valid_project_id "$2" || die 2 "not a GCP project id: $2"
+                cv_project=$2
+                shift 2
+                ;;
+            *) usage_error "$cv_level: unknown option: $1" ;;
+        esac
+    done
+
+    cv_repo=""
+    if [ "$cv_level" = sandbox ] && [ -z "$cv_project" ]; then
+        cv_repo=$(origin_name) ||
+            die 2 "sandbox: not in a git repo with an origin remote. Run it from the repo, or pass --project ID"
+    fi
+
+    # A held level costs no approval: switch to it. A sandbox held for another
+    # project than the one named is not the level asked for.
+    if [ "$cv_force" -eq 0 ] && cv_left=$(level_left "$cv_level"); then
+        cv_held=$(level_project "$cv_level")
+        if [ -z "$cv_project" ] || [ "$cv_project" = "$cv_held" ]; then
+            echo "$cv_level already held${cv_held:+ for $cv_held}, $(humanise "$cv_left") left (--force asks again)"
+            switch_to_level "$cv_level"
+            return 0
+        fi
+        cv_force=1
+    fi
+
+    if [ -z "$cv_purpose" ]; then
+        case "$cv_level" in
+            everyday) cv_purpose="everyday GCP work (gcx everyday)" ;;
+            sandbox) cv_purpose="sandbox work on ${cv_repo:-$cv_project} (gcx sandbox)" ;;
+            estate) cv_purpose="read-only investigation (gcx estate)" ;;
+        esac
+    fi
+
+    set -- request --tier "$(level_tier "$cv_level")" --wait --purpose "$cv_purpose"
+    [ -z "$cv_ttl" ] || set -- "$@" --ttl "$cv_ttl"
+    [ -z "$cv_project" ] || set -- "$@" --project "$cv_project"
+    # Only everyday moves every terminal; the others are this terminal's.
+    [ "$cv_level" = everyday ] || set -- "$@" --no-activate
+    [ "$cv_force" -eq 0 ] || set -- "$@" --force
+    "$(helper gcp-credentials)" "$@" || return
+    switch_to_level "$cv_level"
+}
+
+# --- use ---------------------------------------------------------------------
+
+# use_rows prints the picker's rows: a key, a tab, then what is shown. Levels
+# held come first, then gcloud's own configurations, then levels not held.
+use_rows() {
+    gcx_colours
+    ur_tab=$(printf '\t')
+    ur_now=${CLOUDSDK_ACTIVE_CONFIG_NAME:-}
+    ur_missing=""
+    for ur_l in $LEVELS; do
+        if ur_left=$(level_left "$ur_l"); then
+            ur_mark=" "
+            [ "$ur_now" = "$(level_config "$ur_l")" ] && ur_mark=">"
+            ur_note=""
+            [ "$ur_l" = everyday ] && ur_note="machine default"
+            ur_p=$(level_project "$ur_l")
+            printf 'level:%s%s%s %-12s %-34s %-24s %-9s %s\n' "$ur_l" "$ur_tab" "$ur_mark" "$ur_l" \
+                "$(level_desc "$ur_l")" "${ur_p:-—}" "$(humanise "$ur_left")" "$C_DIM$ur_note$C_RESET"
+        else
+            ur_missing="$ur_missing $ur_l"
+        fi
+    done
+    have_gcloud &&
+        gcloud config configurations list --format='value(name,properties.core.account,properties.core.project)' 2> /dev/null |
+        while IFS="$ur_tab" read -r ur_name ur_acct ur_proj; do
+            [ -n "$ur_name" ] || continue
+            config_level "$ur_name" > /dev/null && continue
+            ur_mark=" "
+            [ "$ur_now" = "$ur_name" ] && ur_mark=">"
+            printf 'config:%s%s%s %-12s %-34s %-24s %-9s %s\n' "$ur_name" "$ur_tab" "$ur_mark" "$ur_name" \
+                "${ur_acct:-no account}" "${ur_proj:-—}" "" "${C_DIM}gcloud config$C_RESET"
+        done
+    printf 'clear:%s  %-12s %s\n' "$ur_tab" "default" "${C_DIM}the machine-wide gcloud configuration$C_RESET"
+    for ur_l in $ur_missing; do
+        printf 'level:%s%s  %s%-12s not held: picking it runs gcx %s%s\n' "$ur_l" "$ur_tab" "$C_DIM" "$ur_l" "$ur_l" "$C_RESET"
+    done
+}
+
+cmd_use() {
+    [ $# -le 1 ] || usage_error "use takes one level or configuration name, or --clear"
+    if [ $# -eq 0 ]; then
+        if ! can_pick; then
+            use_rows | cut -f2-
+            die 2 "pick one: gcx use LEVEL, or gcx use NAME"
+        fi
+        us_line=$(use_rows | fzf --ansi --delimiter="$(printf '\t')" --with-nth=2.. \
+            --prompt='switch this terminal> ' --height=40% --reverse \
+            --header="now: ${CLOUDSDK_ACTIVE_CONFIG_NAME:-the machine default}  (this terminal only; Esc keeps it)") ||
+            return 0
+        set -- "${us_line%%"$(printf '\t')"*}"
+        case "$1" in
+            level:*) set -- "${1#level:}" ;;
+            config:*) set -- "${1#config:}" ;;
+            clear:) set -- --clear ;;
+        esac
+    fi
+    if [ "$1" = --clear ]; then
+        clear_terminal "back to the machine-wide gcloud configuration"
+        return 0
+    fi
+    if is_level "$1"; then
+        level_left "$1" > /dev/null || {
+            echo "$1 is not held: asking for it"
+            cmd_level "$1"
+            return
+        }
+        if [ "$1" = everyday ]; then
+            switch_terminal "$EVERYDAY_CONFIG" "everyday ($(level_desc everyday))"
+        else
+            switch_to_level "$1"
+        fi
+        return 0
+    fi
+    have_gcloud || die 1 "gcloud is not installed"
+    gcloud config configurations list --format='value(name)' 2> /dev/null | grep -qxF -- "$1" ||
+        die 1 "no level or gcloud configuration named '$1' (gcx use with no name lists them)"
+    switch_terminal "$1" "gcloud configuration '$1'"
+}
+
+# --- drop --------------------------------------------------------------------
+
+drop_level() { # level
+    [ -f "$(level_grant_file "$1")" ] || {
+        echo "no $1 grant on this machine: nothing to drop"
+        return 0
+    }
+    "$(helper gcp-credentials)" revoke --tier "$(level_tier "$1")" || return
+    if [ "${CLOUDSDK_ACTIVE_CONFIG_NAME:-}" = "$(level_config "$1")" ]; then
+        clear_terminal "$1 is gone, so back to the machine-wide gcloud configuration"
+    fi
+}
+
+cmd_drop() {
+    [ $# -le 1 ] || usage_error "drop takes one level, or --all"
+    if [ $# -eq 0 ]; then
+        dr_held=""
+        for dr_l in $LEVELS; do
+            [ -f "$(level_grant_file "$dr_l")" ] && dr_held="$dr_held $dr_l"
+        done
+        [ -n "$dr_held" ] || {
+            echo "no grants on this machine: nothing to drop"
+            return 0
+        }
+        can_pick || die 2 "drop which? gcx drop LEVEL, one of:$dr_held (or --all)"
+        dr_pick=$(for dr_l in $dr_held; do
+            if dr_s=$(level_left "$dr_l"); then dr_left=$(humanise "$dr_s"); else dr_left=expired; fi
+            printf '%-9s %-34s %s\n' "$dr_l" "$(level_desc "$dr_l")" "$dr_left"
+        done | fzf --prompt='revoke> ' --height=40% --reverse --header='revoked at the broker; Esc drops nothing') ||
+            return 0
+        set -- "${dr_pick%% *}"
+    fi
+    if [ "$1" = --all ]; then
+        dr_rc=0
+        for dr_l in $LEVELS; do
+            [ -f "$(level_grant_file "$dr_l")" ] || continue
+            drop_level "$dr_l" || dr_rc=$?
+        done
+        return "$dr_rc"
+    fi
+    is_level "$1" || usage_error "drop: not a level: $1 (everyday, sandbox or estate; admin closes with its shell)"
+    drop_level "$1"
 }
 
 completion_zsh() {
     cat <<'ZSH'
 #compdef gcx
 _gcx() {
-  local -a subcommands
+  local -a subcommands levels level_opts
   subcommands=(
-    'status:grant, token, refresh and gcloud state'
-    'login:get the day'"'"'s grant and wait for approval'
-    'project:pick, set or clear the default project'
-    'use:pick the gcloud configuration for this terminal'
+    'status:what you hold, and this terminal'"'"'s gcloud'
+    'everyday:read the org, owner on every sandbox; every terminal'
+    'sandbox:owner on this repo'"'"'s sandbox; this terminal'
+    'estate:read-only across the org; this terminal'
     'admin:break-glass admin login, revoked on exit'
-    'logout:revoke the day'"'"'s grant'
+    'use:switch this terminal to a level or configuration'
+    'drop:revoke a level'
+    'project:everyday'"'"'s default project, every terminal'
     'completion:print shell completion'
     'help:show help'
+  )
+  levels=(everyday sandbox estate)
+  level_opts=(
+    '--ttl[grant length]:duration:(1h 4h 8h 12h 24h 3d 7d)'
+    '--purpose[why the access is needed]:purpose:'
+    '--force[ask again even when held]'
   )
   if (( CURRENT == 2 )); then
     _describe -t commands 'gcx subcommand' subcommands
     return
   fi
   case "${words[2]}" in
-    login)
-      _arguments -s \
-        '--ttl[grant length, 1h to 24h]:duration:(1h 4h 8h 12h 24h)' \
-        '--purpose[why the access is needed]:purpose:'
+    everyday|estate)
+      _arguments -s $level_opts
       ;;
-    project)
-      (( CURRENT == 3 )) && compadd -- --clear
+    sandbox)
+      _arguments -s $level_opts '--project[an explicit sandbox project]:project id:'
       ;;
     use)
       if (( CURRENT == 3 )); then
-        compadd -- --clear
+        compadd -- --clear $levels
         compadd -- ${(f)"$(gcloud config configurations list --format='value(name)' 2>/dev/null)"}
       fi
+      ;;
+    drop)
+      (( CURRENT == 3 )) && compadd -- --all $levels
+      ;;
+    project)
+      (( CURRENT == 3 )) && compadd -- --clear
       ;;
     admin)
       if (( CURRENT == 3 )); then
@@ -402,12 +744,15 @@ case "$sub" in
         [ $# -eq 0 ] || usage_error "status takes no arguments"
         cmd_status
         ;;
-    login) cmd_login "$@" ;;
-    project) cmd_project "$@" ;;
-    use) die 2 "use changes this terminal's environment, so it runs from the zsh function the dotfiles install; elsewhere: export CLOUDSDK_ACTIVE_CONFIG_NAME=NAME" ;;
-    use-name) cmd_use_name "$@" ;;
+    everyday | sandbox | estate) cmd_level "$sub" "$@" ;;
     admin) cmd_admin "$@" ;;
-    logout) cmd_logout "$@" ;;
+    use) cmd_use "$@" ;;
+    drop) cmd_drop "$@" ;;
+    project) cmd_project "$@" ;;
+    # Kept for one release, for a dotfiles gcx function older than `drop`.
+    use-name) cmd_use_name "$@" ;;
+    login) die 2 "gcx login is now gcx everyday" ;;
+    logout) die 2 "gcx logout is now gcx drop everyday" ;;
     completion)
         [ "${1:-}" = zsh ] && [ $# -eq 1 ] || usage_error "completion supports zsh only: gcx completion zsh"
         completion_zsh

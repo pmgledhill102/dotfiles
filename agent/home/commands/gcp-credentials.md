@@ -710,15 +710,28 @@ retry. Inside the window, `gcx` status leads with a BREAK-GLASS block. Start
 and end go to `break-glass.log` beside the broker client's state and to
 telemetry. The human runs it, never an agent: the login is a browser flow.
 
-**`gcx` is the short form of all of this**, for the owner at a terminal:
+**`gcx` is the short form of all of this**, for the owner at a terminal. Each
+level of access is a subcommand of its own name:
 
 ```sh
 gcx                      # status, then help
-gcx login [--ttl 8h]     # the everyday grant: request --tier everyday --wait
-gcx project sb-foo-1234  # a default project on agent-broker-everyday
+gcx everyday [--ttl 8h]  # request --tier everyday --wait; every terminal
+gcx sandbox              # request --tier sandbox --wait --no-activate, from
+                         # this repo's origin; this terminal only
+gcx estate               # request --tier readonly-estate --wait --no-activate;
+                         # this terminal only
 gcx admin 10             # gcp-admin --minutes 10
-gcx logout               # revoke --tier everyday
+gcx use [LEVEL|NAME]     # switch this terminal; a picker with descriptions
+gcx drop [LEVEL|--all]   # revoke --tier T; clears a terminal on that level
+gcx project sb-foo-1234  # everyday's default project, on agent-broker-everyday
 ```
+
+A level already held is not asked for again: the command switches the terminal
+and says how long is left, and `--force` asks again. Only everyday is
+activated machine-wide; sandbox and estate set `CLOUDSDK_ACTIVE_CONFIG_NAME` in
+the terminal that asked, through the dotfiles' zsh function, which runs gcx
+with `GCX_EXPORT_FILE` and applies the `set NAME` or `clear` gcx writes there.
+Without that function gcx prints the `export` line instead.
 
 A project set with `gcx project` survives the next grant: the helper clears
 the configuration's project only when it is the broker's home project. Where
