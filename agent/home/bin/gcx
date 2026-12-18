@@ -1,0 +1,259 @@
+#!/bin/sh
+# gcx — one short command for GCP access on the owner's machine.
+#
+# A dispatcher over gcp-credentials (the broker's everyday tier) and gcp-admin
+# (break-glass). It holds no credential logic of its own: every subcommand is
+# one call to one of those helpers, or a gcloud config read or write on the
+# everyday configuration. Run with no arguments it prints status, then help.
+#
+#   gcx                          status, then help
+#   gcx status                   status only
+#   gcx login [--ttl D] [--purpose TEXT]
+#                                get the everyday grant, waiting for approval
+#   gcx project [ID | --clear]   show, set or clear the everyday default project
+#   gcx admin [MINUTES] [ARG...] break-glass admin window (gcp-admin)
+#   gcx logout                   revoke the everyday grant
+#   gcx completion zsh           print a zsh completion function
+#   gcx help                     help
+#
+# Exit codes: the called helper's own; 0 for bare gcx and help; 2 for a usage
+# error.
+
+set -u
+
+PROG=gcx
+HERE=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+
+# Must match EVERYDAY_GCLOUD_CONFIG in gcp-credentials.
+EVERYDAY_CONFIG=agent-broker-everyday
+DEFAULT_PURPOSE="everyday GCP work (gcx login)"
+
+die() { # rc message
+    rc=$1
+    shift
+    echo "$PROG: $*" >&2
+    exit "$rc"
+}
+
+# helper prints the path of a sibling helper, preferring the copy beside this
+# script so gcx and the helpers it drives always come from the same release.
+helper() { # name
+    if [ -x "$HERE/$1" ]; then
+        printf '%s\n' "$HERE/$1"
+    elif command -v "$1" > /dev/null 2>&1; then
+        command -v "$1"
+    else
+        die 1 "$1 not found beside $HERE or on PATH"
+    fi
+}
+
+help_text() {
+    cat <<'HELP'
+gcx — GCP access on this machine
+
+  gcx                          status, then this help
+  gcx status                   grant, token, refresh and gcloud state
+  gcx login [--ttl D]          get the day's grant (1h-24h, default 24h) and
+                               wait for approval
+  gcx project [ID | --clear]   show, set or clear the default project, so
+                               gcloud calls need no --project
+  gcx admin [MINUTES] [-- CMD] break-glass admin login, revoked on exit
+                               (default 30 minutes, at most 120)
+  gcx logout                   revoke the day's grant
+  gcx completion zsh           zsh completion: eval "$(gcx completion zsh)"
+  gcx help                     this help
+HELP
+}
+
+usage_error() { # message
+    echo "$PROG: $1" >&2
+    help_text >&2
+    exit 2
+}
+
+have_gcloud() { command -v gcloud > /dev/null 2>&1; }
+
+everyday_config_exists() {
+    have_gcloud && gcloud config configurations describe "$EVERYDAY_CONFIG" > /dev/null 2>&1
+}
+
+everyday_project() {
+    CLOUDSDK_ACTIVE_CONFIG_NAME="$EVERYDAY_CONFIG" \
+        gcloud config get-value core/project 2> /dev/null || true
+}
+
+# project_line reports the everyday configuration's default project, and a
+# per-terminal override (gcpp) that would send gcloud somewhere else.
+project_line() {
+    if ! have_gcloud; then
+        echo "project : gcloud is not installed"
+        return 0
+    fi
+    if ! everyday_config_exists; then
+        echo "project : none (no $EVERYDAY_CONFIG configuration yet: gcx login, or gcx project ID)"
+    else
+        pl_project=$(everyday_project)
+        if [ -n "$pl_project" ]; then
+            echo "project : $pl_project (gcx project ID to change)"
+        else
+            echo "project : none set: pass --project, or set one with gcx project ID"
+        fi
+    fi
+    if [ -n "${CLOUDSDK_ACTIVE_CONFIG_NAME:-}" ] &&
+        [ "$CLOUDSDK_ACTIVE_CONFIG_NAME" != "$EVERYDAY_CONFIG" ]; then
+        echo "          this terminal uses '$CLOUDSDK_ACTIVE_CONFIG_NAME' (CLOUDSDK_ACTIVE_CONFIG_NAME), not $EVERYDAY_CONFIG"
+    fi
+    return 0
+}
+
+cmd_status() {
+    "$(helper gcp-credentials)" status
+    cs_rc=$?
+    project_line
+    return "$cs_rc"
+}
+
+cmd_login() {
+    cl_has_purpose=0
+    for cl_arg in "$@"; do
+        case "$cl_arg" in
+            --purpose | --purpose=*) cl_has_purpose=1 ;;
+        esac
+    done
+    cl_bin=$(helper gcp-credentials)
+    if [ "$cl_has_purpose" -eq 1 ]; then
+        exec "$cl_bin" request --tier everyday --wait "$@"
+    fi
+    exec "$cl_bin" request --tier everyday --wait --purpose "$DEFAULT_PURPOSE" "$@"
+}
+
+# A GCP project id: 6-30 characters, lowercase letters, digits and hyphens,
+# starting with a letter and not ending with a hyphen.
+valid_project_id() {
+    case "$1" in
+        *[!a-z0-9-]* | [!a-z]* | *-) return 1 ;;
+    esac
+    [ "${#1}" -ge 6 ] && [ "${#1}" -le 30 ]
+}
+
+cmd_project() {
+    [ $# -le 1 ] || usage_error "project takes one project id, or --clear"
+    have_gcloud || die 1 "gcloud is not installed"
+
+    if [ $# -eq 0 ]; then
+        project_line
+        return 0
+    fi
+
+    if [ "$1" = --clear ]; then
+        everyday_config_exists || {
+            echo "no $EVERYDAY_CONFIG configuration: nothing to clear"
+            return 0
+        }
+        CLOUDSDK_ACTIVE_CONFIG_NAME="$EVERYDAY_CONFIG" \
+            gcloud config unset core/project > /dev/null 2>&1 ||
+            die 1 "could not clear the project on $EVERYDAY_CONFIG"
+        echo "default project cleared: pass --project on each call"
+        return 0
+    fi
+
+    valid_project_id "$1" || die 2 "not a GCP project id: $1"
+
+    # Created here when gcx project comes before the first gcx login, so the
+    # project is waiting when the grant arrives. gcp-credentials finds the
+    # configuration already there and keeps a project it did not set.
+    if ! everyday_config_exists; then
+        gcloud config configurations create "$EVERYDAY_CONFIG" --no-activate > /dev/null 2>&1 ||
+            die 1 "could not create the $EVERYDAY_CONFIG gcloud configuration"
+    fi
+    CLOUDSDK_ACTIVE_CONFIG_NAME="$EVERYDAY_CONFIG" \
+        gcloud config set core/project "$1" > /dev/null 2>&1 ||
+        die 1 "could not set the project on $EVERYDAY_CONFIG"
+    echo "default project: $1"
+}
+
+cmd_admin() {
+    ca_bin=$(helper gcp-admin)
+    case "${1:-}" in
+        '' | *[!0-9]*) exec "$ca_bin" "$@" ;;
+    esac
+    ca_minutes=$1
+    shift
+    exec "$ca_bin" --minutes "$ca_minutes" "$@"
+}
+
+cmd_logout() {
+    [ $# -eq 0 ] || usage_error "logout takes no arguments"
+    exec "$(helper gcp-credentials)" revoke --tier everyday
+}
+
+completion_zsh() {
+    cat <<'ZSH'
+#compdef gcx
+_gcx() {
+  local -a subcommands
+  subcommands=(
+    'status:grant, token, refresh and gcloud state'
+    'login:get the day'"'"'s grant and wait for approval'
+    'project:show, set or clear the default project'
+    'admin:break-glass admin login, revoked on exit'
+    'logout:revoke the day'"'"'s grant'
+    'completion:print shell completion'
+    'help:show help'
+  )
+  if (( CURRENT == 2 )); then
+    _describe -t commands 'gcx subcommand' subcommands
+    return
+  fi
+  case "${words[2]}" in
+    login)
+      _arguments -s \
+        '--ttl[grant length, 1h to 24h]:duration:(1h 4h 8h 12h 24h)' \
+        '--purpose[why the access is needed]:purpose:'
+      ;;
+    project)
+      (( CURRENT == 3 )) && compadd -- --clear
+      ;;
+    admin)
+      if (( CURRENT == 3 )); then
+        _message 'minutes, 1 to 120 (default 30)'
+      else
+        _arguments -s '--account[account to log in as]:email:' '--[command to run]'
+      fi
+      ;;
+    completion)
+      (( CURRENT == 3 )) && compadd zsh
+      ;;
+  esac
+}
+if (( $+functions[compdef] )); then
+  compdef _gcx gcx
+fi
+ZSH
+}
+
+if [ $# -eq 0 ]; then
+    cmd_status
+    echo ""
+    help_text
+    exit 0
+fi
+
+sub=$1
+shift
+case "$sub" in
+    status)
+        [ $# -eq 0 ] || usage_error "status takes no arguments"
+        cmd_status
+        ;;
+    login) cmd_login "$@" ;;
+    project) cmd_project "$@" ;;
+    admin) cmd_admin "$@" ;;
+    logout) cmd_logout "$@" ;;
+    completion)
+        [ "${1:-}" = zsh ] && [ $# -eq 1 ] || usage_error "completion supports zsh only: gcx completion zsh"
+        completion_zsh
+        ;;
+    help | -h | --help) help_text ;;
+    *) usage_error "unknown subcommand: $sub" ;;
+esac

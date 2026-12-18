@@ -682,9 +682,9 @@ work runs on one day-long grant instead:
   tier.
 - **Its own grant, token and refresh loop**, beside any sandbox or estate grant.
   Its gcloud configuration, `agent-broker-everyday`, **is activated**, because
-  it is meant to be the day's gcloud, and it has **no default project**: the
-  project the broker reports is the identity's home, not a place to work, so
-  pass `--project` on each call.
+  it is meant to be the day's gcloud, and it has **no default project** unless
+  the owner set one with `gcx project`: the project the broker reports is the
+  identity's home, not a place to work, so it is never the default.
 - Without `--tier`, commands act on the sandbox grant, or on the only other tier
   with a grant when the sandbox has none. With two other tiers live, pass
   `--tier`.
@@ -704,6 +704,21 @@ credential. On exit, Ctrl-C or the time limit (at most 120 minutes) it runs
 printed loudly and the directory kept for a retry. Start and end go to
 `break-glass.log` beside the broker client's state and to telemetry. The
 human runs it, never an agent: the login is a browser flow.
+
+**`gcx` is the short form of all of this**, for the owner at a terminal:
+
+```sh
+gcx                      # status, then help
+gcx login [--ttl 8h]     # the everyday grant: request --tier everyday --wait
+gcx project sb-foo-1234  # a default project on agent-broker-everyday
+gcx admin 10             # gcp-admin --minutes 10
+gcx logout               # revoke --tier everyday
+```
+
+A project set with `gcx project` survives the next grant: the helper clears
+the configuration's project only when it is the broker's home project. Where
+`~/.claude/bin` is not on `PATH`, it is `~/.claude/bin/gcx`.
+`eval "$(gcx completion zsh)"` adds zsh completion.
 
 **`status` warns when a resident login is back.** If gcloud's default
 directory holds a personal login or an application-default credential, `status`
