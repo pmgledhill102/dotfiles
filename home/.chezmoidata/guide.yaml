@@ -472,7 +472,7 @@ guide:
       keys_html: <code>dotup</code> <code>dotstatus</code>
       title: Update the dotfiles / check their state
       text: Update the dotfiles, Oh My Zsh and plugins / show machine type, last apply and pending changes
-      long: <code>dotup</code> pulls the dotfiles, Oh My Zsh and plugins. <code>dotstatus</code> shows machine type, last apply and pending changes.
+      long: <code>dotup</code> pulls the dotfiles, Oh My Zsh and plugins; <code>dotup --candidate</code> takes the newest publish before the install test passes it, until the next plain <code>dotup</code>. <code>dotstatus</code> shows machine type, last apply and pending changes.
     - id: dotversion
       keys: '`dotversion`'
       title: Which dotfiles version is this?
