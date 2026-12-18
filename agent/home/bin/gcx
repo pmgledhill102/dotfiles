@@ -546,39 +546,57 @@ cmd_level() { # level [option...]
 # --- use ---------------------------------------------------------------------
 
 # use_rows prints the picker's rows: a key, a tab, then what is shown. Levels
-# held come first, then gcloud's own configurations, then levels not held.
+# held come first, then gcloud's own configurations, then the way back to the
+# machine-wide configuration, then levels not held. The columns are sized to
+# their longest value, so a long project id or configuration name never
+# pushes the next column out of line.
 use_rows() {
     gcx_colours
     ur_tab=$(printf '\t')
     ur_now=${CLOUDSDK_ACTIVE_CONFIG_NAME:-}
-    ur_missing=""
-    for ur_l in $LEVELS; do
-        if ur_left=$(level_left "$ur_l"); then
-            ur_mark=" "
-            [ "$ur_now" = "$(level_config "$ur_l")" ] && ur_mark=">"
-            ur_note=""
-            [ "$ur_l" = everyday ] && ur_note="machine default"
-            ur_p=$(level_project "$ur_l")
-            printf 'level:%s%s%s %-12s %-34s %-24s %-9s %s\n' "$ur_l" "$ur_tab" "$ur_mark" "$ur_l" \
-                "$(level_desc "$ur_l")" "${ur_p:-—}" "$(humanise "$ur_left")" "$C_DIM$ur_note$C_RESET"
-        else
-            ur_missing="$ur_missing $ur_l"
-        fi
-    done
-    have_gcloud &&
-        gcloud config configurations list --format='value(name,properties.core.account,properties.core.project)' 2> /dev/null |
-        while IFS="$ur_tab" read -r ur_name ur_acct ur_proj; do
+    ur_configs=""
+    have_gcloud && ur_configs=$(gcloud config configurations list \
+        --format='value(name,is_active,properties.core.account,properties.core.project)' 2> /dev/null)
+    # The configuration gcloud uses where no terminal pins one.
+    ur_active=$(printf '%s\n' "$ur_configs" | awk -F"$ur_tab" 'tolower($2) == "true" { print $1; exit }')
+    {
+        ur_missing=""
+        for ur_l in $LEVELS; do
+            if ur_left=$(level_left "$ur_l"); then
+                ur_c=$(level_config "$ur_l")
+                ur_note=""
+                [ "$ur_c" = "$ur_active" ] && ur_note="machine-wide"
+                printf 'level:%s\t%s\t%s\t%s\t%s\t%s\t%s\t\n' "$ur_l" "$([ "$ur_now" = "$ur_c" ] && echo '>')" \
+                    "$ur_l" "$(level_desc "$ur_l")" "$(level_project "$ur_l")" "$(humanise "$ur_left")" "$ur_note"
+            else
+                ur_missing="$ur_missing $ur_l"
+            fi
+        done
+        printf '%s\n' "$ur_configs" | while IFS="$ur_tab" read -r ur_name _ ur_acct ur_proj; do
             [ -n "$ur_name" ] || continue
             config_level "$ur_name" > /dev/null && continue
-            ur_mark=" "
-            [ "$ur_now" = "$ur_name" ] && ur_mark=">"
-            printf 'config:%s%s%s %-12s %-34s %-24s %-9s %s\n' "$ur_name" "$ur_tab" "$ur_mark" "$ur_name" \
-                "${ur_acct:-no account}" "${ur_proj:-—}" "" "${C_DIM}gcloud config$C_RESET"
+            ur_note="gcloud config"
+            [ "$ur_name" = "$ur_active" ] && ur_note="gcloud config, machine-wide"
+            printf 'config:%s\t%s\t%s\t%s\t%s\t\t%s\t\n' "$ur_name" "$([ "$ur_now" = "$ur_name" ] && echo '>')" \
+                "$ur_name" "${ur_acct:-no account}" "$ur_proj" "$ur_note"
         done
-    printf 'clear:%s  %-12s %s\n' "$ur_tab" "default" "${C_DIM}the machine-wide gcloud configuration$C_RESET"
-    for ur_l in $ur_missing; do
-        printf 'level:%s%s  %s%-12s not held: picking it runs gcx %s%s\n' "$ur_l" "$ur_tab" "$C_DIM" "$ur_l" "$ur_l" "$C_RESET"
-    done
+        printf 'clear:\t\t--clear\tback to the machine-wide configuration%s\t\t\t\t\n' "${ur_active:+ ($ur_active)}"
+        for ur_l in $ur_missing; do
+            printf 'level:%s\t\t%s\tnot held: picking it runs gcx %s\t\t\t\tdim\n' "$ur_l" "$ur_l" "$ur_l"
+        done
+    } | awk -F"$ur_tab" -v dim="$C_DIM" -v reset="$C_RESET" '
+        { for (i = 1; i <= 8; i++) f[NR, i] = $i
+          for (i = 3; i <= 6; i++) if (length($i) > w[i]) w[i] = length($i) }
+        END {
+            for (r = 1; r <= NR; r++) {
+                line = sprintf("%-1s %-" w[3] "s  %-" w[4] "s  %-" w[5] "s  %-" w[6] "s", \
+                    f[r, 2], f[r, 3], f[r, 4], (f[r, 5] == "" && f[r, 1] ~ /^(level|config):/ && f[r, 8] == "" ? "-" : f[r, 5]), f[r, 6])
+                if (f[r, 7] != "") line = line "  " dim f[r, 7] reset
+                if (f[r, 8] == "dim") line = dim line reset
+                sub(/ +$/, "", line)
+                printf "%s\t%s\n", f[r, 1], line
+            }
+        }'
 }
 
 cmd_use() {
