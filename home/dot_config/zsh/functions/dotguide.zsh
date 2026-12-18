@@ -1,5 +1,5 @@
 #!/bin/zsh
-# shellcheck shell=bash
+# shellcheck shell=bash disable=SC2154 # c_* and _dot_colour_names: theme.zsh
 # Open the Mac shortcut guide in the browser (dotguide md: in the terminal;
 # dotguide tip: one Daily row; dotguide <words>: search it)
 
@@ -33,11 +33,10 @@ _dotguide_tip() {
   keys="${keys//\\|/|}"
   what="${what//\\|/|}"
 
-  if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
-    printf '\033[2mtip\033[0m  \033[1m%s\033[0m  %s  \033[2m(dotguide)\033[0m\n' "$keys" "$what"
-  else
-    printf 'tip  %s  %s  (dotguide)\n' "$keys" "$what"
-  fi
+  local "${_dot_colour_names[@]}"
+  _dot_colour
+  printf '%stip%s  %s%s%s  %s  %s(dotguide)%s\n' "$c_dim" "$c_reset" \
+    "$c_bold" "$keys" "$c_reset" "$what" "$c_dim" "$c_reset"
 }
 
 # The tip at shell start, called from the end of .zshrc. Silent unless a person

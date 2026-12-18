@@ -1,5 +1,5 @@
 #!/bin/zsh
-# shellcheck shell=bash
+# shellcheck shell=bash disable=SC2154 # c_* and _dot_colour_names: theme.zsh
 # Show the dotfiles version on this machine, and the latest one on GitHub
 
 # The version number is the first-parent commit count of the published
@@ -70,15 +70,11 @@ dotversion() {
       ;;
   esac
 
-  local c_label="" c_head="" c_warn="" c_ok="" c_dim="" c_reset=""
-  if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
-    c_label=$(printf '\033[1;36m')
-    c_head=$(printf '\033[1m')
-    c_warn=$(printf '\033[33m')
-    c_ok=$(printf '\033[32m')
-    c_dim=$(printf '\033[2m')
-    c_reset=$(printf '\033[0m')
-  fi
+  local "${_dot_colour_names[@]}"
+  _dot_colour
+  # Row labels are bold, as in a listing; the headline is bold, not a heading.
+  c_label="$c_cmd"
+  c_head="$c_bold"
 
   local src
   src="$(chezmoi source-path 2>/dev/null)" && [ -d "$src" ] || {

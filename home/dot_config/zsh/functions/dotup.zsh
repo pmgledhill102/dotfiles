@@ -1,5 +1,5 @@
 #!/bin/zsh
-# shellcheck shell=bash
+# shellcheck shell=bash disable=SC2154 # c_* and _dot_colour_names: theme.zsh
 # Update dotfiles and plugins (does not install/upgrade packages)
 
 dotup() {
@@ -21,7 +21,7 @@ dotup() {
   esac
 
   _dotup_banner
-  echo "==> Updating dotfiles..."
+  _dot_step "Updating dotfiles..."
 
   # Which branch the source clone follows. chezmoi update pulls whatever
   # branch is checked out, so choosing the branch here is all --candidate
@@ -77,16 +77,19 @@ dotup() {
         local url label=""
         [ "$(git -C "$src" symbolic-ref --quiet --short HEAD 2>/dev/null)" = candidate ] \
           && label=" (candidate, not yet through the install test)"
-        printf "\n==> dotfiles %s -> %s%s\n" \
-          "$(_dotversion_number "$src" "$before")" "$(_dotversion_number "$src" "$after")" "$label"
+        echo
+        _dot_step "dotfiles $(_dotversion_number "$src" "$before") -> $(_dotversion_number "$src" "$after")$label"
+        local "${_dot_colour_names[@]}"
+        _dot_colour
         url="$(_dotversion_url "$src")" \
-          && printf "    %s/compare/%s...%s\n" "$url" "${before:0:12}" "${after:0:12}"
+          && printf "    %s%s/compare/%s...%s%s\n" "$c_dim" "$url" "${before:0:12}" "${after:0:12}" "$c_reset"
       fi
       ;;
   esac
 
   if [ -d "$ZSH" ]; then
-    printf "\n==> Updating Oh My Zsh...\n"
+    echo
+    _dot_step "Updating Oh My Zsh..."
     # -v silent: skip OMZ's ASCII-art banner and social-media plugs on success.
     # Errors still surface; our own ==> header announces the section.
     "$ZSH/tools/upgrade.sh" -v silent
@@ -95,19 +98,22 @@ dotup() {
   local plugin_dir="${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}/plugins"
   for plugin in zsh-autosuggestions zsh-syntax-highlighting; do
     if [ -d "$plugin_dir/$plugin/.git" ]; then
-      printf "\n==> Updating %s...\n" "$plugin"
+      echo
+      _dot_step "Updating $plugin..."
       git -C "$plugin_dir/$plugin" pull
     fi
   done
 
   if [ -d "$HOME/.nano/.git" ]; then
-    printf "\n==> Updating nano syntax highlighting...\n"
+    echo
+    _dot_step "Updating nano syntax highlighting..."
     git -C "$HOME/.nano" pull
   fi
 
   if [ "$(uname -s)" = "Linux" ] && ! command -v brew >/dev/null 2>&1 \
      && command -v starship >/dev/null 2>&1; then
-    printf "\n==> Updating Starship...\n"
+    echo
+    _dot_step "Updating Starship..."
     # Always target ~/.local/bin: the installer's default /usr/local/bin
     # needs sudo (#446). ~/.local/bin precedes /usr/local/bin on PATH, so
     # this shadows a copy left by an older bootstrap. The sed stops at the
@@ -117,12 +123,15 @@ dotup() {
       | sh -s -- -y -b "$HOME/.local/bin" \
       | sed '/Please follow the steps/,$d'
     if [ -x /usr/local/bin/starship ]; then
-      echo "Note: stale /usr/local/bin/starship is shadowed by ~/.local/bin;"
+      _dot_note "stale /usr/local/bin/starship is shadowed by ~/.local/bin;"
       echo "      remove it with: sudo rm /usr/local/bin/starship"
     fi
   fi
 
-  printf "\n==> Reloading shell aliases and functions...\n"
+  echo
+  _dot_step "Reloading shell aliases and functions..."
+  # shellcheck source=/dev/null
+  [ -f "$HOME/.config/zsh/theme.zsh" ] && source "$HOME/.config/zsh/theme.zsh"
   # shellcheck source=/dev/null
   [ -f "$HOME/.config/zsh/aliases.zsh" ] && source "$HOME/.config/zsh/aliases.zsh"
   if [ -d "$HOME/.config/zsh/functions" ]; then
@@ -132,7 +141,8 @@ dotup() {
     done
   fi
 
-  printf "\n==> All updates complete.\n"
+  echo
+  _dot_done "All updates complete."
 
   # Remind the user what custom commands are available post-update.
   echo
@@ -212,12 +222,14 @@ _dotup_follow_main() {
 }
 
 # Helper: the opening banner, shaded top to bottom from cyan to magenta. Plain
-# when stdout isn't a terminal or NO_COLOR is set, same rule as dotfuncs.
+# when theme.zsh's palette is (stdout not a terminal, or NO_COLOR set).
 _dotup_banner() {
   local line reset=""
   local colour=1
+  local "${_dot_colour_names[@]}"
   set -- 51 45 39 63 99 135 171
-  [ -t 1 ] && [ -z "${NO_COLOR:-}" ] && colour=0 && reset=$(printf '\033[0m')
+  _dot_colour
+  [ -n "$c_reset" ] && colour=0 && reset="$c_reset"
 
   echo
   while IFS= read -r line; do
@@ -236,7 +248,7 @@ _dotup_banner() {
                         |_|
 EOF
   if [ "$colour" -eq 0 ]; then
-    printf '\033[2m%s%s\n\n' "  dotfiles · plugins · shell" "$reset"
+    printf '%s%s%s\n\n' "$c_dim" "  dotfiles · plugins · shell" "$reset"
   else
     printf '%s\n\n' "  dotfiles · plugins · shell"
   fi
