@@ -10,7 +10,12 @@
 #   gcx status                   status only
 #   gcx login [--ttl D] [--purpose TEXT]
 #                                get the everyday grant, waiting for approval
-#   gcx project [ID | --clear]   show, set or clear the everyday default project
+#   gcx project [ID | --clear]   pick (fzf), set or clear the everyday default
+#                                project; with no terminal or no fzf, show it
+#   gcx use [NAME | --clear]     the gcloud configuration for this terminal only.
+#                                It changes the shell's environment, so the zsh
+#                                function the dotfiles install runs it, calling
+#                                `gcx use-name` here to pick and check the name
 #   gcx admin [MINUTES] [ARG...] break-glass admin window (gcp-admin)
 #   gcx logout                   revoke the everyday grant
 #   gcx completion zsh           print a zsh completion function
@@ -48,6 +53,27 @@ helper() { # name
 }
 
 help_text() {
+    help_plain | help_colour
+}
+
+# help_colour tints help on a terminal, in the palette of docs/style-guide.md
+# ("Terminal output"): the title magenta, commands cyan, arguments dim. Plain
+# when stdout is not a terminal, NO_COLOR is set or TERM is dumb, so a usage
+# error to stderr is tested on stderr: the caller's redirect applies here.
+help_colour() {
+    gcx_colours
+    if [ -n "$C_RESET" ]; then
+        # Arguments first: the later rules add escapes, whose [ the first would match.
+        sed -E \
+            -e "s/(\\[[^]]*\\])/${C_DIM}\\1${C_RESET}/g" \
+            -e "1s/^(gcx)(.*)$/${C_HEAD}\\1${C_RESET}${C_DIM}\\2${C_RESET}/" \
+            -e "s/^  (gcx( [a-z]+)?)/  ${C_CMD}\\1${C_RESET}/"
+    else
+        cat
+    fi
+}
+
+help_plain() {
     cat <<'HELP'
 gcx — GCP access on this machine
 
@@ -55,8 +81,10 @@ gcx — GCP access on this machine
   gcx status                   grant, token, refresh and gcloud state
   gcx login [--ttl D]          get the day's grant (1h-24h, default 24h) and
                                wait for approval
-  gcx project [ID | --clear]   show, set or clear the default project, so
-                               gcloud calls need no --project
+  gcx project [ID | --clear]   pick, set or clear the default project for
+                               every terminal, so gcloud needs no --project
+  gcx use [NAME | --clear]     pick the gcloud configuration for this
+                               terminal only
   gcx admin [MINUTES] [-- CMD] break-glass admin login, revoked on exit
                                (default 30 minutes, at most 120)
   gcx logout                   revoke the day's grant
@@ -82,26 +110,49 @@ everyday_project() {
         gcloud config get-value core/project 2> /dev/null || true
 }
 
+# gcx_colours sets this script's palette from the dotfiles' palette.sh, as
+# status_colours does in gcp-credentials: empty, and the output plain, without
+# that file or a terminal, or with NO_COLOR set or TERM dumb.
+gcx_colours() {
+    C_HEAD="" C_LABEL="" C_CMD="" C_WARN="" C_DIM="" C_RESET="" M_WARN=""
+    [ -t 1 ] && [ -z "${NO_COLOR:-}" ] && [ "${TERM:-}" != dumb ] || return 0
+    gc_palette=${DOTFILES_PALETTE:-$HOME/.config/dotfiles/palette.sh}
+    # shellcheck source=/dev/null
+    [ -r "$gc_palette" ] && (. "$gc_palette") > /dev/null 2>&1 || return 0
+    # shellcheck source=/dev/null
+    . "$gc_palette"
+    C_HEAD=${DOT_C_HEAD:-}
+    C_LABEL=${DOT_C_LABEL:-}
+    C_CMD=${DOT_C_CMD:-}
+    C_WARN=${DOT_C_WARN:-}
+    C_DIM=${DOT_C_DIM:-}
+    C_RESET=${DOT_C_RESET:-}
+    M_WARN=${DOT_M_WARN:-}
+}
+
 # project_line reports the everyday configuration's default project, and a
-# per-terminal override (gcpp) that would send gcloud somewhere else.
+# per-terminal override (gcx use) that would send gcloud somewhere else.
 project_line() {
+    gcx_colours
+    pl_label="${C_LABEL}project $C_RESET$C_DIM:$C_RESET"
+    pl_dim=$C_DIM pl_warn=$C_WARN pl_mark=$M_WARN pl_reset=$C_RESET
     if ! have_gcloud; then
-        echo "project : gcloud is not installed"
+        echo "$pl_label ${pl_dim}gcloud is not installed$pl_reset"
         return 0
     fi
     if ! everyday_config_exists; then
-        echo "project : none (no $EVERYDAY_CONFIG configuration yet: gcx login, or gcx project ID)"
+        echo "$pl_label ${pl_dim}none (no $EVERYDAY_CONFIG configuration yet: gcx login, or gcx project ID)$pl_reset"
     else
         pl_project=$(everyday_project)
         if [ -n "$pl_project" ]; then
-            echo "project : $pl_project (gcx project ID to change)"
+            echo "$pl_label $pl_project $pl_dim(gcx project ID to change)$pl_reset"
         else
-            echo "project : none set: pass --project, or set one with gcx project ID"
+            echo "$pl_label ${pl_dim}none set: pass --project, or set one with gcx project ID$pl_reset"
         fi
     fi
     if [ -n "${CLOUDSDK_ACTIVE_CONFIG_NAME:-}" ] &&
         [ "$CLOUDSDK_ACTIVE_CONFIG_NAME" != "$EVERYDAY_CONFIG" ]; then
-        echo "          this terminal uses '$CLOUDSDK_ACTIVE_CONFIG_NAME' (CLOUDSDK_ACTIVE_CONFIG_NAME), not $EVERYDAY_CONFIG"
+        echo "          $pl_warn${pl_mark}this terminal uses '$CLOUDSDK_ACTIVE_CONFIG_NAME' (CLOUDSDK_ACTIVE_CONFIG_NAME), not $EVERYDAY_CONFIG; gcx use --clear$pl_reset"
     fi
     return 0
 }
@@ -141,8 +192,16 @@ cmd_project() {
     have_gcloud || die 1 "gcloud is not installed"
 
     if [ $# -eq 0 ]; then
-        project_line
-        return 0
+        if can_pick; then
+            cp_id=$(pick_project) || {
+                project_line
+                return 0
+            }
+            set -- "$cp_id"
+        else
+            project_line
+            return 0
+        fi
     fi
 
     if [ "$1" = --clear ]; then
@@ -172,6 +231,55 @@ cmd_project() {
     echo "default project: $1"
 }
 
+# can_pick: a person is at a terminal and fzf is installed, so a bare `project`
+# or `use` can offer a list rather than ask for an argument.
+can_pick() {
+    [ -t 0 ] && [ -t 2 ] && command -v fzf > /dev/null 2>&1
+}
+
+# pick_project lists the projects the everyday grant can see and prints the one
+# chosen. Fails, after saying why, when the list cannot be read; returns 1
+# quietly when the person cancels.
+pick_project() {
+    pp_list=$(CLOUDSDK_ACTIVE_CONFIG_NAME="$EVERYDAY_CONFIG"         gcloud projects list --format='value(projectId,name)' --sort-by=projectId 2> /dev/null) || pp_list=""
+    if [ -z "$pp_list" ]; then
+        echo "$PROG: could not list projects (gcx login first, or pass an id: gcx project ID)" >&2
+        return 1
+    fi
+    pp_now=$(everyday_config_exists && everyday_project)
+    pp_line=$(printf '%s\n' "$pp_list" |
+        fzf --prompt='default project> ' --height=40% --reverse \
+            --header="now: ${pp_now:-none}  (every terminal; Esc keeps it)" \
+            --tabstop=32) || return 1
+    pp_tab=$(printf '\t')
+    printf '%s\n' "${pp_line%%"$pp_tab"*}"
+}
+
+# cmd_use_name picks or checks a gcloud configuration and prints its name, for
+# the zsh function behind `gcx use`, which exports it: a script cannot change
+# the environment of the shell that ran it.
+cmd_use_name() {
+    [ $# -le 1 ] || usage_error "use takes one configuration name, or --clear"
+    have_gcloud || die 1 "gcloud is not installed"
+    un_names=$(gcloud config configurations list --format='value(name)' 2> /dev/null)
+    [ -n "$un_names" ] ||
+        die 1 "no gcloud configurations yet: gcx login creates $EVERYDAY_CONFIG"
+    if [ $# -eq 0 ]; then
+        if can_pick; then
+            printf '%s\n' "$un_names" |
+                fzf --prompt='gcloud configuration> ' --height=40% --reverse \
+                    --header="now: ${CLOUDSDK_ACTIVE_CONFIG_NAME:-the machine-wide one}  (this terminal only)" ||
+                exit 1
+            return 0
+        fi
+        printf '%s\n' "$un_names" >&2
+        die 2 "pick one: gcx use NAME"
+    fi
+    printf '%s\n' "$un_names" | grep -qxF -- "$1" ||
+        die 1 "no configuration named '$1' (gcx use with no name lists them)"
+    printf '%s\n' "$1"
+}
+
 cmd_admin() {
     ca_bin=$(helper gcp-admin)
     case "${1:-}" in
@@ -195,7 +303,8 @@ _gcx() {
   subcommands=(
     'status:grant, token, refresh and gcloud state'
     'login:get the day'"'"'s grant and wait for approval'
-    'project:show, set or clear the default project'
+    'project:pick, set or clear the default project'
+    'use:pick the gcloud configuration for this terminal'
     'admin:break-glass admin login, revoked on exit'
     'logout:revoke the day'"'"'s grant'
     'completion:print shell completion'
@@ -213,6 +322,12 @@ _gcx() {
       ;;
     project)
       (( CURRENT == 3 )) && compadd -- --clear
+      ;;
+    use)
+      if (( CURRENT == 3 )); then
+        compadd -- --clear
+        compadd -- ${(f)"$(gcloud config configurations list --format='value(name)' 2>/dev/null)"}
+      fi
       ;;
     admin)
       if (( CURRENT == 3 )); then
@@ -248,6 +363,8 @@ case "$sub" in
         ;;
     login) cmd_login "$@" ;;
     project) cmd_project "$@" ;;
+    use) die 2 "use changes this terminal's environment, so it runs from the zsh function the dotfiles install; elsewhere: export CLOUDSDK_ACTIVE_CONFIG_NAME=NAME" ;;
+    use-name) cmd_use_name "$@" ;;
     admin) cmd_admin "$@" ;;
     logout) cmd_logout "$@" ;;
     completion)
