@@ -24,8 +24,19 @@ dotup() {
   local before="" after=""
   typeset -f _dotfiles_applied >/dev/null && before="$(_dotfiles_applied commit)"
 
+  # chezmoi's external-download progress bar, and its terminal-background
+  # query, switch the terminal to raw mode and, when the download wins a race
+  # with the bar's start-up, exit without switching back. Everything printed
+  # after that staircases: a bare newline no longer returns to column 0. So
+  # save the terminal settings first and put them back afterwards, whatever
+  # chezmoi did. Only when stdin is a terminal: stty fails on a pipe.
+  local tty_state=""
+  [ -t 0 ] && tty_state="$(stty -g 2>/dev/null)"
+
   # shellcheck disable=SC2209  # PAGER=cat is an env prefix, not an assignment
   PAGER=cat chezmoi update --init --refresh-externals
+
+  [ -n "$tty_state" ] && stty "$tty_state" 2>/dev/null
 
   typeset -f _dotfiles_applied >/dev/null && after="$(_dotfiles_applied commit)"
   typeset -f _dotversion_number >/dev/null || after=""
