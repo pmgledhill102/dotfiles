@@ -6,29 +6,43 @@
 # recovering CI itself. Day-to-day work goes through
 # `gcp-credentials request --tier everyday` instead; this is what is left.
 #
-#   gcp-admin [--minutes N] [--account EMAIL] [-- COMMAND [ARG ...]]
+#   gcp-admin [--minutes N] [--account EMAIL] [--no-adc] [-- COMMAND [ARG ...]]
 #
-# With a COMMAND it runs that; without one it opens an interactive $SHELL. In
-# both cases, in order:
+# With a COMMAND it runs that; without one it opens an interactive $SHELL,
+# which closes on `exit` or Ctrl-D. Ctrl-C at that shell's prompt does nothing,
+# as in any interactive shell; it ends only a COMMAND. In both cases, in order:
 #
 #   1. a fresh mode-0700 directory becomes CLOUDSDK_CONFIG, so the admin login
 #      never lands in the default ~/.config/gcloud. A separate directory, not a
 #      gcloud configuration, because configurations share one credentials.db
 #   2. every other CLOUDSDK_* variable, GOOGLE_APPLICATION_CREDENTIALS and
 #      GOOGLE_OAUTH_ACCESS_TOKEN are unset: a preset one outranks the
-#      directory, and the window would run as something else
-#   3. `gcloud auth login --brief` there. No application-default login and no
-#      --update-adc, so no ADC file is written, in the window or anywhere
-#   4. the command or shell runs, for at most --minutes (default 30)
-#   5. on exit, Ctrl-C, HUP, or the time limit: `gcloud auth revoke --all`
-#      against the window's directory, then the directory is removed. A failed
-#      revoke is reported loudly and the directory is KEPT, so the revoke can
-#      be retried: deleting it would only hide a refresh token that is still
-#      live at Google
+#      directory, and the window would run as something else. The update
+#      check and the dotfiles' tip and staleness notices are switched off, so
+#      the banner is the last thing on screen
+#   3. `gcloud auth login --brief --update-adc` there: one browser flow that
+#      also writes an application-default credential into the window's
+#      directory, which GOOGLE_APPLICATION_CREDENTIALS then names, so
+#      Terraform and client libraries act as the same admin. --no-adc leaves
+#      the ADC out. Never into ~/.config/gcloud
+#   4. the command or shell runs, for at most --minutes (default 30), with
+#      GCP_ADMIN_WINDOW, GCP_ADMIN_ACCOUNT, GCP_ADMIN_UNTIL (epoch seconds)
+#      and GCP_ADMIN_ADC (1 or 0) exported for gcx status and the prompt
+#   5. on exit, Ctrl-C of a COMMAND, HUP, or the time limit:
+#      `gcloud auth application-default revoke` when an ADC was written, then
+#      `gcloud auth revoke --all`, against the window's directory, then the
+#      directory is removed. A failed revoke is reported loudly and the
+#      directory is KEPT, so the revoke can be retried: deleting it would only
+#      hide a refresh token that is still live at Google
 #
 # A watchdog process enforces the limit and also closes the window if this
 # script dies without running its traps (kill -9). It ignores INT and HUP, so
 # a Ctrl-C or a closed terminal reaches it only as the window closing.
+#
+# The banner and the closing line are coloured on a terminal from the
+# dotfiles' palette.sh, as gcx and gcp-credentials are (docs/style-guide.md,
+# "Terminal output"): BREAK-GLASS in the failing role, plain without the
+# palette, a terminal on stderr, or with NO_COLOR set or TERM dumb.
 #
 # Start and end are announced on stderr, appended to break-glass.log beside the
 # broker client's state, and recorded as `gcp-admin start` / `gcp-admin end`
@@ -71,13 +85,17 @@ die() { # rc message
 
 usage() {
     cat >&2 <<'USAGE'
-usage: gcp-admin [--minutes N] [--account EMAIL] [-- COMMAND [ARG ...]]
+usage: gcp-admin [--minutes N] [--account EMAIL] [--no-adc] [-- COMMAND [ARG ...]]
 
-  Break-glass admin gcloud login in a throwaway config directory, revoked and
-  removed on exit, Ctrl-C or the time limit. Without COMMAND, opens $SHELL.
+  Break-glass admin gcloud login, with an application-default credential, in a
+  throwaway config directory, revoked and removed when the window closes or
+  at the time limit. Without COMMAND, opens $SHELL: type exit or press Ctrl-D
+  to close it (Ctrl-C at its prompt does nothing). With COMMAND, the window
+  closes when it ends, Ctrl-C included.
 
   --minutes N      time limit, 1 to 120 (default 30)
   --account EMAIL  the account to log in as (gcloud auth login's ACCOUNT)
+  --no-adc         no application-default credential: gcloud only
 
   Day-to-day GCP work belongs to the broker's everyday tier instead:
     gcp-credentials request --tier everyday --purpose "..."
@@ -113,6 +131,25 @@ telemetry() { # name key=value...
     return 0
 }
 
+# admin_colours sets the palette from the dotfiles' palette.sh, for stderr,
+# where everything this script says goes. Empty, so plain, without a terminal
+# on stderr or the palette, or with NO_COLOR set or TERM dumb.
+admin_colours() {
+    C_FAIL="" C_WARN="" C_OK="" C_BOLD="" C_RESET=""
+    [ -t 2 ] && [ -z "${NO_COLOR:-}" ] && [ "${TERM:-}" != dumb ] || return 0
+    ac_palette=${DOTFILES_PALETTE:-$HOME/.config/dotfiles/palette.sh}
+    # shellcheck source=/dev/null
+    [ -r "$ac_palette" ] && (. "$ac_palette") > /dev/null 2>&1 || return 0
+    # shellcheck source=/dev/null
+    . "$ac_palette"
+    C_FAIL=${DOT_C_FAIL:-}
+    C_WARN=${DOT_C_WARN:-}
+    C_OK=${DOT_C_OK:-}
+    C_BOLD=${DOT_C_BOLD:-}
+    C_RESET=${DOT_C_RESET:-}
+}
+admin_colours
+
 log_line() { # text
     mkdir -p "$STATE_DIR" 2> /dev/null || return 0
     printf '%s %s\n' "$(now_iso)" "$1" >> "$LOG_FILE" 2> /dev/null || true
@@ -122,10 +159,12 @@ log_line() { # text
 
 MINUTES=$DEFAULT_MINUTES
 ACCOUNT=""
+ADC=1
 while [ $# -gt 0 ]; do
     case "$1" in
         --minutes) [ $# -ge 2 ] || usage; MINUTES=$2; shift 2 ;;
         --account) [ $# -ge 2 ] || usage; ACCOUNT=$2; shift 2 ;;
+        --no-adc) ADC=0; shift ;;
         --) shift; break ;;
         -h | --help) usage ;;
         -*) echo "$PROG: unknown option: $1" >&2; usage ;;
@@ -153,12 +192,21 @@ command -v gcloud > /dev/null 2>&1 || die 1 "gcloud is not installed"
 for v in $(env | sed -n 's/^\(CLOUDSDK_[A-Za-z0-9_]*\)=.*/\1/p'); do
     unset "$v"
 done
-unset GOOGLE_APPLICATION_CREDENTIALS GOOGLE_OAUTH_ACCESS_TOKEN
+unset GOOGLE_APPLICATION_CREDENTIALS GOOGLE_OAUTH_ACCESS_TOKEN GCP_ADMIN_ACCOUNT GCP_ADMIN_UNTIL GCP_ADMIN_ADC
+# A quiet window: no "Updates are available" from gcloud, and none of the
+# dotfiles' new-shell notices (dotguide's tip, dotstatus's staleness), so the
+# banner is what the shell opens under.
+CLOUDSDK_COMPONENT_MANAGER_DISABLE_UPDATE_CHECK=true
+DOTFILES_NO_TIP=1
+DOTFILES_STALE_DAYS=0
+export CLOUDSDK_COMPONENT_MANAGER_DISABLE_UPDATE_CHECK DOTFILES_NO_TIP DOTFILES_STALE_DAYS
 
 BASE=$(mktemp -d "${TMPDIR:-/tmp}/gcp-admin.XXXXXX") || die 1 "could not create a temporary directory"
 chmod 700 "$BASE"
 CFG="$BASE/config"
 mkdir -m 700 "$CFG" || die 1 "could not create $CFG"
+# Where `gcloud auth login --update-adc` writes the ADC, given CLOUDSDK_CONFIG.
+ADC_FILE="$CFG/application_default_credentials.json"
 CLOUDSDK_CONFIG=$CFG
 GCP_ADMIN_WINDOW=$CFG
 export CLOUDSDK_CONFIG GCP_ADMIN_WINDOW
@@ -173,31 +221,41 @@ SIGNAL=""
 # lock, and fails for the second, or once the directory is gone.
 close_window() { # reason
     mkdir "$BASE/closing" 2> /dev/null || return 0
+    cw_failed=""
+    # The ADC first. Revoked with GOOGLE_APPLICATION_CREDENTIALS unset: gcloud
+    # leaves alone a credential that variable names, and here it names this one.
+    if [ -f "$ADC_FILE" ] &&
+        ! (unset GOOGLE_APPLICATION_CREDENTIALS && gcloud auth application-default revoke --quiet) > /dev/null 2>&1; then
+        cw_failed="application-default"
+    fi
     cw_accounts=$(gcloud auth list --format='value(account)' 2> /dev/null || true)
-    if [ -z "$cw_accounts" ]; then
-        cw_result=no-login
-        rm -rf "$CFG"
-    elif gcloud auth revoke --all --quiet > /dev/null 2>&1; then
-        cw_result=revoked
-        rm -rf "$CFG"
-    else
+    if [ -n "$cw_accounts" ] && ! gcloud auth revoke --all --quiet > /dev/null 2>&1; then
+        cw_failed="${cw_failed:+$cw_failed and }login"
+    fi
+    if [ -n "$cw_failed" ]; then
         cw_result=revoke-failed
         {
             echo ""
-            echo "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!"
-            echo "  $PROG: REVOKE FAILED — the admin login may still be live at Google."
+            echo "$C_FAIL!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!$C_RESET"
+            echo "  ${C_FAIL}$PROG: REVOKE FAILED$C_RESET ($cw_failed) — the admin credential may still be live at Google."
             echo "  Its directory is kept so the revoke can be retried:"
-            echo "    CLOUDSDK_CONFIG=$CFG gcloud auth revoke --all && rm -rf $BASE"
+            echo "    ${C_BOLD}CLOUDSDK_CONFIG=$CFG gcloud auth application-default revoke --quiet; CLOUDSDK_CONFIG=$CFG gcloud auth revoke --all && rm -rf $BASE$C_RESET"
             echo "  Or remove the grant at https://myaccount.google.com/permissions"
-            echo "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!"
+            echo "$C_FAIL!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!$C_RESET"
         } >&2
+    elif [ -z "$cw_accounts" ]; then
+        cw_result=no-login
+        rm -rf "$CFG"
+    else
+        cw_result=revoked
+        rm -rf "$CFG"
     fi
     printf '%s\n' "$cw_result" > "$BASE/result"
     cw_dur=$(($(now_s) - START_S))
     log_line "end result=$cw_result reason=$1 duration_s=$cw_dur"
     telemetry end result="$cw_result" reason="$1" duration_s="$cw_dur"
     if [ "$cw_result" != revoke-failed ]; then
-        echo "$PROG: break-glass window closed ($1): login $cw_result, directory removed" >&2
+        echo "$C_OK$PROG: break-glass window closed ($1): login $cw_result, directory removed$C_RESET" >&2
     fi
     return 0
 }
@@ -218,7 +276,7 @@ close_window() { # reason
         fi
         if [ "$(now_s)" -ge "$deadline" ]; then
             echo "" >&2
-            echo "$PROG: time limit of ${MINUTES}m reached — closing the window" >&2
+            echo "$C_WARN$PROG: time limit of ${MINUTES}m reached — closing the window$C_RESET" >&2
             close_window time-limit
             wd_child=$(cat "$BASE/child.pid" 2> /dev/null || true)
             if [ -n "$wd_child" ]; then
@@ -261,26 +319,59 @@ log_line "start mode=$MODE limit=${MINUTES}m"
 telemetry start mode="$MODE" duration_s="$LIMIT_S"
 echo "$PROG: opening a break-glass admin window (limit ${MINUTES}m); log: $LOG_FILE" >&2
 
-if [ -n "$ACCOUNT" ]; then
-    gcloud auth login --brief "$ACCOUNT" || { SIGNAL=login-failed; echo "$PROG: login failed" >&2; finish 1; }
-else
-    gcloud auth login --brief || { SIGNAL=login-failed; echo "$PROG: login failed" >&2; finish 1; }
-fi
-WHO=$(gcloud auth list --filter=status:ACTIVE --format='value(account)' 2> /dev/null | head -1)
-[ -n "$WHO" ] || { SIGNAL=login-failed; echo "$PROG: no account is active after the login" >&2; finish 1; }
-WHO=$(safe_account "$WHO")
-log_line "login account=$WHO"
+# gcloud_login runs the login with --update-adc unless --no-adc, and the
+# account when one was named.
+gcloud_login() {
+    if [ "$ADC" -eq 1 ]; then
+        gcloud auth login --brief --update-adc ${ACCOUNT:+"$ACCOUNT"}
+    else
+        gcloud auth login --brief ${ACCOUNT:+"$ACCOUNT"}
+    fi
+}
 
-UNTIL=$(date -u -r $((START_S + LIMIT_S)) '+%H:%M UTC' 2> /dev/null ||
-    date -u -d "@$((START_S + LIMIT_S))" '+%H:%M UTC' 2> /dev/null || echo "in ${MINUTES}m")
+gcloud_login || { SIGNAL=login-failed; echo "${C_FAIL}$PROG: login failed$C_RESET" >&2; finish 1; }
+WHO=$(gcloud auth list --filter=status:ACTIVE --format='value(account)' 2> /dev/null | head -1)
+[ -n "$WHO" ] || { SIGNAL=login-failed; echo "${C_FAIL}$PROG: no account is active after the login$C_RESET" >&2; finish 1; }
+WHO=$(safe_account "$WHO")
+
+ADC_NOTE=""
+if [ "$ADC" -eq 1 ]; then
+    if [ -f "$ADC_FILE" ]; then
+        GOOGLE_APPLICATION_CREDENTIALS=$ADC_FILE
+        export GOOGLE_APPLICATION_CREDENTIALS
+    else
+        ADC=0
+        ADC_NOTE="the login wrote no application-default credential"
+    fi
+fi
+log_line "login account=$WHO adc=$ADC"
+
+UNTIL_S=$((START_S + LIMIT_S))
+GCP_ADMIN_ACCOUNT=$WHO
+GCP_ADMIN_UNTIL=$UNTIL_S
+GCP_ADMIN_ADC=$ADC
+export GCP_ADMIN_ACCOUNT GCP_ADMIN_UNTIL GCP_ADMIN_ADC
+
+UNTIL=$(date -r "$UNTIL_S" '+%H:%M %Z' 2> /dev/null ||
+    date -d "@$UNTIL_S" '+%H:%M %Z' 2> /dev/null || echo "in ${MINUTES}m")
 {
     echo ""
-    echo "=================================================================="
-    echo "  BREAK-GLASS: everything run here is $WHO, as admin."
-    echo "  Closes at $UNTIL, or when the $MODE exits; the login is revoked."
-    echo "  No application-default credential: client libraries and"
-    echo "  Terraform do not see this login."
-    echo "=================================================================="
+    echo "$C_FAIL==================================================================$C_RESET"
+    echo "  ${C_FAIL}BREAK-GLASS$C_RESET$C_WARN: everything run here is $WHO, as admin.$C_RESET"
+    if [ "$MODE" = shell ]; then
+        echo "  ${C_WARN}Closes at $UNTIL; the login is revoked then.$C_RESET"
+        echo "  ${C_BOLD}Type exit or press Ctrl-D to close it now.$C_RESET"
+    else
+        echo "  ${C_WARN}Closes when the command ends (Ctrl-C ends it), or at $UNTIL.$C_RESET"
+    fi
+    if [ "$ADC" -eq 1 ]; then
+        echo "  ${C_WARN}gcloud and application-default credentials: Terraform and$C_RESET"
+        echo "  ${C_WARN}client libraries act as this login too.$C_RESET"
+    else
+        echo "  ${C_WARN}gcloud only, no application-default credential${ADC_NOTE:+ ($ADC_NOTE)}:$C_RESET"
+        echo "  ${C_WARN}client libraries and Terraform do not see this login.$C_RESET"
+    fi
+    echo "$C_FAIL==================================================================$C_RESET"
     echo ""
 } >&2
 

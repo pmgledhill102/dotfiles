@@ -697,13 +697,18 @@ impersonating the runner dispatcher, a state restore, recovering CI):
 ~/.claude/bin/gcp-admin --minutes 10 -- gcloud ...   # one command
 ```
 
-It logs in with `gcloud auth login` into a throwaway mode-0700 config directory,
-never the default `~/.config/gcloud`, and writes no application-default
-credential. On exit, Ctrl-C or the time limit (at most 120 minutes) it runs
-`gcloud auth revoke --all` there and deletes the directory; a failed revoke is
-printed loudly and the directory kept for a retry. Start and end go to
-`break-glass.log` beside the broker client's state and to telemetry. The
-human runs it, never an agent: the login is a browser flow.
+It logs in with `gcloud auth login --update-adc` into a throwaway mode-0700
+config directory, never the default `~/.config/gcloud`: one browser flow gives
+gcloud and an application-default credential, which
+`GOOGLE_APPLICATION_CREDENTIALS` names so Terraform and client libraries act as
+the same admin (`--no-adc` leaves it out). The shell closes on `exit` or Ctrl-D;
+Ctrl-C at its prompt does nothing, as in any shell, and ends only a command
+given after `--`. On close, or at the time limit (at most 120 minutes), it
+revokes the ADC, then runs `gcloud auth revoke --all`, and deletes the
+directory; a failed revoke is printed loudly and the directory kept for a
+retry. Inside the window, `gcx` status leads with a BREAK-GLASS block. Start
+and end go to `break-glass.log` beside the broker client's state and to
+telemetry. The human runs it, never an agent: the login is a browser flow.
 
 **`gcx` is the short form of all of this**, for the owner at a terminal:
 

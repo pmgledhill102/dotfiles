@@ -85,7 +85,8 @@ gcx — GCP access on this machine
                                every terminal, so gcloud needs no --project
   gcx use [NAME | --clear]     pick the gcloud configuration for this
                                terminal only
-  gcx admin [MINUTES] [-- CMD] break-glass admin login, revoked on exit
+  gcx admin [MINUTES] [-- CMD] break-glass admin login, with app creds;
+                               exit or Ctrl-D closes and revokes it
                                (default 30 minutes, at most 120)
   gcx logout                   revoke the day's grant
   gcx completion zsh           zsh completion: eval "$(gcx completion zsh)"
@@ -114,7 +115,7 @@ everyday_project() {
 # status_colours does in gcp-credentials: empty, and the output plain, without
 # that file or a terminal, or with NO_COLOR set or TERM dumb.
 gcx_colours() {
-    C_HEAD="" C_LABEL="" C_CMD="" C_WARN="" C_DIM="" C_RESET="" M_WARN=""
+    C_HEAD="" C_LABEL="" C_CMD="" C_WARN="" C_OK="" C_FAIL="" C_BOLD="" C_DIM="" C_RESET="" M_WARN=""
     [ -t 1 ] && [ -z "${NO_COLOR:-}" ] && [ "${TERM:-}" != dumb ] || return 0
     gc_palette=${DOTFILES_PALETTE:-$HOME/.config/dotfiles/palette.sh}
     # shellcheck source=/dev/null
@@ -125,6 +126,9 @@ gcx_colours() {
     C_LABEL=${DOT_C_LABEL:-}
     C_CMD=${DOT_C_CMD:-}
     C_WARN=${DOT_C_WARN:-}
+    C_OK=${DOT_C_OK:-}
+    C_FAIL=${DOT_C_FAIL:-}
+    C_BOLD=${DOT_C_BOLD:-}
     C_DIM=${DOT_C_DIM:-}
     C_RESET=${DOT_C_RESET:-}
     M_WARN=${DOT_M_WARN:-}
@@ -136,6 +140,12 @@ project_line() {
     gcx_colours
     pl_label="${C_LABEL}project $C_RESET$C_DIM:$C_RESET"
     pl_dim=$C_DIM pl_warn=$C_WARN pl_mark=$M_WARN pl_reset=$C_RESET
+    # The window's own gcloud directory hides the everyday configuration, so
+    # anything read here would be about the window, not the everyday default.
+    if [ -n "${GCP_ADMIN_WINDOW:-}" ]; then
+        echo "$pl_label ${pl_dim}not used in a break-glass window: gcloud here is the admin login$pl_reset"
+        return 0
+    fi
     if ! have_gcloud; then
         echo "$pl_label ${pl_dim}gcloud is not installed$pl_reset"
         return 0
@@ -157,7 +167,38 @@ project_line() {
     return 0
 }
 
+# window_block leads status inside a gcp-admin window, which exports
+# GCP_ADMIN_WINDOW, _ACCOUNT, _UNTIL (epoch seconds) and _ADC: there, gcloud
+# and any ADC act as the admin login, whatever the grants below say.
+window_block() {
+    [ -n "${GCP_ADMIN_WINDOW:-}" ] || return 0
+    gcx_colours
+    wb_l() { printf '%s%-8s%s%s:%s %s\n' "$C_LABEL" "$1" "$C_RESET" "$C_DIM" "$C_RESET" "$2"; }
+    echo "${C_FAIL}BREAK-GLASS$C_RESET ${C_WARN}— this shell is an admin window$C_RESET"
+    wb_l account "${GCP_ADMIN_ACCOUNT:-unknown}, as admin"
+    wb_until=${GCP_ADMIN_UNTIL:-}
+    case "$wb_until" in
+        '' | *[!0-9]*) wb_l closes "at the window's time limit" ;;
+        *)
+            wb_hm=$(date -r "$wb_until" '+%H:%M %Z' 2> /dev/null ||
+                date -d "@$wb_until" '+%H:%M %Z' 2> /dev/null || echo "?")
+            wb_left=$(((wb_until - $(date +%s) + 59) / 60))
+            [ "$wb_left" -ge 0 ] || wb_left=0
+            wb_l closes "$wb_hm ${C_OK}(${wb_left}m left)$C_RESET"
+            ;;
+    esac
+    if [ "${GCP_ADMIN_ADC:-0}" = 1 ]; then
+        wb_l adc "yes: Terraform and client libraries act as this login too"
+    else
+        wb_l adc "${C_DIM}none: gcloud only$C_RESET"
+    fi
+    wb_l exit "${C_BOLD}type exit or press Ctrl-D$C_RESET to close the window and revoke the login"
+    echo "${C_WARN}gcloud in this shell is the admin login, not the grants below.$C_RESET"
+    echo ""
+}
+
 cmd_status() {
+    window_block
     "$(helper gcp-credentials)" status
     cs_rc=$?
     project_line
@@ -333,7 +374,7 @@ _gcx() {
       if (( CURRENT == 3 )); then
         _message 'minutes, 1 to 120 (default 30)'
       else
-        _arguments -s '--account[account to log in as]:email:' '--[command to run]'
+        _arguments -s '--account[account to log in as]:email:' '--no-adc[gcloud only, no application-default credential]' '--[command to run]'
       fi
       ;;
     completion)
