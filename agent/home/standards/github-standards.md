@@ -593,7 +593,7 @@ allowed. Together they mean a PR merges only when its head contains the tip
 of `main`, so the merge commit's tree is the tree the PR's last run tested,
 and a second run on `main` tests nothing new. Check workflows therefore have
 no `push` trigger. They take `pull_request` and `workflow_dispatch`, so a
-full run on `main` is one click when one is wanted. Three exceptions keep
+full run on `main` is one click when one is wanted. Four exceptions keep
 running on `main`:
 
 - **Anything that acts on `main` rather than checking it**: deploys,
@@ -604,6 +604,16 @@ running on `main`:
 - **A repo whose ruleset is not strict.** There a PR can merge with a run
   that predates the latest `main`, and the run on `main` is the only test
   of the merged tree.
+- **Cache seeding.** A workflow whose PR runs restore a cache keyed on the
+  tree (setup-go, golangci-lint-action) may also run on `push` to `main`,
+  with the **same `paths`** as its `pull_request` trigger and every job
+  that does not save that cache guarded by
+  `if: github.event_name == 'pull_request'`. A PR can restore its base
+  branch's caches but never another PR's, so without a run on `main` every
+  PR's first run is cold. The run is there for the cache, not to re-test
+  the tree. A path in `pull_request` alone leaves its PRs cold again,
+  silently. Declare the workflow as a deviation so the estate sweep reads
+  it as decided.
 
 **A repo that relaxes "require branches to be up to date" restores the
 `push: branches: [main]` trigger to its check workflows in the same
@@ -614,7 +624,7 @@ workflows off `main`, the failure relay sees only runs that act on `main`
 and scheduled runs, which are the ones that fail with no PR open to show
 it.
 
-The spec in `github-repo.json` asserts none of these four, for the same
+The spec in `github-repo.json` asserts none of these rules, for the same
 reason as the branch-filter rule: a per-file pattern cannot tell a check
 workflow from a deploy. Detection lives in the estate sweep.
 
