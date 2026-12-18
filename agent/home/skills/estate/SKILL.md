@@ -116,6 +116,38 @@ spot nobody can audit, and unlike an unreachable repo it never comes back on
 its own. `--exclude a,b` extends the list for one run; `--repos` overrides it
 entirely, which is how you deliberately look at an excluded repo.
 
+## What changed since yesterday
+
+"What changed since yesterday" is not answerable from one table, and a delta
+tallied by hand against numbers still in the conversation has been wrong
+before. The script keeps the baseline instead:
+
+```sh
+~/.claude/bin/estate-report --snapshot --delta --triage
+```
+
+- **`--snapshot [DIR]`** writes `DIR/YYYY-MM-DD.json` (UTC date): per-repo
+  counts and each open issue's number, title and priority. A second run the
+  same day overwrites it. Exit 3 means the table printed but the snapshot did
+  not land.
+- **`--delta [DIR]`** compares this run with the newest snapshot dated
+  **before today** and appends the changed cells per repo, then the issues
+  opened and closed by number and title. Relay those lines; do not recompute
+  them.
+- **A priority change is not a miscount.** An issue re-labelled `P2` to `P1`
+  moves the cell counts but is neither opened nor closed, and the delta lists
+  it under *priority changed* to say so.
+- **A repo on one side only is named, not diffed** — one unchecked today, or
+  left out by a scoped run, would otherwise read as its whole backlog closing.
+- **`--triage`** lists the issues with no `P0`–`P4` label, the ones the untriaged
+  column counts but never names.
+
+`DIR` defaults to `~/.local/state/estate-report/`, machine-local and outside
+any repo: snapshots are evidence like the table, so never commit one. A sandbox
+has nowhere durable to keep them, so there `--delta` reports *no prior
+snapshot* — expected, not a fault. Day-over-day is a workstation habit.
+`--json` carries `delta` (null without a baseline) and `triage` when asked.
+
 ## The numbers are an as-of, not a reconciliation
 
 Sessions run in parallel on this estate, so the backlog genuinely moves during

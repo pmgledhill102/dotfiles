@@ -33,9 +33,15 @@
 #   estate-report --owner NAME    default: pmgledhill102
 #   estate-report --repos a,b,c   skip enumeration, use this list
 #   estate-report --exclude a,b   skip these, on top of the built-in list
+#   estate-report --triage        also list the issues with no P0-P4 label
+#   estate-report --snapshot [DIR]  also write DIR/YYYY-MM-DD.json (UTC date)
+#   estate-report --delta [DIR]   also diff against the newest snapshot in DIR
+#                                 dated before today
+#   DIR defaults to ~/.local/state/estate-report
 #
 # Exit: 0 report produced (possibly with unchecked repos, which are named),
-#       1 no usable token, 2 enumeration produced nothing.
+#       1 no usable token, 2 enumeration produced nothing,
+#       3 report produced but the snapshot could not be written.
 
 set -u
 
@@ -56,6 +62,24 @@ REPO_LIST=""
 # repos themselves -- see #503 for why that is not the starting point.
 EXCLUDE="lifeos lifeos-sandbox"
 
+# Snapshots are machine-local and outside any repo: a daily JSON is
+# regenerable, names private repos, and is no use to a reviewer. A sandbox has
+# nowhere durable to keep one, so there --delta finds nothing and says so.
+STATE_DIR="$HOME/.local/state/estate-report"
+SNAPSHOT=""
+DELTA=""
+TRIAGE=no
+
+# optdir <next-arg> -- whether the next argument is a DIR for --snapshot or
+# --delta rather than the next flag. The DIR is optional, so `--delta --json`
+# must not read `--json` as a directory.
+optdir() {
+    case "${1:-}" in
+        "" | -*) return 1 ;;
+        *) return 0 ;;
+    esac
+}
+
 while [ $# -gt 0 ]; do
     case "$1" in
         --json)   FORMAT=json ;;
@@ -64,8 +88,15 @@ while [ $# -gt 0 ]; do
         --exclude)
             shift
             EXCLUDE="$EXCLUDE $(echo "${1:-}" | tr ',' ' ')" ;;
+        --triage) TRIAGE=yes ;;
+        --snapshot)
+            SNAPSHOT="$STATE_DIR"
+            if optdir "${2:-}"; then shift; SNAPSHOT="$1"; fi ;;
+        --delta)
+            DELTA="$STATE_DIR"
+            if optdir "${2:-}"; then shift; DELTA="$1"; fi ;;
         -h|--help)
-            sed -n '/^# Usage:/,/^#       2 enum/p' "$0" | sed 's/^# \{0,1\}//'
+            sed -n '/^# Usage:/,/^#       3 report/p' "$0" | sed 's/^# \{0,1\}//'
             exit 0 ;;
         *) echo "estate-report: unknown option $1" >&2; exit 1 ;;
     esac
@@ -124,7 +155,8 @@ def bot: .user.login | endswith("[bot]");
     oldest_bot:   (.prs | map(select(bot) | .created_at | age) | max // 0),
     push_age:     ($meta[0].pushed_at | age),
     exceptions:   (.issues | map(select(prio | test("^P[01]$"))
-                                 | {p: prio, n: .number, t: .title}))
+                                 | {p: prio, n: .number, t: .title})),
+    issues:       (.issues | map({n: .number, t: .title, p: prio}))
   }
 JQ
 
@@ -315,15 +347,125 @@ map(. + {flag: flag}) as $rows
 | .[]
 JQ
 
+# --- 3b. snapshot, delta and triage filters --------------------------------
+# A snapshot keeps the per-repo counts and, per open issue, its number, title
+# and priority: the numbers make opened/closed a set difference, the title is
+# what a closed line prints (a closed issue is absent from today's data), and
+# the priority is what tells a re-labelled issue from an opened one.
+cat > "$WORK/snapshot.jq" <<'JQ'
+{ date: $date, generated_at, owner, scoped,
+  repos: (.repos | map({repo, open, p0, p1, p24, untriaged, human, bot, issues})) }
+JQ
+
+# Compare only repos present in both snapshots. A repo that went unchecked
+# today, or that a scoped run left out, would otherwise report every one of
+# its issues as closed -- a confident, wrong delta. Those are named instead.
+cat > "$WORK/delta.jq" <<'JQ'
+def cells: ["open", "p0", "p1", "p24", "untriaged", "human", "bot"];
+def byrepo: map({key: .repo, value: .}) | from_entries;
+
+$prev[0] as $p
+| ($p.repos | byrepo) as $P
+| (.repos | byrepo) as $C
+| [$C | keys[] | select($P[.] != null)] as $both
+| { since: $p.date,
+    compared: ($both | length),
+    not_in_prior: [$C | keys[] | select($P[.] == null)],
+    not_in_run:   [$P | keys[] | select($C[.] == null)],
+    cells: [ $both[] as $r
+             | [cells[] as $c | {cell: $c, d: ($C[$r][$c] - $P[$r][$c])}
+                | select(.d != 0)]
+             | select(length > 0)
+             | {repo: $r, changes: .} ],
+    opened: [ $both[] as $r | ($P[$r].issues | map(.n)) as $was
+              | $C[$r].issues[] | select(.n as $n | $was | any(.[]; . == $n) | not)
+              | {repo: $r, n, t, p} ],
+    closed: [ $both[] as $r | ($C[$r].issues | map(.n)) as $now
+              | $P[$r].issues[] | select(.n as $n | $now | any(.[]; . == $n) | not)
+              | {repo: $r, n, t, p} ],
+    reprioritised:
+            [ $both[] as $r
+              | ($P[$r].issues | map({key: (.n | tostring), value: .p}) | from_entries) as $was
+              | $C[$r].issues[]
+              | select($was[.n | tostring] != null and $was[.n | tostring] != .p)
+              | {repo: $r, n, t, from: $was[.n | tostring], to: .p} ] }
+JQ
+
+cat > "$WORK/delta-render.jq" <<'JQ'
+def signed: if . > 0 then "+\(.)" else tostring end;
+def plabel: if . == "none" then "unlabelled" else . end;
+def issue: "    \(.repo)#\(.n)  \(.t)";
+
+.since as $since
+| [ "", "delta since \(.since) (\(.compared) repos compared)", "",
+  "  changed cells (\(.cells | length) repos)" ]
++ (if (.cells | length) == 0 then ["    none"]
+   else .cells | map("    \(.repo)  "
+                     + (.changes | map("\(.cell) \(.d | signed)") | join(", ")))
+   end)
++ ["", "  opened (\(.opened | length))"] + (.opened | map(issue))
++ ["", "  closed (\(.closed | length))"] + (.closed | map(issue))
++ (if (.reprioritised | length) == 0 then []
+   else ["",
+         "  priority changed (\(.reprioritised | length)) -- still open, so these move"
+         + " the cell counts above",
+         "  but are neither opened nor closed:"]
+        + (.reprioritised
+           | map("    \(.repo)#\(.n)  \(.from | plabel) -> \(.to | plabel)  \(.t)"))
+   end)
++ (if (.not_in_prior | length) + (.not_in_run | length) == 0 then []
+   else ["", "  not compared -- absent from one side, so no opened/closed is inferred:"]
+        + (.not_in_prior | map("    \(.)  (not in the \($since) snapshot)"))
+        + (.not_in_run | map("    \(.)  (not in this run)"))
+   end)
+| .[]
+JQ
+
+# The per-priority view counts unlabelled issues but never names them; this is
+# the list behind the `untri` column, so the two always agree.
+cat > "$WORK/triage.jq" <<'JQ'
+[.repos[] | .repo as $r | .issues[] | select(.p == "none") | {repo: $r, n, t}]
+| sort_by(.repo, .n)
+JQ
+
 NOW=$(date -u +%Y-%m-%dT%H:%MZ)
+TODAY=$(date -u +%Y-%m-%d)
+SNAP_FAILED=no
+
+jq -s --arg now "$NOW" --arg owner "$OWNER" --arg scoped "$SCOPED" \
+    --rawfile exc "$WORK/excluded" \
+    '{generated_at: $now, owner: $owner,
+      scoped: ($scoped == "yes"),
+      excluded: ($exc | split("\n") | map(select(length > 0))),
+      repos: .}' "$WORK/rows.jsonl" > "$WORK/aggregate.json"
+jq --arg date "$TODAY" -f "$WORK/snapshot.jq" "$WORK/aggregate.json" > "$WORK/today.json"
+
+# Newest snapshot dated strictly before today. Today's own file is skipped so
+# a --snapshot and --delta on the same directory, or a second run in a day,
+# compares against yesterday rather than against itself.
+PRIOR=""
+if [ -n "$DELTA" ] && [ -d "$DELTA" ]; then
+    name=$(find "$DELTA" -maxdepth 1 -type f -name '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9].json' \
+        | sed 's|.*/||; s|\.json$||' | sort | awk -v t="$TODAY" '$0 < t' | tail -n 1)
+    [ -n "$name" ] && PRIOR="$DELTA/$name.json"
+fi
+if [ -n "$PRIOR" ]; then
+    jq --slurpfile prev "$PRIOR" -f "$WORK/delta.jq" "$WORK/today.json" > "$WORK/delta.json" \
+        || { echo "estate-report: could not read $PRIOR as a snapshot" >&2; PRIOR=""; }
+fi
 
 if [ "$FORMAT" = json ]; then
-    jq -s --arg now "$NOW" --arg owner "$OWNER" --arg scoped "$SCOPED" \
-        --rawfile exc "$WORK/excluded" \
-        '{generated_at: $now, owner: $owner,
-          scoped: ($scoped == "yes"),
-          excluded: ($exc | split("\n") | map(select(length > 0))),
-          repos: .}' "$WORK/rows.jsonl"
+    # The issue lists exist for the snapshot and the delta; the aggregate keeps
+    # the shape it had, so the forty repos of issue JSON stay out of it.
+    # `delta` is null when there was no prior snapshot to compare against.
+    [ -n "$PRIOR" ] || echo null > "$WORK/delta.json"
+    jq -f "$WORK/triage.jq" "$WORK/aggregate.json" > "$WORK/triage.json"
+    jq --arg triage "$TRIAGE" --arg delta "${DELTA:+yes}" \
+        --slurpfile d "$WORK/delta.json" --slurpfile t "$WORK/triage.json" '
+        . + {repos: (.repos | map(del(.issues)))}
+        + (if $triage == "yes" then {triage: $t[0]} else {} end)
+        + (if $delta == "yes" then {delta: $d[0]} else {} end)' \
+        "$WORK/aggregate.json"
 else
     jq -s -r --arg now "$NOW" --arg scoped "$SCOPED" \
         -f "$WORK/render.jq" "$WORK/rows.jsonl"
@@ -350,4 +492,44 @@ if [ -s "$WORK/unchecked" ]; then
     done < "$WORK/unchecked"
 fi
 
+# --- 5. triage and delta ---------------------------------------------------
+if [ "$FORMAT" != json ]; then
+    if [ "$TRIAGE" = yes ]; then
+        echo ""
+        jq -f "$WORK/triage.jq" "$WORK/aggregate.json" | jq -r '
+            "untriaged -- no P0-P4 label (\(length))",
+            (.[] | "  \(.repo)#\(.n)  \(.t)")'
+    fi
+    if [ -n "$DELTA" ]; then
+        if [ -n "$PRIOR" ]; then
+            jq -r -f "$WORK/delta-render.jq" "$WORK/delta.json"
+        else
+            # The sandbox case, and a workstation's first day. Not an error:
+            # there is simply nothing yet to diff against.
+            echo ""
+            echo "delta: no prior snapshot -- nothing in $DELTA dated before $TODAY"
+        fi
+    fi
+elif [ -n "$DELTA" ] && [ -z "$PRIOR" ]; then
+    echo "estate-report: delta: no prior snapshot in $DELTA dated before $TODAY" >&2
+fi
+
+# --- 6. snapshot -----------------------------------------------------------
+# Written last, through a temporary file in the same directory, so a failed run
+# never leaves a truncated snapshot for tomorrow's delta to trust. The name is
+# the UTC date, so a second run the same day replaces the first.
+if [ -n "$SNAPSHOT" ]; then
+    target="$SNAPSHOT/$TODAY.json"
+    if mkdir -p "$SNAPSHOT" 2> /dev/null &&
+        cp "$WORK/today.json" "$target.tmp.$$" 2> /dev/null &&
+        mv "$target.tmp.$$" "$target" 2> /dev/null; then
+        echo "estate-report: snapshot written to $target" >&2
+    else
+        rm -f "$target.tmp.$$" 2> /dev/null
+        echo "estate-report: could not write snapshot $target" >&2
+        SNAP_FAILED=yes
+    fi
+fi
+
+[ "$SNAP_FAILED" = no ] || exit 3
 exit 0
