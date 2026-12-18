@@ -2021,79 +2021,82 @@ workspace_find() {
   sort -u "$2" -o "$2" 2>/dev/null || true
 }
 
-# tflint_google_pins <.tflint.hcl>: the version of each plugin block whose
-# source is the Google ruleset, one per line. Not an HCL parser: it reads the
-# shape tflint documents, a `plugin "<name>" {` line, one attribute per line,
-# and a closing brace. A pin written any other way (a one-line block, a
-# version built from a variable) is not seen, and that repo keeps the
-# fallback. Only an x.y.z version is printed, because it becomes a path and a
-# URL below.
-tflint_google_pins() {
-  awk '
+# tflint_ruleset_pins <ruleset> <.tflint.hcl>: the version of each plugin
+# block whose source is github.com/terraform-linters/tflint-ruleset-<ruleset>,
+# one per line. Not an HCL parser: it reads the shape tflint documents, a
+# `plugin "<name>" {` line, one attribute per line, and a closing brace. A pin
+# written any other way (a one-line block, a version built from a variable) is
+# not seen, and that repo is left to the fallback, if its ruleset has one.
+# Only an x.y.z version is printed, because it becomes a path and a URL below.
+tflint_ruleset_pins() {
+  awk -v want="github.com/terraform-linters/tflint-ruleset-$1" '
     /^[[:space:]]*(#|\/\/)/ { next }
     /^[[:space:]]*plugin[[:space:]]+"[^"]*"[[:space:]]*\{/ { inb = 1; v = ""; s = ""; next }
     inb && /^[[:space:]]*version[[:space:]]*=/ { v = $0; sub(/^[^"]*"/, "", v); sub(/".*$/, "", v) }
     inb && /^[[:space:]]*source[[:space:]]*=/ { s = $0; sub(/^[^"]*"/, "", s); sub(/".*$/, "", s) }
     inb && /^[[:space:]]*}/ {
-      if (s == "github.com/terraform-linters/tflint-ruleset-google" && v != "") print v
+      if (s == want && v != "") print v
       inb = 0
     }
-  ' "$1" 2>/dev/null | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' || true
+  ' "$2" 2>/dev/null | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' || true
 }
 
-# tflint_google_seed <version>: put that release of the Google ruleset where
-# tflint --init looks for it, after checking the asset against the release's
-# own checksums.txt. Skipped when the plugin is already in place. Returns 1
-# with the reason in TFG_WHY rather than dying, so each caller decides what a
-# failure costs. The binary is unpacked to scratch and installed whole, so a
-# failed run never leaves a directory the skip test would mistake for done.
-tflint_google_seed() {
-  _tg_v=$1
-  _tg_dir="$HOME/.tflint.d/plugins/github.com/terraform-linters/tflint-ruleset-google/$_tg_v"
-  TFG_DIR=$_tg_dir
-  TFG_WHY=
-  [ -x "$_tg_dir/tflint-ruleset-google" ] && return 0
-  _tg_tmp="$TMP/tflint-ruleset-google-$_tg_v"
-  rm -rf "$_tg_tmp"
-  mkdir -p "$_tg_tmp/x" || {
-    TFG_WHY="could not create $_tg_tmp"
+# tflint_ruleset_seed <ruleset> <version>: put that release of
+# tflint-ruleset-<ruleset> where tflint --init looks for it, after checking the
+# asset against the release's own checksums.txt. Skipped when the plugin is
+# already in place. Returns 1 with the reason in TFR_WHY rather than dying, so
+# each caller decides what a failure costs. The binary is unpacked to scratch
+# and installed whole, so a failed run never leaves a directory the skip test
+# would mistake for done. Every ruleset in terraform-linters publishes the
+# same asset and checksums.txt names, so only the name varies.
+tflint_ruleset_seed() {
+  _tr_n="tflint-ruleset-$1"
+  _tr_v=$2
+  _tr_dir="$HOME/.tflint.d/plugins/github.com/terraform-linters/$_tr_n/$_tr_v"
+  TFR_DIR=$_tr_dir
+  TFR_WHY=
+  [ -x "$_tr_dir/$_tr_n" ] && return 0
+  _tr_tmp="$TMP/$_tr_n-$_tr_v"
+  rm -rf "$_tr_tmp"
+  mkdir -p "$_tr_tmp/x" || {
+    TFR_WHY="could not create $_tr_tmp"
     return 1
   }
-  fetch "https://github.com/terraform-linters/tflint-ruleset-google/releases/download/v${_tg_v}/tflint-ruleset-google_linux_amd64.zip" \
-    "$_tg_tmp/ruleset.zip" || {
-    TFG_WHY="could not download tflint-ruleset-google $_tg_v"
+  fetch "https://github.com/terraform-linters/$_tr_n/releases/download/v${_tr_v}/${_tr_n}_linux_amd64.zip" \
+    "$_tr_tmp/ruleset.zip" || {
+    TFR_WHY="could not download $_tr_n $_tr_v"
     return 1
   }
-  fetch "https://github.com/terraform-linters/tflint-ruleset-google/releases/download/v${_tg_v}/checksums.txt" \
-    "$_tg_tmp/checksums.txt" || {
-    TFG_WHY="could not download checksums.txt for tflint-ruleset-google $_tg_v"
+  fetch "https://github.com/terraform-linters/$_tr_n/releases/download/v${_tr_v}/checksums.txt" \
+    "$_tr_tmp/checksums.txt" || {
+    TFR_WHY="could not download checksums.txt for $_tr_n $_tr_v"
     return 1
   }
-  _tg_sum=$(awk '$2 == "tflint-ruleset-google_linux_amd64.zip" { print $1; exit }' "$_tg_tmp/checksums.txt")
-  [ -n "$_tg_sum" ] || {
-    TFG_WHY="checksums.txt for tflint-ruleset-google $_tg_v lists no linux_amd64 zip"
+  _tr_sum=$(awk -v a="${_tr_n}_linux_amd64.zip" '$2 == a { print $1; exit }' "$_tr_tmp/checksums.txt")
+  [ -n "$_tr_sum" ] || {
+    TFR_WHY="checksums.txt for $_tr_n $_tr_v lists no linux_amd64 zip"
     return 1
   }
-  sha256_is "$_tg_tmp/ruleset.zip" "$_tg_sum" || {
-    TFG_WHY="tflint-ruleset-google $_tg_v does not match its checksums.txt"
+  sha256_is "$_tr_tmp/ruleset.zip" "$_tr_sum" || {
+    TFR_WHY="$_tr_n $_tr_v does not match its checksums.txt"
     return 1
   }
-  unzip -o -q "$_tg_tmp/ruleset.zip" tflint-ruleset-google -d "$_tg_tmp/x" || {
-    TFG_WHY="could not unpack tflint-ruleset-google $_tg_v"
+  unzip -o -q "$_tr_tmp/ruleset.zip" "$_tr_n" -d "$_tr_tmp/x" || {
+    TFR_WHY="could not unpack $_tr_n $_tr_v"
     return 1
   }
-  if ! mkdir -p "$_tg_dir" \
-    || ! install -m 0755 "$_tg_tmp/x/tflint-ruleset-google" "$_tg_dir/tflint-ruleset-google"; then
-    TFG_WHY="could not install tflint-ruleset-google $_tg_v into $_tg_dir"
+  if ! mkdir -p "$_tr_dir" \
+    || ! install -m 0755 "$_tr_tmp/x/$_tr_n" "$_tr_dir/$_tr_n"; then
+    TFR_WHY="could not install $_tr_n $_tr_v into $_tr_dir"
     return 1
   fi
-  rm -rf "$_tg_tmp"
+  rm -rf "$_tr_tmp"
 }
 
-pc_tflint_ruleset_google() {
+pc_tflint_rulesets() {
 
   # tflint --init resolves plugins through the GitHub releases API, which
-  # the sandbox proxy 403s, so the ruleset is seeded from its release
+  # the sandbox proxy 403s, so each ruleset is seeded from its release
   # asset instead -- that URL redirects to a host the proxy does allow,
   # the same asymmetry the actionlint note above records. Without this,
   # the tflint stage of the pre-push hook cannot pass in a container at
@@ -2101,26 +2104,30 @@ pc_tflint_ruleset_google() {
   #
   # tflint looks a plugin up under the version the repo's .tflint.hcl pins,
   # not under any version present, so a seed of the wrong version is no seed
-  # at all. Every version pinned in a checkout found here is seeded, and so
-  # is TFL_GOOGLE_VER, for a repo that pins nothing or arrives later. A repo
-  # pin that cannot be fetched or verified is a warning: it costs that repo's
-  # tflint hook, which cloud/README.md says how to seed by hand. The fallback
-  # failing is this tool failing, and degrades it as before.
+  # at all. Every version of the google or aws ruleset pinned in a checkout
+  # found here is seeded. Google also has an estate pin, TFL_GOOGLE_VER, for a
+  # repo that pins nothing or arrives later; aws has none, so a repo attached
+  # mid-session is seeded by hand. A repo pin that cannot be fetched or
+  # verified is a warning: it costs that repo's tflint hook, which
+  # cloud/README.md says how to seed by hand. The google fallback failing is
+  # this tool failing, and degrades it as before.
   TFL_GOOGLE_VER=0.31.0
   workspace_find .tflint.hcl "$TMP/tflint-configs"
-  _tg_pins=$(while IFS= read -r _tg_cfg; do
-    [ -n "$_tg_cfg" ] && tflint_google_pins "$_tg_cfg"
-  done <"$TMP/tflint-configs" | sort -u)
-  for _tg_pin in $_tg_pins; do
-    [ "$_tg_pin" = "$TFL_GOOGLE_VER" ] && continue
-    if tflint_google_seed "$_tg_pin"; then
-      log "tflplug -> $TFG_DIR (pinned in a checkout)"
-    else
-      log "WARN    : tflint-ruleset-google $_tg_pin, pinned in a checkout, not seeded -- $TFG_WHY"
-    fi
+  for _tr_rs in google aws; do
+    _tr_pins=$(while IFS= read -r _tr_cfg; do
+      [ -n "$_tr_cfg" ] && tflint_ruleset_pins "$_tr_rs" "$_tr_cfg"
+    done <"$TMP/tflint-configs" | sort -u)
+    for _tr_pin in $_tr_pins; do
+      [ "$_tr_rs" = google ] && [ "$_tr_pin" = "$TFL_GOOGLE_VER" ] && continue
+      if tflint_ruleset_seed "$_tr_rs" "$_tr_pin"; then
+        log "tflplug -> $TFR_DIR (pinned in a checkout)"
+      else
+        log "WARN    : tflint-ruleset-$_tr_rs $_tr_pin, pinned in a checkout, not seeded -- $TFR_WHY"
+      fi
+    done
   done
-  tflint_google_seed "$TFL_GOOGLE_VER" || die "$TFG_WHY"
-  log "tflplug -> $TFG_DIR"
+  tflint_ruleset_seed google "$TFL_GOOGLE_VER" || die "$TFR_WHY"
+  log "tflplug -> $TFR_DIR"
   step_end precommit.tflint-ruleset-google
 }
 
@@ -2161,7 +2168,7 @@ cap_precommit() {
   if [ "$WITH_TERRAFORM" -eq 1 ]; then
     pc_tool terraform pc_terraform
     pc_tool tflint pc_tflint
-    pc_tool tflint-ruleset-google pc_tflint_ruleset_google
+    pc_tool tflint-ruleset-google pc_tflint_rulesets
     pc_tool checkov pc_checkov
   fi
 

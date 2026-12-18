@@ -256,9 +256,11 @@ asset itself downloads. tflint looks a plugin up under the exact version
 `.tflint.hcl` pins, so a seed of any other version does not count. The
 bootstrap therefore reads every `.tflint.hcl` in the checkouts it can see,
 the same places the hook warm looks. From each `plugin` block whose `source`
-is `github.com/terraform-linters/tflint-ruleset-google`, it takes the
-`version` and seeds that version. It also seeds the estate pin
-(`TFL_GOOGLE_VER`) for a repo that pins nothing. Each one is checked against
+is `github.com/terraform-linters/tflint-ruleset-google` or
+`github.com/terraform-linters/tflint-ruleset-aws`, it takes the `version` and
+seeds that version of that ruleset. Google also has an estate pin
+(`TFL_GOOGLE_VER`), seeded for a repo that pins nothing; aws has none, so a
+sandbox that sees no aws pin downloads nothing for it. Each one is checked against
 its release's `checksums.txt` before it is installed, and a version already in
 place is skipped. A repo pin that cannot be fetched or verified logs a `WARN`
 and the run goes on: it costs that repo's `terraform_tflint` hook, nothing
@@ -267,19 +269,21 @@ else. A failure of the estate pin degrades `precommit.tflint-ruleset-google`.
 A repo attached with `add_repo` after the setup script ran was never seen, so
 its pin is not seeded. The hook then fails with `Failed to fetch GitHub
 releases: ... 403`. Attaching the repo does not help, because it grants git
-reads, not the releases API. Seed the pin by hand instead, with the version
-from that repo's `.tflint.hcl`:
+reads, not the releases API. Seed the pin by hand instead, with the ruleset
+and version from that repo's `.tflint.hcl` (the `source` line ends in
+`tflint-ruleset-<r>`):
 
 ```sh
+r=google  # or aws
 v=0.39.0
-d="$HOME/.tflint.d/plugins/github.com/terraform-linters/tflint-ruleset-google/$v"
-u="https://github.com/terraform-linters/tflint-ruleset-google/releases/download/v$v"
+d="$HOME/.tflint.d/plugins/github.com/terraform-linters/tflint-ruleset-$r/$v"
+u="https://github.com/terraform-linters/tflint-ruleset-$r/releases/download/v$v"
 t=$(mktemp -d) && cd "$t" \
-  && curl -sSfLO "$u/tflint-ruleset-google_linux_amd64.zip" \
+  && curl -sSfLO "$u/tflint-ruleset-${r}_linux_amd64.zip" \
   && curl -sSfLO "$u/checksums.txt" \
-  && grep ' tflint-ruleset-google_linux_amd64.zip$' checksums.txt | sha256sum -c - \
-  && mkdir -p "$d" && unzip -o -q tflint-ruleset-google_linux_amd64.zip -d "$d" \
-  && chmod 0755 "$d/tflint-ruleset-google"
+  && grep " tflint-ruleset-${r}_linux_amd64.zip\$" checksums.txt | sha256sum -c - \
+  && mkdir -p "$d" && unzip -o -q "tflint-ruleset-${r}_linux_amd64.zip" -d "$d" \
+  && chmod 0755 "$d/tflint-ruleset-$r"
 ```
 
 Then `tflint --init` finds the plugin in place and makes no API call. This is
@@ -896,7 +900,7 @@ then also land in `<prefix>/bin`. The manifest's `bin_dir=` names which.
 | `/usr/local/bin/golangci-lint` | always: pinned to the estate's CI version, overwriting the image's older copy (`golangci=` in the manifest) |
 | `~/.claude.json` → `mcpServers."google-developer-knowledge"` | one user-scope MCP entry, no key, with `--with-devknowledge` (merged, not replaced) |
 | `/usr/local/bin/terraform`, `/usr/local/bin/tflint`, `checkov` | the Terraform toolchain, with `--with-terraform` |
-| `~/.tflint.d/plugins/…/tflint-ruleset-google/` | the tflint google ruleset, seeded because `tflint --init` is 403ed here: every version a checkout's `.tflint.hcl` pins, plus the estate pin, each verified against its `checksums.txt`. With `--with-terraform` |
+| `~/.tflint.d/plugins/…/tflint-ruleset-{google,aws}/` | the tflint google and aws rulesets, seeded because `tflint --init` is 403ed here: every version a checkout's `.tflint.hcl` pins, plus the google estate pin (aws has none), each verified against its `checksums.txt`. With `--with-terraform` |
 
 Whitelisted today: `promote-journal-inbox`, `retrospective`, `start-session`,
 `end-session`. The other **16** skills under `home/skills/` are held back
