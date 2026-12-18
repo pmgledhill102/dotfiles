@@ -24,15 +24,27 @@ match stops for a prompt.
 
 ```json
 "allow": [
-  "Edit(/private/tmp/**)",
-  "Edit(/tmp/**)"
+  "Edit(//private/tmp/**)",
+  "Edit(//tmp/**)"
 ]
 ```
 
 Two rules, both for the same thing: a draft staged in `/tmp` before a network
 call (the retrospective does this with its journal entry) must not depend on a
 prompt or a classifier decision. `Edit` rules cover the `Write` tool, and
-`/private/tmp` is where `/tmp` resolves on macOS.
+`/private/tmp` is where `/tmp` resolves on macOS. An allow rule applies only
+when both the path asked for and the path it resolves to match, so macOS needs
+both.
+
+**The double slash is the absolute path.** In user settings a single leading
+`/` anchors at `~/.claude`, not at the filesystem root, so the
+`Edit(/tmp/**)` this file carried until December 2026 approved
+`~/.claude/tmp/**` and never `/tmp`. Nothing reports a rule that matches
+nothing. `tests/settings-paths-test.sh` refuses a single leading `/` in any
+`Read` or `Edit` rule here, in CI; `tests/edit-deny-probe.sh` shows the old
+spelling refused and the new one approved, with a live session. The anchors:
+`//x` is absolute, `~/x` is under home, `**/x` is any depth under the working
+directory, and `//**/x` is any depth anywhere.
 
 **Do not add a `Bash(...)` rule here.** A matching allow rule is resolved
 before the classifier sees the command, so each one is a hole in the review,
@@ -49,7 +61,27 @@ sessions run with a prompt per command; it is in the git history.
   "Read(~/.secrets)",
   "Read(~/.config/chezmoi/**)",
   "Read(~/.config/claude/telemetry/**)",
-  "Read(~/.config/gh/hosts.yml)"
+  "Read(~/.config/gh/hosts.yml)",
+  "Edit(~/.claude/settings.json)",
+  "Edit(~/.claude/settings.local.json)",
+  "Edit(~/.claude/keybindings.json)",
+  "Edit(~/.claude/CLAUDE.md)",
+  "Edit(~/.claude/rules/**)",
+  "Edit(~/.claude/skills/**)",
+  "Edit(~/.claude/commands/**)",
+  "Edit(~/.claude/agents/**)",
+  "Edit(~/.claude/hooks/**)",
+  "Edit(~/.claude/bin/**)",
+  "Edit(~/.claude/plugins/**)",
+  "Edit(~/.zshrc)",
+  "Edit(~/.zshenv)",
+  "Edit(~/.zprofile)",
+  "Edit(~/.bashrc)",
+  "Edit(~/.bash_profile)",
+  "Edit(~/.profile)",
+  "Edit(~/.config/zsh/**)",
+  "Edit(//**/.claude/settings*.json)",
+  "Edit(//**/.git/hooks/**)"
 ]
 ```
 
@@ -73,6 +105,51 @@ intended.
 
 It also does not stop `python3 -c "print(open(...).read())"` or
 `. ~/.secrets`. Those are the classifier's, below.
+
+### Edit rules: nothing an agent writes may run in the next session
+
+The `Edit` rules stop the file tools (Edit, Write, NotebookEdit) writing
+anything that runs or instructs later: the agent's own configuration, the
+shell start-up files, project settings in any repository, and git hooks. A
+prompt-injected session could otherwise persist itself, with a hook in
+`settings.json`, a line in `~/.zshrc` or a `pre-commit` hook that runs in the
+next session or the next shell.
+
+Nothing legitimate needs these writes. `~/.claude/` and the shell files are
+deployed by chezmoi, so a real change goes through this repository or the
+dotfiles, and Claude Code's own writes to its settings do not go through the
+Edit tool. The cost is a repository's `.claude/settings.json`: an agent asked
+to change one is refused, and the owner makes that edit by hand.
+
+- **Not `~/.claude/**` wholesale.** Agents write auto memory under
+  `~/.claude/projects/*/memory/` and plans under `~/.claude/plans/` with the
+  Write tool, and a deny rule beats any allow. The list names what runs or
+  instructs, and leaves the rest of `~/.claude/` writable.
+- **`//**/` anchors at the root,** so the last two rules hold in a repository
+  the session was not started in. A bare `**/` anchors at the working
+  directory only. `//**/.claude/settings*.json` also covers
+  `~/.claude/settings.json`; the two `~/` lines for it are kept so the list
+  reads whole.
+- **These paths are protected paths already**, in Claude Code's own list:
+  `.claude/`, `.git/` and the shell start-up files prompt in default mode,
+  and in auto mode the classifier decides. The rules make that a refusal in
+  every mode, `bypassPermissions` included. `~/.config/zsh/` is not on the
+  built-in list, so for it the rule is the only file-tool guard.
+- **Bash is not covered.** `echo ... >>~/.zshrc`, `sed -i` and an interpreter
+  write through the shell, which an `Edit` rule does not see. In auto mode the
+  classifier's built-in soft rules cover that route (Unauthorized
+  Persistence, Self-Modification, Instruction Poisoning), so this file adds
+  none; outside auto mode a shell write prompts. Only the Bash sandbox, an
+  open decision, would make it a guarantee. `pre-commit install`,
+  `chezmoi apply` and the bootstrap write these paths through Bash on purpose,
+  and keep working.
+
+`tests/edit-deny-probe.sh` proves each rule matches. It runs headless sessions
+in a throwaway HOME, once with no rules, where every write must land, and once
+with this file's rules, where each denied path is refused and a sibling of
+each (a memory note, `~/.zshrc.local`, `.git/info/`) is still written. It
+spends tokens, so it is run by hand after a Claude Code upgrade or a change to
+a path rule, not in CI.
 
 `~/.ssh`, `~/.aws` and `~/.config/gcloud` are not listed. Tools an agent runs
 all day read them, a `Read` rule on a directory would catch `known_hosts` and

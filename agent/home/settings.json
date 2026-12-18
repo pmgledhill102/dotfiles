@@ -1,8 +1,8 @@
 {
   "permissions": {
     "allow": [
-      "Edit(/private/tmp/**)",
-      "Edit(/tmp/**)"
+      "Edit(//private/tmp/**)",
+      "Edit(//tmp/**)"
     ],
     "deny": [
       "Bash(gcloud auth print-access-token:*)",
@@ -11,7 +11,27 @@
       "Read(~/.secrets)",
       "Read(~/.config/chezmoi/**)",
       "Read(~/.config/claude/telemetry/**)",
-      "Read(~/.config/gh/hosts.yml)"
+      "Read(~/.config/gh/hosts.yml)",
+      "Edit(~/.claude/settings.json)",
+      "Edit(~/.claude/settings.local.json)",
+      "Edit(~/.claude/keybindings.json)",
+      "Edit(~/.claude/CLAUDE.md)",
+      "Edit(~/.claude/rules/**)",
+      "Edit(~/.claude/skills/**)",
+      "Edit(~/.claude/commands/**)",
+      "Edit(~/.claude/agents/**)",
+      "Edit(~/.claude/hooks/**)",
+      "Edit(~/.claude/bin/**)",
+      "Edit(~/.claude/plugins/**)",
+      "Edit(~/.zshrc)",
+      "Edit(~/.zshenv)",
+      "Edit(~/.zprofile)",
+      "Edit(~/.bashrc)",
+      "Edit(~/.bash_profile)",
+      "Edit(~/.profile)",
+      "Edit(~/.config/zsh/**)",
+      "Edit(//**/.claude/settings*.json)",
+      "Edit(//**/.git/hooks/**)"
     ]
   },
   "autoMode": {
