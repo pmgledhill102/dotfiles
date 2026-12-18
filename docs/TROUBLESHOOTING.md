@@ -40,7 +40,7 @@ bash -x run_once_install-packages.sh.tmpl
    # macOS
    brew update
    
-   # Ubuntu/Debian
+   # Ubuntu
    sudo apt-get update
    ```
 
@@ -272,84 +272,46 @@ cat ~/.zshrc | grep "oh-my-zsh"
 
 ## Secret Management Issues
 
-### Issue: Age Decryption Fails
+### Issue: `~/.secrets` is missing or empty
 
 **Symptoms:**
 
-- "failed to decrypt" error
-- Prompted for passphrase but fails
-- Cannot access encrypted files
+- An API key a script expects is not set
+- `claudeup` skips a server for want of a key
 
 **Diagnosis:**
 
 ```bash
-# Check if age is installed
-which age
-age --version
-
-# Check if key file exists
-ls -la ~/.config/chezmoi/key.txt
-
-# Verify key file permissions
-ls -l ~/.config/chezmoi/key.txt
+# Is the file there, and private? (Do not print it.)
+ls -l ~/.secrets
 # Should be -rw------- (600)
+
+# Is the Bitwarden CLI installed and signed in?
+bw status
 ```
 
 **Solutions:**
 
-1. **Age key missing**
+1. **The fetch was skipped.** It runs once, on a personal machine, from an
+   interactive `chezmoi apply`, and only when the Bitwarden CLI is installed.
+   To run it again:
 
    ```bash
-   # Restore from backup (Bitwarden)
-   mkdir -p ~/.config/chezmoi
-   # Paste key content into ~/.config/chezmoi/key.txt
-   chmod 600 ~/.config/chezmoi/key.txt
+   chezmoi state delete-bucket --bucket=scriptState
+   chezmoi apply
    ```
 
-2. **Wrong key file**
+   This re-runs every `run_once_` script, which are all safe to repeat.
+
+2. **The item is missing or duplicated.** The script reads the notes of the
+   one Bitwarden item named exactly `dotfiles-secrets`, and stops if it finds
+   none or more than one.
+
+3. **Wrong permissions**
 
    ```bash
-   # Verify key format
-   cat ~/.config/chezmoi/key.txt
-   # Should start with: AGE-SECRET-KEY-1...
-   
-   # If wrong, restore correct key from backup
+   chmod 600 ~/.secrets
    ```
-
-3. **Incorrect permissions**
-
-   ```bash
-   chmod 600 ~/.config/chezmoi/key.txt
-   ```
-
-4. **Corrupted encrypted file**
-
-   ```bash
-   # Check file
-   file ~/.local/share/chezmoi/home/private_*.age
-   
-   # May need to re-encrypt from source
-   ```
-
-### Issue: Secrets Not Applying
-
-**Symptoms:**
-
-- Encrypted files not decrypted to home directory
-- Missing configuration files
-
-**Solutions:**
-
-```bash
-# Force reapply
-chezmoi apply -v
-
-# Check chezmoi status
-chezmoi status
-
-# Manually decrypt to test
-age -d -i ~/.config/chezmoi/key.txt ~/.local/share/chezmoi/home/private_file.age
-```
 
 ## Plugin Issues
 
@@ -553,7 +515,7 @@ brew install --cask ghostty
 # https://github.com/mitchellh/ghostty/releases
 ```
 
-### Ubuntu/Debian Issues
+### Ubuntu Issues
 
 #### Issue: apt-get Fails
 
@@ -745,7 +707,6 @@ zsh --version
 # Tool versions
 chezmoi --version
 starship --version
-age --version
 
 # Configuration check
 chezmoi doctor
@@ -766,8 +727,8 @@ mv ~/.local/share/chezmoi ~/.local/share/chezmoi.broken
 # 2. Restore from GitHub
 chezmoi init https://github.com/pmgledhill102/dotfiles.git
 
-# 3. Restore age key from Bitwarden
-# Copy to ~/.config/chezmoi/key.txt
+# 3. Sign in to Bitwarden so apply can fetch secrets
+bw login
 
 # 4. Apply configuration
 chezmoi apply -v
@@ -796,7 +757,7 @@ Prevent issues before they occur:
 
 - Keep tools updated regularly
 - Test changes in a VM before applying
-- Backup critical files (especially age key)
+- Keep secrets in Bitwarden, so no machine holds the only copy
 - Document custom modifications
 - Review changes before committing
 - Use version control for all configs

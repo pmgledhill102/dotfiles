@@ -19,7 +19,7 @@ short commands.
 
 ### One install, four platforms
 
-Works on **macOS, Ubuntu/Debian Linux, WSL, and Windows** from the same
+Works on **macOS, Ubuntu Linux, WSL, and Windows** from the same
 source of truth. Pick a tier at install time (`personal` / `work` /
 `minimal`) so a work laptop doesn't get Steam and a minimal VM doesn't get
 the full kitchen sink.
@@ -52,7 +52,7 @@ Zsh + Oh My Zsh with quality-of-life add-ons:
 - **Languages** — Go, .NET, Node and Java through `mise` (ADR-0021), `uv` (Python), Rust
 - **Cloud / infra** — `gcloud`, `awscli`, `azure-cli`, `tenv` + `tflint`,
   `checkov`, `trivy`, `semgrep`, Docker (Colima on macOS)
-- **Personal-tier GUI apps** — VS Code, Ghostty, Bitwarden, Rectangle,
+- **Personal-tier GUI apps** — VS Code, Ghostty, Bitwarden, Rectangle Pro,
   Chrome, JetBrains Mono Nerd Font, Claude Desktop, and more
 
 ### Short, memorable maintenance commands
@@ -161,8 +161,8 @@ the dotfiles and the agent config and applies both.
 
 ### Secrets handled safely
 
-`age`-based encryption — secrets live in the repo encrypted, decrypt on
-first run with your key. No plaintext credentials in version control.
+Secrets live in Bitwarden, never in the repo. A personal machine fetches
+what it needs at apply time; nothing encrypted is committed.
 
 ### Confidence it works
 
@@ -274,7 +274,7 @@ are installed:
 | Type | Brew formulas | Brew casks | Description |
 | --- | --- | --- | --- |
 | `personal` | Full (cloud CLIs, runtimes, build tools) | All GUI apps | Full dev workstation |
-| `work` | Core CLI + key runtimes | Font, Ghostty, Rectangle | Work essentials |
+| `work` | Core CLI + key runtimes | Font, Ghostty, Rectangle Pro | Work essentials |
 | `minimal` | Core CLI only | None | Headless / CI server |
 
 The Claude Code config mounted at `~/.claude/` is **`personal` only** — it
@@ -383,26 +383,17 @@ env -u UV_EXCLUDE_NEWER uv tool upgrade some-tool
 
 ## Secret Management
 
-This repo uses `age` to encrypt sensitive files. chezmoi decrypts them
-automatically on apply.
+Bitwarden is the only secret store. Nothing secret is committed here, in
+plaintext or encrypted.
 
-### Setup
+On a personal machine, the first interactive `chezmoi apply` offers to fetch
+development secrets: it unlocks the Bitwarden CLI and writes the notes of the
+item named `dotfiles-secrets` to `~/.secrets` at mode 0600. The file is never
+managed by chezmoi. Work and minimal machines skip this.
 
-```bash
-age-keygen -o ~/.config/chezmoi/key.txt
-```
-
-Store this key in Bitwarden. Place it at `~/.config/chezmoi/key.txt` on each
-machine.
-
-### Adding Secrets
-
-```bash
-chezmoi edit --encrypted ~/.config/secret-file
-chezmoi apply
-```
-
-Highly sensitive secrets (API keys, passwords) belong in Bitwarden, not here.
+To add or rotate a value, edit that item in Bitwarden, then delete
+`~/.secrets` and run `chezmoi state delete-bucket --bucket=scriptState`
+followed by `chezmoi apply`, or edit `~/.secrets` by hand to match.
 
 ### Claude Code telemetry (personal machines)
 
@@ -430,7 +421,7 @@ once that lands.
 | --- | --- | --- | --- |
 | macOS (Sonoma+), personal | **primary** | everything — Brewfile, defaults, Ghostty, xcodeup | full |
 | macOS, work | supported | `work` tier | none |
-| Ubuntu 22.04+ / Debian 11+ / WSL | supported | packages and shell; no GUI applications. Personal tier runs Homebrew and the Brewfile ([ADR-0017](https://github.com/pmgledhill102/dotfiles-private/blob/main/docs/adrs/0017-homebrew-on-personal-linux.md)); work and minimal use apt | pending the OS/persistence split upstream |
+| Ubuntu 22.04+ / WSL | supported | packages and shell; no GUI applications. Personal tier runs Homebrew and the Brewfile ([ADR-0017](https://github.com/pmgledhill102/dotfiles-private/blob/main/docs/adrs/0017-homebrew-on-personal-linux.md)); work and minimal use apt | pending the OS/persistence split upstream |
 | Cloud sandbox (Ubuntu, ephemeral) | supported | `minimal`, scriptable without chezmoi | via agentic-coding-config's bootstrap |
 | Windows 10/11 (PowerShell) | **best-effort** | WinGet packages, PowerShell profile, Windows Terminal | pending an `env-windows` profile ([a-c-c#417](https://github.com/pmgledhill102/agentic-coding-config/issues/417)) |
 
