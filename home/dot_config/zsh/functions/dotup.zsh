@@ -65,6 +65,10 @@ dotup() {
   PAGER=cat chezmoi update --init --refresh-externals
 
   [ -n "$tty_state" ] && stty "$tty_state" 2>/dev/null
+  # The same early exit leaves the cursor hidden: the bar hides it while it
+  # draws. That lives in the terminal, not the tty, so stty cannot bring it
+  # back. Show it again; harmless when it is already showing.
+  [ -t 1 ] && printf '\033[?25h'
 
   typeset -f _dotfiles_applied >/dev/null && after="$(_dotfiles_applied commit)"
   typeset -f _dotversion_number >/dev/null || after=""

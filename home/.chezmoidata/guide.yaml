@@ -462,11 +462,11 @@ guide:
       text: Pick the AWS profile for this terminal only, or clear it. The prompt shows profile and region, and a red PROD badge when the name contains "prod"
       long: Only this terminal, so another tab is unaffected. The prompt shows profile and region, and a red PROD badge when the name contains "prod". <code>awsx</code> clears it.
     - id: gcx-use
-      keys: '`gcx use` / `gcx use --clear`'
-      keys_html: <code>gcx use</code> <code>gcx use --clear</code>
-      title: Pick the gcloud configuration for this terminal
-      text: The same for a gcloud configuration, without changing what other terminals see
-      long: 'The same idea: other terminals keep the machine-wide configuration. <code>gcx use --clear</code> clears it.'
+      keys: '`gcx sandbox` / `gcx estate` / `gcx use`'
+      keys_html: <code>gcx sandbox</code> <code>gcx estate</code> <code>gcx use</code>
+      title: GCP access for this terminal
+      text: Get this repo's sandbox or read-only org access for this terminal only, or switch it with a picker
+      long: 'The same idea: other terminals stay on <code>gcx everyday</code>, the machine default. <code>gcx use</code> picks a level or gcloud configuration, <code>gcx use --clear</code> clears it, and <code>gcx drop</code> revokes a level.'
     - id: dotup
       keys: '`dotup` / `dotstatus`'
       keys_html: <code>dotup</code> <code>dotstatus</code>
