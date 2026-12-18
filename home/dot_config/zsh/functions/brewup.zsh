@@ -69,11 +69,11 @@ _brewup_upgrade_casks() {
 
 brewup() {
   if ! command -v brew >/dev/null 2>&1; then
-    echo "Error: Homebrew is not installed."
+    _dot_error "Homebrew is not installed."
     return 1
   fi
 
-  echo "==> Updating Homebrew..."
+  _dot_step "Updating Homebrew..."
   brew update 2> >(_brewup_filter_noise >&2)
 
   local brewfile="$HOME/Brewfile"
@@ -86,7 +86,8 @@ brewup() {
         brew trust --tap "$tap_name" || true
       done
     fi
-    printf "\n==> Installing packages from Brewfile...\n"
+    echo
+    _dot_step "Installing packages from Brewfile..."
     # HOMEBREW_NO_ASK=1: Homebrew 6 defaults to ask-mode confirmation prompts;
     # brewup's whole point is unattended install/upgrade.
     # No HOMEBREW_BUNDLE_JOBS here: Homebrew removed the parallel bundle
@@ -97,10 +98,11 @@ brewup() {
     # all happen below, where casks can be filtered — see dotfiles#393.
     HOMEBREW_NO_ASK=1 brew bundle install --no-upgrade --file "$brewfile" 2> >(_brewup_filter_noise >&2)
   else
-    echo "Warning: Brewfile not found at $brewfile"
+    _dot_warn "Brewfile not found at $brewfile"
   fi
 
-  printf "\n==> Upgrading installed packages...\n"
+  echo
+  _dot_step "Upgrading installed packages..."
   HOMEBREW_NO_ASK=1 brew upgrade --formula 2> >(_brewup_filter_noise >&2)
   _brewup_upgrade_casks
 
@@ -109,9 +111,11 @@ brewup() {
   # here, not in dotup.
   if command -v rustup >/dev/null 2>&1; then
     if [ "$BREWUP_SKIP_RUST" = "1" ]; then
-      printf "\n==> Skipping Rust toolchain update (BREWUP_SKIP_RUST=1)\n"
+      echo
+      _dot_step "Skipping Rust toolchain update (BREWUP_SKIP_RUST=1)"
     else
-      printf "\n==> Updating Rust toolchain...\n"
+      echo
+      _dot_step "Updating Rust toolchain..."
       # Pre-clean rustup's scratch dirs to avoid hours-long per-file cleanup
       # walks on EDR/AV-scanned machines. rustup recreates them as needed.
       rm -rf "$HOME/.rustup/tmp" "$HOME/.rustup/downloads"
@@ -119,5 +123,6 @@ brewup() {
     fi
   fi
 
-  printf "\n==> Packages up to date.\n"
+  echo
+  _dot_done "Packages up to date."
 }

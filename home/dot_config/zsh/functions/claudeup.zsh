@@ -4,42 +4,43 @@
 
 claudeup() {
   if ! command -v claude >/dev/null 2>&1; then
-    echo "Error: Claude Code CLI is not installed."
+    _dot_error "Claude Code CLI is not installed."
     return 1
   fi
 
   if [ ! -t 0 ]; then
-    echo "Error: claudeup requires an interactive shell."
+    _dot_error "claudeup requires an interactive shell."
     return 1
   fi
 
-  echo "==> Claude Code MCP server setup"
+  _dot_step "Claude Code MCP server setup"
 
   local configured
   configured="$(claude mcp list 2>/dev/null)"
 
   # --- GitHub MCP (local binary + token from gh auth) ---
   if echo "$configured" | grep -q "github"; then
-    printf "\n==> GitHub MCP: already configured — skipping\n"
+    echo
+    _dot_step "GitHub MCP: already configured — skipping"
   else
     printf "\nConfigure GitHub MCP server? (y/n) "
     read -r answer
     if [ "$answer" = "y" ]; then
       if ! command -v github-mcp-server >/dev/null 2>&1; then
-        echo "Warning: github-mcp-server not found — run 'brewup' first"
+        _dot_warn "github-mcp-server not found — run 'brewup' first"
       elif ! command -v gh >/dev/null 2>&1; then
-        echo "Warning: gh CLI not found — skipping GitHub MCP"
+        _dot_warn "gh CLI not found — skipping GitHub MCP"
       else
         local gh_token
         gh_token="$(gh auth token 2>/dev/null)"
         if [ -z "$gh_token" ]; then
-          echo "Warning: gh auth token not available — run 'gh auth login' first"
+          _dot_warn "gh auth token not available — run 'gh auth login' first"
         else
-          echo "==> Adding GitHub MCP server (local binary + gh auth token)..."
+          _dot_step "Adding GitHub MCP server (local binary + gh auth token)..."
           claude mcp add-json github \
             "{\"type\":\"stdio\",\"command\":\"github-mcp-server\",\"args\":[\"stdio\"],\"env\":{\"GITHUB_PERSONAL_ACCESS_TOKEN\":\"$gh_token\"}}" \
             -s user
-          echo "==> GitHub MCP server configured."
+          _dot_step "GitHub MCP server configured."
         fi
       fi
     else
@@ -52,7 +53,8 @@ claudeup() {
 
   # --- Google Developer Knowledge API ---
   if echo "$configured" | grep -q "google-developer-knowledge"; then
-    printf "\n==> Google Developer Knowledge MCP: already configured — skipping\n"
+    echo
+    _dot_step "Google Developer Knowledge MCP: already configured — skipping"
   else
     printf "\nConfigure Google Developer Knowledge MCP server? (y/n) "
     read -r answer
@@ -60,19 +62,20 @@ claudeup() {
       local dk_key
       dk_key="$(_claudeup_bw_get "claude-mcp-google-developer-knowledge-api-key")"
       if [ -z "$dk_key" ]; then
-        echo "Warning: could not retrieve API key — skipping Google Developer Knowledge MCP"
+        _dot_warn "could not retrieve API key — skipping Google Developer Knowledge MCP"
       else
         claude mcp add-json google-developer-knowledge \
           "{\"type\":\"http\",\"url\":\"https://developerknowledge.googleapis.com/mcp\",\"headers\":{\"X-Goog-Api-Key\":\"$dk_key\"}}" \
           -s user
-        echo "==> Google Developer Knowledge MCP server configured."
+        _dot_step "Google Developer Knowledge MCP server configured."
       fi
     else
       echo "Skipping Google Developer Knowledge MCP."
     fi
   fi
 
-  printf "\n==> MCP server setup complete.\n"
+  echo
+  _dot_done "MCP server setup complete."
   echo "Run 'claude mcp list' to verify."
 }
 
@@ -82,11 +85,11 @@ _claudeup_bw_get() {
 
   if ! command -v bw >/dev/null 2>&1; then
     echo ""
-    echo "Error: Bitwarden CLI not found — install with 'brew install bitwarden-cli'" >&2
+    _dot_error "Bitwarden CLI not found — install with 'brew install bitwarden-cli'" >&2
     return 1
   fi
   if ! command -v jq >/dev/null 2>&1; then
-    echo "Error: jq not found — install with 'brew install jq'" >&2
+    _dot_error "jq not found — install with 'brew install jq'" >&2
     return 1
   fi
 

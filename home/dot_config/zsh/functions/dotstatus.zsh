@@ -1,5 +1,5 @@
 #!/bin/zsh
-# shellcheck shell=bash
+# shellcheck shell=bash disable=SC2154 # c_* and _dot_colour_names: theme.zsh
 # Show dotfiles status: machine type, last applied, pending changes
 
 # Read one value from the record run_after_zz-record-applied.sh writes at the
@@ -49,28 +49,45 @@ _dotfiles_stale_notice() {
   [ "$shown" = "$today" ] && return 1
   printf '%s\n' "$today" 2>/dev/null > "$dir/stale-shown" || return 1
 
-  if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
-    printf '\033[33mdotfiles\033[0m  last updated %s days ago  \033[2m(dotup)\033[0m\n' "$days"
-  else
-    printf 'dotfiles  last updated %s days ago  (dotup)\n' "$days"
-  fi
+  local "${_dot_colour_names[@]}"
+  _dot_colour
+  printf '%sdotfiles%s  last updated %s days ago  %s(dotup)%s\n' \
+    "$c_warn" "$c_reset" "$days" "$c_dim" "$c_reset"
 }
 
 dotstatus() {
-  echo "Machine type: $(chezmoi data | grep machine_type | head -1 | sed 's/.*: *"\(.*\)".*/\1/')"
-  echo "Source path:  $(chezmoi source-path)"
+  local "${_dot_colour_names[@]}"
+  _dot_colour
 
-  local applied when commit days
+  local machine src
+  machine="$(chezmoi data | grep machine_type | head -1 | sed 's/.*: *"\(.*\)".*/\1/')"
+  src="$(chezmoi source-path)"
+  printf '%sMachine type%s: %s\n' "$c_label" "$c_reset" "$machine"
+  printf '%sSource path%s:  %s%s%s\n' "$c_label" "$c_reset" "$c_dim" "$src" "$c_reset"
+
+  # The days go yellow at the same threshold as the stale notice at shell start.
+  local applied when commit days age_colour=""
   if applied="$(_dotfiles_applied applied)"; then
     when="$(_dotfiles_applied date)"
     commit="$(_dotfiles_applied commit)"
     days=$((($(_dotfiles_now) - applied) / 86400))
-    echo "Last applied: ${when:-unknown} (${days} days ago), commit ${commit:0:7}"
+    [ "${DOTFILES_STALE_DAYS:-5}" -gt 0 ] 2>/dev/null && [ "$days" -ge "${DOTFILES_STALE_DAYS:-5}" ] \
+      && age_colour="$c_warn"
+    printf '%sLast applied%s: %s %s(%s days ago)%s, commit %s%s%s\n' "$c_label" "$c_reset" \
+      "${when:-unknown}" "$age_colour" "$days" "$c_reset" "$c_dim" "${commit:0:7}" "$c_reset"
   else
-    echo "Last applied: unknown (no record yet; run 'chezmoi apply')"
+    printf "%sLast applied%s: %sunknown (no record yet; run 'chezmoi apply')%s\n" \
+      "$c_label" "$c_reset" "$c_warn" "$c_reset"
   fi
 
   echo ""
-  echo "Pending changes:"
-  chezmoi status || echo "  (none)"
+  printf '%sPending changes:%s\n' "$c_head" "$c_reset"
+  # chezmoi status prints nothing, and succeeds, when there is nothing pending.
+  local pending
+  pending="$(chezmoi status)"
+  if [ -n "$pending" ]; then
+    printf '%s\n' "$pending"
+  else
+    printf '  %s(none)%s\n' "$c_dim" "$c_reset"
+  fi
 }

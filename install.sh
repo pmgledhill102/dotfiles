@@ -120,6 +120,7 @@ echo "Installation complete!"
 if command -v zsh >/dev/null 2>&1 && [ -d "$HOME/.config/zsh/functions" ]; then
   echo ""
   zsh -c '
+    [ -f "$HOME/.config/zsh/theme.zsh" ] && source "$HOME/.config/zsh/theme.zsh"
     for f in "$HOME/.config/zsh/functions"/*.zsh; do
       [ -f "$f" ] && source "$f"
     done

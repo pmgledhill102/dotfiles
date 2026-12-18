@@ -1,5 +1,5 @@
 #!/bin/zsh
-# shellcheck shell=bash
+# shellcheck shell=bash disable=SC2154 # c_* and _dot_colour_names: theme.zsh
 # List the custom shell functions and scripts installed by these dotfiles
 
 dotfuncs() {
@@ -11,16 +11,15 @@ dotfuncs() {
     return 1
   fi
 
-  # Colour only for a terminal, and never when NO_COLOR is set (no-color.org),
-  # so install.sh's call and anything piped stays plain. The helpers below
-  # see these locals through dynamic scoping.
-  local c_head="" c_up="" c_other="" c_script="" c_reset=""
-  if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
-    c_head=$(printf '\033[1;35m')
-    c_up=$(printf '\033[1;32m')
-    c_other=$(printf '\033[1;36m')
-    c_script=$(printf '\033[1;33m')
-    c_reset=$(printf '\033[0m')
+  # The palette from theme.zsh: plain when piped or NO_COLOR is set. Each kind
+  # of command gets its own tint, which marks the group, not a state. The
+  # helpers below see these locals through dynamic scoping.
+  local "${_dot_colour_names[@]}" c_up="" c_other="" c_script=""
+  _dot_colour
+  if [ -n "$c_reset" ]; then
+    c_up=$'\e[1;32m'
+    c_other="$c_cmd"
+    c_script=$'\e[1;33m'
   fi
 
   printf "%sUpdate commands:%s\n" "$c_head" "$c_reset"
