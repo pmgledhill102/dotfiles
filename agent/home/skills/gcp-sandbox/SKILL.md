@@ -70,6 +70,25 @@ will change. The check beside each is what to believe over this text.
   more: read the error for a constraint name, then wait a minute and retry
   once.
 
+## Reading from gcloud and Google's docs
+
+- **Filter at the server, not in the pipe.** Give every `list` a `--filter`,
+  a `--format` naming only the fields needed, or a `--limit`, rather than
+  piping the whole output through `grep` or `awk`:
+
+  ```sh
+  gcloud compute disks list --project <project> --filter="-users:*" --format="table(name, zone, sizeGb)"
+  ```
+
+  When the field names are unknown, read one resource first with
+  `--limit=1 --format=json`. The syntax is in `gcloud topic filters` and
+  `gcloud topic formats`.
+- **A Developer Knowledge lookup can fail without an error.** A 401, a 403,
+  `PERMISSION_DENIED` or an empty result is a failed lookup: say so rather
+  than answering from memory as if it had worked. A 429 from `answer_query`
+  is its own quota running out, so search with `search_documents` and a few
+  keywords instead. Flags and syntax still come from `gcloud help <command>`.
+
 ## Products
 
 | Product | Guide | Script |
