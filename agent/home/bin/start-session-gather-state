@@ -370,7 +370,14 @@ run_sh bootstrap_currency '
         echo "state=failed step=$(sed -n "s/^failed_step=//p" "$manifest")"
         echo "exit_code=$(sed -n "s/^exit_code=//p" "$manifest")"
         echo "failed_at=$(sed -n "s/^failed_at=//p" "$manifest")"
-        echo "log=$(sed -n "s/^log=//p" "$manifest")"
+        bs_log=$(sed -n "s/^log=//p" "$manifest")
+        echo "log=$bs_log"
+        # failed_step is a step id; the sentence that says what went wrong is
+        # only in the log (and the policy-file banner), never the manifest.
+        if [ -n "$bs_log" ] && [ -r "$bs_log" ]; then
+            bs_reason=$(sed -n "s/^\[bootstrap\] error: //p" "$bs_log" | tail -n 1)
+            [ -n "$bs_reason" ] && echo "reason=$bs_reason"
+        fi
         echo "remedy=re-run the bootstrap; it takes effect immediately and needs no restart"
         exit 0
     fi

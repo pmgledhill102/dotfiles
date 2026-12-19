@@ -101,7 +101,7 @@ flags, so it would fetch everything from its own default, write that
 repository's sha into the manifest and exit 0 with `status=ok`. So the run
 fetches `cloud/bootstrap.sh` from the source at the resolved commit, and stops
 with a non-zero exit and `does not support --source-repo / --source-prefix` in
-the log and the manifest's `failed_step` if that copy lacks them. The remedy
+the log if that copy lacks them, and `failed_step=self-check` in the manifest. The remedy
 is to publish a current `bootstrap.sh` to the source, then re-run.
 
 **To rehearse against another repository**, export the variables in the setup

@@ -221,6 +221,16 @@ BOOTSTRAP_SESSION="${CLAUDE_CODE_REMOTE_SESSION_ID:-unknown}"
 # that never reaches `die` leaves it empty and the trap says so rather than
 # inventing a cause.
 FAILED_STEP=
+FAILED_MSG=
+
+# CURRENT_STEP names the phase a `die` happens in, so `failed_step=` in the
+# manifest is a short token rather than the error sentence: the telemetry
+# digest keeps the field only when it is one (no spaces), and a sentence can
+# carry a commit sha that its leak check flags. It is set at each Tier 1
+# section and by capability() and pc_tool(), with the names step timings
+# use where one exists, so failed_step joins to them. The sentence goes to the
+# log and the banner, never the manifest.
+CURRENT_STEP=args
 
 # FAIL_FILE is how a reason escapes a Tier 2 capability, which runs in a
 # subshell where an assignment to FAILED_STEP dies with the subshell. Empty
@@ -229,7 +239,8 @@ FAILED_STEP=
 FAIL_FILE=
 
 die() {
-  FAILED_STEP="$*"
+  FAILED_STEP="${CURRENT_STEP:-}"
+  FAILED_MSG="$*"
   if [ -n "$FAIL_FILE" ]; then echo "$*" >"$FAIL_FILE" 2>/dev/null || true; fi
   echo "[bootstrap] error: $*" >&2
   exit 1
@@ -272,7 +283,10 @@ strip_banner() {
 # confusing one.
 record_failure() {
   _rc="$1"
-  _step="${FAILED_STEP:-unknown - exited without reaching a die}"
+  # A token whatever happened: anything outside the digest's character set
+  # becomes `_`, and a `set -e` death that never reached `die` is `unknown`.
+  _step=$(printf '%s' "${FAILED_STEP:-unknown}" | tr -c 'A-Za-z0-9_.:-' '_' | cut -c1-64)
+  _msg="${FAILED_MSG:-exited without reaching a die, during ${CURRENT_STEP:-an unknown step}}"
   _when=$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo unknown)
 
   _agents="${AGENTS_DIR:-$HOME/.agents}"
@@ -337,7 +351,7 @@ record_failure() {
       echo "number of the skills, helper scripts, hooks and policy that normally"
       echo "arrive with this file were never installed."
       echo
-      echo "- failed step: $_step"
+      echo "- failed step: $_step: $_msg"
       echo "- ref: $REF, profile: $PROFILE, at: $_when"
       echo "- full log: $BOOTSTRAP_LOG"
       echo
@@ -501,6 +515,8 @@ require_source_aware() {
   die "the bootstrap.sh that $SOURCE_REPO holds at $REF${SOURCE_PREFIX:+ under $SOURCE_PREFIX/} does not support --source-repo / --source-prefix. This run would hand over to it, and it would ignore the source set here, install from its own default and report success. Nothing was installed. Publish a bootstrap.sh that supports the source settings to $SOURCE_REPO, or give a REF that holds one"
 }
 
+CURRENT_STEP=profile
+
 # --- what the profile implies ------------------------------------------------
 #
 # The profile already states two facts, and the defaults are read off them
@@ -615,6 +631,8 @@ case "$PROFILE" in
     fi
     ;;
 esac
+
+CURRENT_STEP=bin-dir
 
 # --- where binaries go: decided once, used by both tiers ------------------
 #
@@ -798,6 +816,8 @@ sha256_is() {
   _sum=$(sha256sum "$1" 2>/dev/null || shasum -a 256 "$1" 2>/dev/null) || return 1
   [ "${_sum%% *}" = "$2" ]
 }
+
+CURRENT_STEP=self-check
 
 # --- self-check: is this the script the ref resolves to? -------------------
 #
@@ -1011,6 +1031,8 @@ fi
 
 TIER1_START=$(now_s)
 
+CURRENT_STEP=toolkit.helper
+
 # --- the helper --------------------------------------------------------------
 #
 # Into BIN_DIR, chosen once above: /usr/local/bin in a sandbox running as root,
@@ -1065,6 +1087,8 @@ ln -sf "$BIN_DIR/gcp-sandbox" "$CLAUDE_DIR/bin/gcp-sandbox"
 mkdir -p "$CLAUDE_DIR/bin"
 ln -sf "$BIN_DIR/gcp-credentials" "$CLAUDE_DIR/bin/gcp-credentials"
 log "compat  -> $CLAUDE_DIR/bin/gcp-credentials -> $BIN_DIR/gcp-credentials"
+
+CURRENT_STEP=toolkit.skill
 
 # --- the skill: one file, vendor paths as adapters ----------------------------
 #
@@ -1123,6 +1147,8 @@ if [ "$HOME_RW" = yes ]; then
 else
   log "skip    : gcp-credentials skill not installed (home-read-only)"
 fi
+
+CURRENT_STEP=toolkit.policy
 
 # --- the agent policy ---------------------------------------------------------
 #
@@ -1189,6 +1215,8 @@ if [ "$HOME_RW" = yes ]; then
 else
   log "skip    : policy not installed (home-read-only)"
 fi
+
+CURRENT_STEP=toolkit.skills
 
 # --- the workflow skills ------------------------------------------------------
 #
@@ -1316,6 +1344,8 @@ grep -q '^\[[a-z0-9-]*\]$' "$TMP/matrix.conf" \
 install -m 0644 "$TMP/matrix.conf" "$CLAUDE_DIR/conformance/matrix.conf"
 log "matrix  -> $CLAUDE_DIR/conformance/matrix.conf"
 
+CURRENT_STEP=toolkit.standards
+
 # --- the standards ------------------------------------------------------------
 #
 # The estate standard, in both its forms: the machine-readable spec that
@@ -1425,6 +1455,8 @@ case "$PROFILE" in
     fi
     ;;
 esac
+
+CURRENT_STEP=toolkit.hooks
 
 # --- harness hooks, on request ------------------------------------------------
 #
@@ -1732,6 +1764,7 @@ WRAPPER
 # minutes of container start, and the other capabilities fill that gap.
 pc_tool() { # pc_tool <name> <function>
   step_begin
+  CURRENT_STEP="precommit.$1"
   set +e
   (
     set -e
@@ -2838,6 +2871,8 @@ cap_shims() {
   log "shims   -> $_sd (${_made:-none})"
 }
 
+CURRENT_STEP=capabilities
+
 DEGRADED=
 
 capability() {
@@ -2848,6 +2883,8 @@ capability() {
   # here: under the outer `set -e` a non-zero one would kill the script,
   # which is the behaviour this wrapper exists to prevent.
   _cap_start=$(now_s)
+  _cap_prev_step=${CURRENT_STEP:-}
+  CURRENT_STEP=$2
   set +e
   (
     set -e
@@ -2855,6 +2892,7 @@ capability() {
   )
   _cap_rc=$?
   set -e
+  CURRENT_STEP=$_cap_prev_step
   # Timed whatever the outcome: a capability that spent 40s and then failed is
   # the interesting case, and recording only successes would hide it.
   _cap_secs=$(($(now_s) - _cap_start))
@@ -3021,6 +3059,8 @@ awscli_outcome() {
   fi
 }
 
+CURRENT_STEP=manifest
+
 # --- the manifest -------------------------------------------------------------
 #
 # Records what this run installed, so a later session can tell how old its
@@ -3164,6 +3204,8 @@ if [ "$TOOLCHAIN" = run ]; then
   esac
   mv -f "$AGENTS_DIR/toolchain/state.tmp" "$AGENTS_DIR/toolchain/state"
 fi
+
+CURRENT_STEP=report
 
 # --- report -------------------------------------------------------------------
 #
