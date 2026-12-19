@@ -182,7 +182,7 @@ lives.** The reasoning behind each principle is in
    in git; see 3.
 3. **Durable storage is a separate, explicitly granted capability.** Never
    invent a location. If a task needs durable storage and none has been
-   granted, say so and stop.
+   granted, say so and stop. Test data a repo's sandboxes may read is declared in that repo's `AGENTS.md` under `## Sandbox data` ([convention](https://github.com/pmgledhill102/agentic-coding-config/blob/main/docs/sandbox-data.md)): that is the granted location, so read from it rather than committing a copy, and where no section exists, say so and point to gcp-org-management's `docs/runbooks/sandbox-data-readers.md` rather than inventing one.
 4. **Agent-built infrastructure checkpoints its state externally.** Remote
    state from the first `terraform init`, and the same for anything else that
    records what exists.

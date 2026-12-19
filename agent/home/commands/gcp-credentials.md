@@ -311,6 +311,17 @@ Before the first use of a GCP product in a sandbox, read the `gcp-sandbox`
 skill: it says what the sandbox's policies refuse and runs the setup script
 for that product.
 
+### Sandbox data the token can read
+
+If the repo's `AGENTS.md` has a `## Sandbox data` section, the installed
+sandbox token reads the staging data it lists: no second grant is needed.
+The approval card shows a **Sandbox data** line (`in sandbox/<repo>/ — reads
+the staging data that app shares with its sandboxes`) when the sandbox sits in
+the repo's data folder. If the section exists but the card showed no such
+line, the sandbox predates the folder and cannot read the data: the fix is to
+tear it down and provision it again, not to request another grant. No section
+means the repo has no sandbox data; do not search buckets for some.
+
 ### If the project was just created: early 403s are propagation
 
 When the sandbox was built by this very approval, the helper says so and warns
