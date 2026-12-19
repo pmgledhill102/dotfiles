@@ -91,7 +91,7 @@ list, which neither repo owns.
 | macos · durable · work | supported | `work` | none (dotfiles ADR-0016) |
 | ubuntu · durable · personal (WSL, a VM) | supported | `personal` minus GUI | WSL: `claude-wsl`, delivered by an `archive-file` external (#569, dotfiles#481); a VM: none |
 | ubuntu · ephemeral · personal (cloud sandbox) | supported | not applied | `claude-cloud-sandbox` / `codex-cloud-sandbox` |
-| windows · durable · personal (the desktop) | **best-effort** | `personal` (WinGet, PowerShell, Windows Terminal) | none until an `env-windows` profile exists (#417) |
+| windows · durable · personal (the desktop) | **best-effort** | `personal` (WinGet, PowerShell, Windows Terminal) | none, by decision: agents run in WSL or the cloud (amended 2026-12-19) |
 | windows · durable · work | best-effort | `work` | none |
 
 Tier meanings:
@@ -106,13 +106,12 @@ Tier meanings:
   on this tier carry a `surface:` label so they can be excluded from
   what-can-I-do-from-here views without being closed.
 
-"None" on a Windows row is the target, not today's behaviour: until #417
-lands, that machine still receives the macOS workstation profile through
-dotfiles' external. WSL's route is decided: dotfiles narrows the archive's
+"None" on a Windows row is a decision, not a gap (amended 2026-12-19, #1015):
+dotfiles does not deploy `~/.claude` to native Windows, and removes what an
+earlier apply left there. WSL's route is decided: dotfiles narrows the archive's
 `include` to skip `home/CLAUDE.md` there, and a second external of type
 `archive-file` extracts `profiles/claude-wsl/CLAUDE.md` from the same tarball
-into its place (dotfiles#481). Windows takes the same route once its profile
-exists.
+into its place (dotfiles#481).
 
 ### 4. Agent surfaces, as a set
 
@@ -124,6 +123,7 @@ framing does not mistake a dropped one for an undocumented one:
 | Workstation (macOS) | supported | — |
 | Cloud sandbox (Claude, Codex) | supported | — |
 | WSL | profile composed, delivery pending | dotfiles#481 lands and is verified on the machine (#569) |
+| Native Windows | **not a surface** (2026-12-19, #1015) | agent work on the Windows PC moves out of WSL and the cloud |
 | CloudCoop (bespoke cloud sandbox) | **retired** (#423) | hosted runners with the credential-broker pattern now meet its requirements |
 
 Maturity is not tracked in a hand-maintained table. Where it is tracked at
@@ -136,7 +136,7 @@ all it derives from something that runs — today, the composition guard in
 `os-macos`, `os-ubuntu`, `persist-durable`, `persist-ephemeral`. A profile
 names one of each. The composition guard in `tests/compose-context.py`
 checks the pair is legal: no `persist-ephemeral` with `os-macos`, and no
-`os-windows` at all, because no profile exists for it.
+`os-windows` at all, because native Windows is not an agent surface (§4).
 
 *Amended 2026-10-22 (#569):* a profile may also name one **host fragment**.
 This is an overlay, not a fourth axis. It carries what being inside another
@@ -186,11 +186,14 @@ only by naming this ADR and saying why.
   Rejected: every new surface is a new value that must restate every
   fact, and WSL and the sandbox would restate the whole Ubuntu userland
   twice.
-- **Drop native Windows.** Rejected: it is used, a little, for Claude Code,
-  and dotfiles already carries a working install. Keeping it at best-effort
-  costs a label and a README table.
-- **Give Windows a minimal agent profile now.** Deferred to #417: nothing
-  composes for it today, and the delivery route is undecided.
+- **Drop native Windows.** Rejected for dotfiles: it carries a working
+  install, and keeping it at best-effort costs a label and a README table.
+  *Accepted for the agent config, 2026-12-19 (#1015):* agent work on the
+  Windows PC runs in the Claude app's cloud sessions or in WSL, so native
+  Windows gets no `~/.claude` at all rather than the macOS profile.
+- **Give Windows a minimal agent profile.** Built in #1014 and closed
+  unmerged (#417): a fourth profile to keep in budget, for a surface that
+  is not used for agent work.
 
 ## References
 
