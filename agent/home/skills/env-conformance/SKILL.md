@@ -87,6 +87,25 @@ A fresh session is the cleanest place for step 1, because nothing has read a
 file yet. Do steps 1–4 exactly as above, then the following, all against
 `pmgledhill102/agentic-coding-config` through the GitHub MCP tools.
 
+**Then the one scheduled-only probe, `rules-scoped-load`.** From the
+`agentic-coding-config` checkout the scheduled task attaches, run
+`sh tests/rules-load-probe.sh` and keep its four check lines (`1 control`,
+`2 unscoped`, `3 scoped, nothing read`, `4 scoped, match read`), its `note`
+line and its exit code. It is not a matrix stanza because it plants two rule
+files under `~/.claude/rules/` and a scratch project under `$HOME` (it removes
+them on exit), and the matrix is read-only. Treat it as one more entry with
+the id `rules-scoped-load`:
+
+- a `skip: no claude CLI on PATH` line is `unknown`, even though the script
+  exits 0 then;
+- so is a nested `claude -p` that is not signed in (every reply empty), or
+  no checkout to run it from;
+- otherwise exit 0 with the `rules load as expected` line is `pass`, and a
+  non-zero exit with any `FAIL` line is `FAIL`.
+
+It takes part in (a) to (d) like any other entry, except that (c) never
+stamps it: it has no `measured=` line.
+
 **a. One issue per broken assertion, never two.** List the open issues once,
 paging to the end (`list_issues` with `state: "OPEN"` and
 `fields: ["number", "title"]`). Never use issue search: it is eventually
@@ -108,7 +127,8 @@ that did not pass, look for an open issue with exactly this title:
 - `unknown` and `not-applicable` file nothing.
 
 **b. Log the run on #260.** Post one comment on #260, even if it is closed.
-It holds the environment header, both `state=` lines, and either the issues
+It holds the environment header, both `state=` lines, the
+`rules-scoped-load` result with its four check lines, and either the issues
 from (a) as links or the word `clean`. That comment is the dated record of
 the last run, whatever happens to `measured=`.
 
@@ -131,7 +151,8 @@ with `Refs #260` and the environment header in the body. **Never merge it.**
 If no checkout is available, skip this step and say so in (b) rather than
 editing anything else.
 
-**d. End with a summary**: the two `state=` lines, the issues filed or
+**d. End with a summary**: the two `state=` lines, the `rules-scoped-load`
+result, the issues filed or
 commented on, and whether a stamp PR was opened. Someone reading the run
 later should not have to open the issues to know whether anything broke.
 
