@@ -36,7 +36,10 @@ CLAUDE_DIR="$HOME/.claude"
 # listed is local state and must survive. settings.local.json in particular is
 # user-local, never shipped, and deliberately absent from this list.
 #
-# The list is the top level of agentic-coding-config's home/ directory. It has
+# The list is the top level of agentic-coding-config's home/ directory, plus
+# entries it has since retired (.claude-plugin, AGENTS.md, hooks) that an older
+# apply may have left. The Windows script carries the same list, and
+# scripts/test-claude-payload-lists.sh fails if the two differ. It has
 # to be maintained by hand — a work machine has no manifest to consult once the
 # external is gated off. To re-derive it on a personal machine:
 #
@@ -54,11 +57,14 @@ for entry in \
   bin \
   CLAUDE.md \
   commands \
+  conformance \
   hooks \
   retired-paths \
+  rules \
   settings.json \
   settings.json.md \
-  skills; do
+  skills \
+  standards; do
   target="$CLAUDE_DIR/$entry"
   if [ -e "$target" ]; then
     rm -rf "$target"

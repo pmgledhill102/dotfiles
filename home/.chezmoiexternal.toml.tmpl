@@ -29,6 +29,11 @@
 #   chezmoi apply --dry-run --verbose --refresh-externals
 # from a source that holds the change (docs/TESTING.md says how).
 #
+# Not on native Windows: agent work on the Windows PC runs in WSL, which has
+# its own profile, or in cloud sessions (agentic-coding-config ADR-0020).
+# run_once_after_remove-claude-config-windows.ps1 removes what an earlier
+# apply left there.
+#
 # personal-only: the agent config carries the personal-org GitHub workflow
 # and personal-context-repo references, and the Claude binaries themselves
 # are already gated to personal in Brewfile.tmpl. See dotfiles#389.
@@ -52,7 +57,7 @@
 {{-   end -}}
 {{- end -}}
 {{- $url := "https://github.com/pmgledhill102/dotfiles/archive/refs/heads/main.tar.gz" -}}
-{{- if eq $machineType "personal" }}
+{{- if and (eq $machineType "personal") (ne .chezmoi.os "windows") }}
 [".claude"]
 type = "archive"
 url = "{{ $url }}"
