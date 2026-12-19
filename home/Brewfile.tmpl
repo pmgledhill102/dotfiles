@@ -13,11 +13,13 @@ brew "awscli"
 # The cask covers macOS and Linux, so it stays out of the darwin-only block.
 cask "azure-cli"
 brew "bat"
+brew "bottom"
 brew "bitwarden-cli"
 brew "chafa"
 brew "checkov"
 brew "cspell"
 brew "dotnet"
+brew "dust"
 brew "eza"
 brew "fd"
 brew "fzf"
@@ -70,6 +72,14 @@ brew "watch"
 brew "wget"
 brew "yq"
 brew "zoxide"
+
+{{- if eq .chezmoi.os "linux" }}
+
+# Linux only: the clipboard backends the pbcopy and pbpaste functions use.
+# macOS has its own pbcopy and pbpaste; WSL uses clip.exe and PowerShell.
+brew "wl-clipboard"
+brew "xclip"
+{{- end }}
 
 {{- if eq .chezmoi.os "darwin" }}
 
@@ -139,9 +149,11 @@ cask "whatsapp"
 {{- else if eq .machine_type "work" }}
 brew "actionlint"
 brew "bat"
+brew "bottom"
 brew "checkov"
 brew "cspell"
 brew "dotnet"
+brew "dust"
 brew "eza"
 brew "fd"
 brew "fzf"
@@ -178,6 +190,14 @@ brew "watch"
 brew "wget"
 brew "yq"
 brew "zoxide"
+
+{{- if eq .chezmoi.os "linux" }}
+
+# Linux only: the clipboard backends the pbcopy and pbpaste functions use.
+# macOS has its own pbcopy and pbpaste; WSL uses clip.exe and PowerShell.
+brew "wl-clipboard"
+brew "xclip"
+{{- end }}
 
 {{- if eq .chezmoi.os "darwin" }}
 
