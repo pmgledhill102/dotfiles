@@ -156,9 +156,9 @@ symbol = " "
 style = "fg:#bb9af7"
 format = "[$symbol$output]($style) "
 
-# Cloud context. A terminal has none until awsp or gcx use picks one (see
-# ~/.config/zsh/functions), so these render nothing in a fresh terminal and an
-# empty prompt means "nothing selected".
+# Cloud context. A terminal has none until AWS_PROFILE is set or gcx use picks
+# one (see ~/.config/zsh/functions), so these render nothing in a fresh
+# terminal and an empty prompt means "nothing selected".
 #
 # force_display: without it the module hides a profile whose credentials it
 # does not recognise, which includes one signed in with `aws login`.

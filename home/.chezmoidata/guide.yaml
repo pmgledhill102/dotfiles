@@ -461,18 +461,18 @@ guide:
       title: Update all packages
       text: Homebrew update, install everything in the Brewfile, upgrade. `dot up --all` runs it after the dotfiles
       long: Homebrew update, install everything in the Brewfile, upgrade. <code>dot up --all</code> runs it after the dotfiles.
-    - id: awsp
-      keys: '`awsp` / `awsx`'
-      keys_html: <code>awsp</code> <code>awsx</code>
-      title: Pick the AWS profile for this terminal
-      text: Pick the AWS profile for this terminal only, or clear it. The prompt shows profile and region, and a red PROD badge when the name contains "prod"
-      long: Only this terminal, so another tab is unaffected. The prompt shows profile and region, and a red PROD badge when the name contains "prod". <code>awsx</code> clears it.
     - id: gcx-use
       keys: '`gcx sandbox` / `gcx estate` / `gcx use`'
       keys_html: <code>gcx sandbox</code> <code>gcx estate</code> <code>gcx use</code>
       title: GCP access for this terminal
       text: Get this repo's sandbox or read-only org access for this terminal only, or switch it with a picker
       long: 'The same idea: other terminals stay on <code>gcx everyday</code>, the machine default. <code>gcx use</code> picks a level or gcloud configuration, <code>gcx use --clear</code> clears it, and <code>gcx drop</code> revokes a level.'
+    - id: awx
+      keys: '`awx`'
+      keys_html: <code>awx</code>
+      title: AWS access, as a help file for now
+      text: The AWS commands to run today, under gcx's verbs. awx account lists your profiles
+      long: '<code>awx everyday</code>, <code>awx sandbox</code>, <code>awx admin</code> and the rest each print the AWS CLI commands to run by hand. It runs nothing itself.'
     - id: dot-up
       keys: '`dot up`'
       keys_html: <code>dot up</code>
