@@ -672,6 +672,39 @@ variables and static header.
 `OTEL_LOG_RAW_API_BODIES` and `OTEL_LOG_MANAGED_SETTINGS`. Adding one here
 would turn it on for every enrolled machine at once.
 
+## Shell for the Bash tool: `env.CLAUDE_CODE_SHELL`
+
+```json
+"CLAUDE_CODE_SHELL": "/bin/bash"
+```
+
+The Bash tool runs commands in the login shell unless this names another, and
+the login shell on every workstation here is zsh. zsh does not word-split an
+unquoted variable, so `for h in $HOSTS; do` and `set -- $ARGS` run once with
+the joined value, and the failure surfaces somewhere unrelated. Those lines are
+correct in bash, so no linter flags them, and ShellCheck does not read zsh at
+all. Running the tool in bash removes the difference instead of policing it.
+The user's own terminal stays zsh.
+
+`/bin/bash` exists on macOS (bash 3.2), Ubuntu and WSL. The value must be an
+absolute path or a name on `PATH`, with no `~`. Where it does not resolve, as
+on Windows, Claude Code warns that it is not a valid bash or zsh path and falls
+back to its own detection, so nothing breaks.
+
+What changes for the tool: Claude Code builds its environment from
+`~/.bashrc` rather than `~/.zshrc`, so zsh functions and aliases are not
+defined in its commands. Nothing an agent calls is one: its commands are
+scripts in `~/.claude/bin` or on `PATH`. **`PATH` and the other variables come
+from the dotfiles' `~/.config/shell/env.sh`**, which `.zshrc` and `.bashrc`
+both source, so the terminal and the tool get one environment and there is
+nothing to keep in step. A new variable or PATH entry goes there, not in
+`.zshrc`; the dotfiles' CI fails if one lands in `.zshrc`. Without that
+`.bashrc`, a session started from the desktop app would have no Homebrew on
+`PATH`.
+
+Cloud sessions are unaffected: `cloud/bootstrap.sh --with-hooks` merges only
+`.hooks` from this file, and a container's shell is already bash.
+
 ## Attribution
 
 ```json
