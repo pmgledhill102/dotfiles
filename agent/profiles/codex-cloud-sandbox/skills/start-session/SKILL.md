@@ -13,6 +13,8 @@ description: 'Start a work session: sync git and GitHub-issue state, surface ope
 
 This command runs in a single phase. It mirrors `end-session`'s shape — parallel state-gather, three-tier action model — but inverted: where `end-session` leaves things tidy at walk-away, `start-session` brings local state forward to "ready to work" and prints a one-screen session brief.
 
+**Not in a Claude Code Projects thread** (`CLAUDE_CODE_ENTRYPOINT=remote_projects`, any session but the coordinator). The coordinator's brief is the thread's start, so run this only where the owner asks for it by name. The coordinator may still use the gather to answer "what next".
+
 ## Action tiers
 
 Every step falls into one of three tiers — keep this in mind when adding or editing steps:

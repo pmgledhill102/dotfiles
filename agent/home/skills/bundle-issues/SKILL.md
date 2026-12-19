@@ -351,6 +351,18 @@ created first with the bootstrap line in
 cannot be done from this surface, say so in the report and list the issues
 instead.
 
+**In a Claude Code Projects coordinator** (`CLAUDE_CODE_ENTRYPOINT=remote_projects`),
+the plan is the output, not Bundle Issues. Write it to a dated file in the
+project's shared folder, `backlog-review/<today>-bundle-plan.md`, and attach it
+to the reply. Each bundle in it is the body below, word for word, so it can
+become a thread's brief unchanged: when the owner asks for the bundles to be
+started, start one thread per bundle with that body as its brief. Before
+starting one, amend any bundle whose stated constraint can no longer be met (a
+timeout it says to keep, say, against a retry that needs longer), and say so in
+the brief. Create Bundle Issues as well only when the owner asks, or for a
+bundle expected to be picked up outside the project. Everything else in this
+step (closes, ideas, deferral labels) is the same.
+
 **Create one Issue per bundle**, titled `Bundle: <shared concern>`. One per
 bundle, not one combined plan: each is then independently claimable, closeable
 and assignable, and a clean session picks up exactly one.
