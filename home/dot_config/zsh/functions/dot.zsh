@@ -114,8 +114,9 @@ _dot_list() {
       typeset -f "_dot_cmd_$name" >/dev/null || continue
       [ "$shown" -eq 1 ] || printf '\n%s%s%s\n' "$c_section" "$group" "$c_reset"
       shown=1
-      # Escape codes sit outside the width field so the columns still line up.
-      printf '  %s%-11s%s %s\n' "$c_own" "$name" "$c_reset" "${rest#*|}"
+      # Named as typed (dot up, not up), so the list reads as commands. Escape
+      # codes sit outside the width field so the columns still line up.
+      printf '  %s%-11s%s %s\n' "$c_own" "dot $name" "$c_reset" "${rest#*|}"
     done
   done
 

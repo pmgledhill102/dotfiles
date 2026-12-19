@@ -329,7 +329,7 @@ echo "-----------------------------------"
 validate_test "dot is deployed" "[ -f \"\$HOME/.config/zsh/functions/dot.zsh\" ] && [ -f \"\$HOME/.config/zsh/dot/up.zsh\" ]"
 # zsh is installed after this script in the fast CI job.
 if command -v zsh >/dev/null 2>&1; then
-  validate_test "dot lists its commands" "zsh -fc 'source \"\$HOME/.config/zsh/theme.zsh\" && source \"\$HOME/.config/zsh/functions/dot.zsh\" && dot' | grep -q '^  up '"
+  validate_test "dot lists its commands" "zsh -fc 'source \"\$HOME/.config/zsh/theme.zsh\" && source \"\$HOME/.config/zsh/functions/dot.zsh\" && dot' | grep -q '^  dot up '"
   # chezmoi init --source . leaves no source directory where source-path
   # looks, so a CI install points dot at this checkout instead. A real
   # machine has its clone there, and runs dot unchanged.
