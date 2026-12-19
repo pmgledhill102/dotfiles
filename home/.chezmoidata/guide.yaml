@@ -391,6 +391,27 @@ guide:
       title: Render Markdown in the terminal
       text: Render Markdown in the terminal with aligned tables. `mdc README.md` for a file, `mdcp` to page it
       long: Pipe any tool's Markdown output through it and tables line up. <code>mdc README.md</code> renders a file; <code>mdcp</code> pages it.
+  - title: What the machine is doing
+    tag: btm · dust · hyperfine
+    rows:
+    - id: btm
+      keys: '`btm`'
+      keys_html: <code>btm</code>
+      title: Processes, CPU, memory and disks
+      text: 'A live monitor of processes, CPU, memory, network and disks. `/` searches processes, `dd` kills one, `?` lists the keys'
+      long: bottom, a live monitor of processes, CPU, memory, network and disks. <code>/</code> searches the process list, <code>dd</code> kills the selected process, <code>?</code> lists every key.
+    - id: dust
+      keys: '`dust`'
+      keys_html: <code>dust</code>
+      title: What is filling the disk
+      text: 'Disk use by directory, as a tree, biggest first. `dust ~/dev`, `-d 2` limits the depth, `-r` reverses the order'
+      long: Disk use by directory, drawn as a tree with the biggest first. <code>dust ~/dev</code> looks at one folder, <code>dust -d 2</code> limits the depth, <code>dust -r</code> puts the biggest at the bottom.
+    - id: hyperfine
+      keys: '`hyperfine ''cmd''`'
+      keys_html: <code>hyperfine 'cmd'</code>
+      title: Time a command properly
+      text: 'Runs a command many times and reports the mean and spread. Give two commands to compare them; `--warmup 3` discards cold runs'
+      long: Runs a command many times and reports the mean and spread. Give it two commands to compare them side by side; <code>--warmup 3</code> discards the cold first runs.
   - title: Inside the pager
     tag: less
     intro: |

@@ -44,8 +44,12 @@
                 "zsh",
             ]
 {{- else }}
+            # btm is bottom's Ubuntu package. dust has no Ubuntu 24.04 package,
+            # so minimal goes without it rather than gain a release-download
+            # installer (#618).
             packages = [
                 "bat",
+                "btm",
                 "curl",
                 "eza",
                 "fd-find",
@@ -76,6 +80,7 @@
                 "Azul.Zulu.21.JDK",
                 "Bitwarden.Bitwarden",
                 "Canva.Affinity",
+                "Clement.bottom",
                 "CPUID.CPU-Z",
                 "CrystalDewWorld.CrystalDiskInfo",
                 "CrystalDewWorld.CrystalDiskMark",
