@@ -6,6 +6,9 @@
 {{- /* gcpp and gcpx became gcx use, from gcx.zsh; chezmoi never deletes a
      target whose source went away, so the old function file is named here. */ -}}
 .config/zsh/functions/gcpp.zsh
+{{/* awsp and awsx are parked until awx switches terminals; awx's use and
+     drop pages print the same export and unset meanwhile. */ -}}
+.config/zsh/functions/awsp.zsh
 {{/* The dot and up commands became subcommands of dot, in .config/zsh/dot/
      (ADR-0025). Left in place, these would still be sourced at shell start
      and redefine the tip and the stale notice with the old command names. */ -}}

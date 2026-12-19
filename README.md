@@ -104,16 +104,19 @@ commands: they are all subcommands of `dot`.
   split; set `DOTFILES_NO_TIP=1` in `~/.zshrc.local` to turn that off
 - **`whichpkg <command>`** — which Homebrew formula or apt package provides
   a command you don't have
-- **`awsp`** / **`gcx use`** — pick the AWS profile or gcloud configuration
-  for **this terminal only** (fzf picker, or pass a name); `awsx` and
-  `gcx use --clear` clear it. A terminal starts with neither, the prompt
-  shows what is picked, and anything with "prod" in its name gets a red badge. `~/.aws/config`
+- **`gcx use`** — pick the gcloud configuration for **this terminal only**
+  (fzf picker, or pass a name); `gcx use --clear` clears it. A terminal
+  starts with none, and so does `AWS_PROFILE`; the prompt shows either once
+  set, and anything with "prod" in its name gets a red badge. `~/.aws/config`
   is not managed, so no account details are in this repository; keep it
   free of a `[default]` profile so a command in the wrong tab fails
   instead of reaching an account
 - **`gcx`** — GCP access on this machine: bare `gcx` shows status and help;
   `gcx login`, `gcx project` (fzf picker, or pass an ID), `gcx use`,
   `gcx admin [MINUTES]`, `gcx logout`
+- **`awx`** — AWS access, as a help file for now: bare `awx` shows the
+  overview, and `awx everyday`, `awx sandbox`, `awx admin` and the rest each
+  print the AWS CLI commands to run by hand. It runs nothing itself
 - **Graphviz** — its program is also called `dot`. If it is installed, a
   call shaped like one of its own (`dot -Tsvg graph.dot`, a file name, or a
   graph piped in) passes straight through to it, and programs and scripts
