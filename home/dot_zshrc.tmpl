@@ -7,20 +7,10 @@
 # Path to your oh-my-zsh installation.
 export ZSH=$HOME/.oh-my-zsh
 
-# Ensure local bin is in PATH
-export PATH="$HOME/.local/bin:$PATH"
-
-# Homebrew
-{{- if eq .chezmoi.os "darwin" }}
-eval "$(/opt/homebrew/bin/brew shellenv)"
-{{- else if eq .chezmoi.os "linux" }}
-if [ -d /home/linuxbrew/.linuxbrew ]; then
-  eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
-fi
-{{- end }}
-
-# Ensure cargo bin is in PATH (Rust toolchain)
-export PATH="$HOME/.cargo/bin:$PATH"
+# The environment every shell shares, zsh and bash alike: PATH, editor,
+# opt-outs, telemetry. One file, so the two never drift; see the header there.
+# shellcheck source=/dev/null
+[ -f "$HOME/.config/shell/env.sh" ] && . "$HOME/.config/shell/env.sh"
 
 # Set name of the theme to load --- if set to "random", it will
 # load a random theme each time oh-my-zsh is loaded, in which case,
@@ -106,51 +96,6 @@ zstyle ':completion:*' matcher-list 'm:{a-z}={A-Z}'
 
 # You may need to manually set your language environment
 # export LANG=en_US.UTF-8
-
-# Editor: VS Code where it can open a window, nano everywhere else. VISUAL is
-# what most tools read first and EDITOR is the fallback, so both get the same
-# value. Over SSH `code` is absent or cannot reach a display, except inside a
-# VS Code remote terminal, where its own `code` shim works.
-if command -v code >/dev/null 2>&1 && { [ -z "${SSH_CONNECTION:-}" ] || [ "${TERM_PROGRAM:-}" = "vscode" ]; }; then
-  export EDITOR="code --wait"
-else
-  export EDITOR="nano"
-fi
-export VISUAL="$EDITOR"
-export SUDO_EDITOR="nano"
-
-# Telemetry opt-outs
-export HOMEBREW_NO_ANALYTICS=1
-export DOTNET_CLI_TELEMETRY_OPTOUT=1
-
-# Release-age cooldown: npm and uv skip anything published in the last 7 days,
-# matching minimum_release_age in mise's config. As environment variables, not
-# ~/.npmrc or uv.toml, so no file that may hold a token is managed. A project's
-# own pinned or locked versions are unaffected by either.
-export NPM_CONFIG_MIN_RELEASE_AGE=7
-export UV_EXCLUDE_NEWER="7 days"
-
-# Claude Code's OpenTelemetry export, only once this machine holds a telemetry
-# key and URL (written by run_after_setup-claude-telemetry). settings.json sets
-# the rest, and cannot set these two: it is published, and its env block cannot
-# read a file. Never one without the other: the switch alone would send the
-# key's headers to the exporter's default endpoint.
-if [ -r "$HOME/.config/claude/telemetry/key" ] && [ -r "$HOME/.config/claude/telemetry/url" ]; then
-  export CLAUDE_CODE_ENABLE_TELEMETRY=1
-  OTEL_EXPORTER_OTLP_ENDPOINT=$(head -1 "$HOME/.config/claude/telemetry/url")
-  export OTEL_EXPORTER_OTLP_ENDPOINT
-fi
-
-# Docker on macOS runs inside Colima (ADR-0018). The docker CLI finds it via
-# the "colima" context, but tools that read the socket directly
-# (Testcontainers, act, some IDE plugins) only honour DOCKER_HOST.
-if [ "$(uname -s)" = "Darwin" ] && command -v colima >/dev/null 2>&1; then
-  export DOCKER_HOST="unix://$HOME/.colima/default/docker.sock"
-fi
-
-# Bitwarden SSH agent. On WSL the socket is a relay to the Windows agent, run by
-# the bitwarden-ssh-agent systemd user service (#451).
-[ -S ~/.bitwarden-ssh-agent.sock ] && export SSH_AUTH_SOCK=~/.bitwarden-ssh-agent.sock
 
 # WSL: Windows Terminal generates the Ubuntu profile itself, so a new tab
 # starts in the Windows home or its dev folder under /mnt/c, which is the
