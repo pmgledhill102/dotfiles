@@ -3,7 +3,7 @@
 	email = {{ .email | quote }}
 
 [core]
-	# No editor here: Git falls back to $VISUAL and $EDITOR, which .zshrc sets
+	# No editor here: Git falls back to $VISUAL and $EDITOR, which shell/env.sh sets
 	# to VS Code locally and nano over SSH.
 	pager = delta
 	excludesfile = ~/.gitignore_global

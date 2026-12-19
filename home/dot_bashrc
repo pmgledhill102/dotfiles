@@ -1,0 +1,15 @@
+# shellcheck shell=bash
+# ~/.bashrc. zsh is the terminal's shell on every machine here; bash is what
+# Claude Code's Bash tool runs (agentic-coding-config sets CLAUDE_CODE_SHELL),
+# and Claude Code builds that tool's environment from this file. So it holds
+# only what a command needs, not a prompt or key bindings.
+#
+# The environment itself is ~/.config/shell/env.sh, shared with ~/.zshrc, so
+# a PATH entry or variable is added there once and both shells get it.
+# shellcheck source=/dev/null
+[ -f "$HOME/.config/shell/env.sh" ] && . "$HOME/.config/shell/env.sh"
+
+# mise: the same per-directory tool versions as in zsh (ADR-0021).
+if command -v mise >/dev/null 2>&1; then
+  eval "$(mise activate bash)"
+fi
