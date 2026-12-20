@@ -206,6 +206,8 @@ says nothing about age or owner — `~/.agents/.bootstrap-manifest` lists ours.
 - **One assigned branch, many pull requests: push `<assigned-branch>-<topic>` branches as the work needs, one per PR.**
   This is a standing permission. Never add an unrelated change to an open PR instead.
 - **Commit trailer: `Co-Authored-By: Claude <noreply@anthropic.com>`**, not the model-named one the harness reminder gives: no pushed artefact names a model.
+- **The clone is shallow**: before `git log -S`, `git blame` or any count over time, run `git fetch --unshallow`;
+  an empty history search on a shallow clone proves nothing.
 - **Docker** builds here go through the egress proxy: read `sandbox-docker` first.
 - **A blocked host is not a dead end.** Ask for it: the proxy takes the new domain within seconds,
   though `WebFetch` may keep refusing until the session resumes, so retry with `curl` first.
