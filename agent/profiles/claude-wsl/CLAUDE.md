@@ -8,20 +8,6 @@
 
 ## Agent policy
 
-Portable working policy. Everything here holds for **any** agent, on any
-surface. Nothing in this fragment may name a provider's tools, a delivery
-mechanism, or a filesystem path that exists on only one surface.
-
-This is one fragment among several. Whatever is reading it has been composed
-from a portable core, a provider fragment naming that provider's tools, and an
-environment fragment true only of the machine or container it runs in. The
-composition happens at delivery, so a statement that is false here is false
-everywhere it lands.
-
-Keep a statement in exactly one fragment. If it holds everywhere it belongs
-here; if it names a tool or a path it belongs in a provider or environment
-fragment. See `adrs/0018-composing-agent-context-per-surface.md`.
-
 ### Which repos this applies to
 
 Everything below is written for **my own repositories**. Whether one is mine
@@ -208,10 +194,8 @@ the `retired-paths` list that just arrived through the external.
 ## WSL
 
 True only on **WSL2 on a personal Windows workstation**: an Ubuntu distro
-whose Windows host is mounted under `/mnt/<drive>`. Composed after the
-Ubuntu and durable-machine fragments, so the userland and the chezmoi
-mechanics are as they state; this section is only what being inside Windows
-adds. Treat the machine as native Ubuntu.
+whose Windows host is mounted under `/mnt/<drive>`. Treat the machine as
+native Ubuntu.
 
 ### Stay on the Linux filesystem
 
@@ -255,13 +239,6 @@ flagged for hiding characters. Stage the content in `/tmp`, or use a
 surgical edit tool — `Edit(/tmp/**)` is auto-approved to make that path free.
 
 ## Claude Code adapter
-
-Claude-specific guidance. The portable policy and the environment guidance
-above are composed in from their own fragments; this section is only what
-would be meaningless to Codex or OpenCode — Claude Code tool names, and the
-MCP servers configured on this surface.
-
-Anything portable belongs in the core fragment, not here.
 
 ### Editing files
 
