@@ -87,15 +87,16 @@ one load when a file under `adrs/` or `decisions/` is read.
 
 ### Cross-Repo Work
 
-- **Never edit files in a repo other than the one this session is working in.** Any direction, any repo pair: a project session editing `agentic-coding-config`, an `agentic-coding-config` session editing `dotfiles-private`, a `dotfiles-private` session editing `paul-context`. Cross-repo edits bypass the issue queue, skip that repo's review/PR flow, and pollute the current session's context with unrelated work. This holds even when the other repo is already cloned and writable, and even when the change is one line
+- **Edit only inside this session's repo group.** In a Claude Code Projects session that is every repo attached to the project; in any other session it is the repo it started in, plus any the owner's prompt names. Inside the group, a change that spans repos is one piece of work: one PR per repo, each naming the others, shipped together. Outside it, edit nothing, even a repo that is cloned and writable, and even for one line: an edit there bypasses that repo's issue queue and review
+- **`paul-context`, `agentic-coding-config` and `dotfiles-private` are read-only even inside a group**, unless the project's instructions name one as the subject of its work. Read them whenever a task depends on them: the owner's context, the agent policy and skills, the machine config. A change to a locked one is an issue, or for `paul-context` a suggestion to the owner
 - **Ask where a body of work lives before writing it** when it falls outside the repo's stated purpose: another language's code, a benchmark harness, tooling for other repos. Its home may be another repo, possibly archived or not yet created, and that is the owner's call
-- **File a detailed issue in the target repo instead.** "Detailed" means implementable without rediscovering anything: exact file paths, the full snippet to add, the rationale, every gotcha already ruled out, and acceptance criteria ([why](https://github.com/pmgledhill102/agentic-coding-config/blob/main/docs/agent-policy-rationale.md#a-detailed-issue-is-the-cross-repo-route)). The config sources, `agentic-coding-config` and `dotfiles-private`, are private; the public `pmgledhill102/dotfiles` is only their published output and takes no issues, pull requests or pushes, so a change to anything in it is filed against its source
+- **Outside the group, file a detailed issue in the target repo.** "Detailed" means implementable without rediscovering anything: exact file paths, the full snippet to add, the rationale, every gotcha already ruled out, and acceptance criteria ([why](https://github.com/pmgledhill102/agentic-coding-config/blob/main/docs/agent-policy-rationale.md#a-detailed-issue-is-the-cross-repo-route)). The config sources, `agentic-coding-config` and `dotfiles-private`, are private; the public `pmgledhill102/dotfiles` is only their published output and takes no issues, pull requests or pushes, so a change to anything in it is filed against its source
 - **Before asserting how another repo behaves, read it.** Attaching a repo read-only is cheap and is the expected move, not a last resort: an issue, a policy line, or a skill body that describes another repo's behaviour is written from that repo's source, never inferred from what this one says about it — the estate's own docs are second-hand on that subject and go stale silently. a-c-c's README carried a copy of dotfiles' `.chezmoiexternal.toml.tmpl`, and the issue quoted the live file instead. Read it at origin's current head: fetch or pull a local clone first, and re-read issue or PR state rather than relying on what the session saw earlier. A clone behind origin is a second-hand copy too
 - **Say what you filed.** Report the issue number back in the session summary so the cross-repo thread isn't lost
 
 ### Changing agent config
 
-- **To request a change to agent configuration, open a GitHub issue against `pmgledhill102/agentic-coding-config`**, from any surface, saying what should change and why. The config on disk is generated from fragments, so an edit in place is lost on the next apply ([why](https://github.com/pmgledhill102/agentic-coding-config/blob/main/docs/agent-policy-rationale.md#config-changes-go-through-an-issue))
+- **To request a change to agent configuration, open a GitHub issue against `pmgledhill102/agentic-coding-config`**, from any surface where it is locked (see Cross-Repo Work), saying what should change and why. The config on disk is generated from fragments, so an edit in place is lost on the next apply ([why](https://github.com/pmgledhill102/agentic-coding-config/blob/main/docs/agent-policy-rationale.md#config-changes-go-through-an-issue))
 
 ### Commit & PR Style
 
@@ -210,9 +211,9 @@ than merely deployed: it is **generated**, composed from fragments in
 change twice — chezmoi overwrites the file, and CI would have
 rejected it anyway for not matching its fragments. Edit the fragment.
 
-To change any of it, open an issue against `agentic-coding-config`; see
-"Changing agent config" in the policy above. The same applies in reverse — an
-`agentic-coding-config` session doesn't get to edit `dotfiles-private` either.
+To change any of it, change `agentic-coding-config` where this session's
+repo group unlocks it, or open an issue against it; see "Cross-Repo Work" in
+the policy above.
 
 A merge to that repo does **not** reach this machine immediately. It is
 published to `pmgledhill102/dotfiles` under `agent/` first, and the external
@@ -236,7 +237,7 @@ the `retired-paths` list that just arrived through the external.
 
 ### Delegating work
 
-- **Choose the delegation mechanism by who needs to see the work.** An in-session sub-agent (the `Agent` tool) suits a short job whose result is all that matters: the owner never sees it, and anything it needs from him goes through you. Work that is long, needs a human approval partway through (a grant card, a phrase to match), or that the owner may want to watch or steer gets its own Claude Code Projects thread, and only the coordinator starts one: from a thread, ask with `message_coordinator`, attaching the owner's message. Brief a thread for one repo. As the coordinator, a thread's report is a hint: read PR state from GitHub, and re-run the command behind any figure it reports before that figure goes into an ADR, runbook, issue or journal
+- **Choose the delegation mechanism by who needs to see the work.** An in-session sub-agent (the `Agent` tool) suits a short job whose result is all that matters: the owner never sees it, and anything it needs from him goes through you. Work that is long, needs a human approval partway through (a grant card, a phrase to match), or that the owner may want to watch or steer gets its own Claude Code Projects thread, and only the coordinator starts one: from a thread, ask with `message_coordinator`, attaching the owner's message. Brief a thread for the repos its task needs; one thread may own every half of a cross-repo change. As the coordinator, a thread's report is a hint: read PR state from GitHub, and re-run the command behind any figure it reports before that figure goes into an ADR, runbook, issue or journal
 - **A Claude Code Projects thread records its friction before it resolves** (`CLAUDE_CODE_ENTRYPOINT=remote_projects`): the coordinator stays open for days, so no end-of-session retro ever reads a thread. Just before `set_thread_resolved`, end the final reply with a `Friction:` line naming judgment calls, what slowed you, and leftovers, or `none`, and emit the retrospective's `session outcome` event (its step 8 table) with `satisfaction=unclear` unless the owner said. A `retro` asked in the coordinator reads these back
 - **`isolation: "worktree"` branches from the repo the session's working directory is in**, not the repo the brief names. In a session with several repos attached, `cd` to the target repo first, and keep the agent out of a repo it must only read
 
