@@ -207,12 +207,6 @@ Anything portable belongs in the core fragment, not here.
 - **A Claude Code Projects thread records its friction before it resolves** (`CLAUDE_CODE_ENTRYPOINT=remote_projects`): the coordinator stays open for days, so no end-of-session retro ever reads a thread. Just before `set_thread_resolved`, end the final reply with a `Friction:` line naming judgment calls, what slowed you, and leftovers, or `none`, and emit the retrospective's `session outcome` event (its step 8 table) with `satisfaction=unclear` unless the owner said. A `retro` asked in the coordinator reads these back
 - **`isolation: "worktree"` branches from the repo the session's working directory is in**, not the repo the brief names. In a session with several repos attached, `cd` to the target repo first, and keep the agent out of a repo it must only read
 
-### Other MCP servers
-
-Configured per-machine via `claude mcp add` and stored in `~/.claude.json`,
-not in this repo. None of their tools has an allow rule: in auto mode each
-call is reviewed like any other.
-
 ## Claude Code in a cloud sandbox
 
 ### This container is the whole environment
