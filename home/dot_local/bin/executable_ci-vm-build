@@ -35,10 +35,13 @@ EOF
 
 # The image tag pins the Xcode version. A mismatch with what the workflows
 # expect surfaces as an opaque build failure, so CI_VM_XCODE is asserted against
-# the running VM below. List available tags with:
-#   crane ls ghcr.io/cirruslabs/macos-sequoia-xcode
-: "${CI_VM_IMAGE:=ghcr.io/cirruslabs/macos-sequoia-xcode:26.6}"
-: "${CI_VM_XCODE:=26.6}"
+# the running VM below. Xcode 27 images exist only on the Tahoe base, so a
+# move between Xcode majors can change the image name, not only the tag. An
+# existing VM is not re-cloned: a new default takes effect on --recreate.
+# List available tags with:
+#   crane ls ghcr.io/cirruslabs/macos-tahoe-xcode
+: "${CI_VM_IMAGE:=ghcr.io/cirruslabs/macos-tahoe-xcode:27.2}"
+: "${CI_VM_XCODE:=27.2}"
 : "${CI_VM_NAME:=ci-runner}"
 : "${CI_VM_CPU:=6}"
 : "${CI_VM_MEMORY:=12288}"
