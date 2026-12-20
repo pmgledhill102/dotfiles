@@ -370,6 +370,13 @@ domains change, or roughly seven days pass. Because `main` never changes *as a
 string*, pushing to `main` does not reach new sessions — they keep restoring the
 snapshot built the first time. Bump the number to force a rebuild.
 
+**Who bumps it.** The session that merged the change, once the publish has
+reached `dotfiles`: `end-session` step 7b offers it, and a Claude Code
+Projects thread does it before it resolves (this repo's `CLAUDE.md`, "Session
+Completion"). It stays one human tap rather than automatic, because
+`update_environment` shows the owner an approval prompt on every call, so a
+scheduled task cannot make the bump unattended.
+
 Pin a tag instead of `main` for anything beyond development:
 
 ```sh
