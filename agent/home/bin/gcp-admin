@@ -6,7 +6,8 @@
 # recovering CI itself. Day-to-day work goes through
 # `gcp-credentials request --tier everyday` instead; this is what is left.
 #
-#   gcp-admin [--minutes N] [--account EMAIL] [--no-adc] [-- COMMAND [ARG ...]]
+#   gcp-admin [--minutes N] [--account EMAIL] [--no-adc] [--paste-code]
+#             [-- COMMAND [ARG ...]]
 #
 # With a COMMAND it runs that; without one it opens an interactive $SHELL,
 # which closes on `exit` or Ctrl-D. Ctrl-C at that shell's prompt does nothing,
@@ -24,7 +25,11 @@
 #      also writes an application-default credential into the window's
 #      directory, which GOOGLE_APPLICATION_CREDENTIALS then names, so
 #      Terraform and client libraries act as the same admin. --no-adc leaves
-#      the ADC out. Never into ~/.config/gcloud
+#      the ADC out. Never into ~/.config/gcloud. --paste-code adds
+#      --no-launch-browser: Google's page ends by showing a code to paste back
+#      here, instead of redirecting to a localhost port on this machine, which
+#      a browser on another device (a phone running an SSH client) cannot
+#      reach. Opt-in only: a remote session cannot be told apart reliably from a local one
 #   4. the command or shell runs, for at most --minutes (default 30), with
 #      GCP_ADMIN_WINDOW, GCP_ADMIN_ACCOUNT, GCP_ADMIN_UNTIL (epoch seconds)
 #      and GCP_ADMIN_ADC (1 or 0) exported for gcx status and the prompt
@@ -85,7 +90,8 @@ die() { # rc message
 
 usage() {
     cat >&2 <<'USAGE'
-usage: gcp-admin [--minutes N] [--account EMAIL] [--no-adc] [-- COMMAND [ARG ...]]
+usage: gcp-admin [--minutes N] [--account EMAIL] [--no-adc] [--paste-code]
+                 [-- COMMAND [ARG ...]]
 
   Break-glass admin gcloud login, with an application-default credential, in a
   throwaway config directory, revoked and removed when the window closes or
@@ -96,6 +102,8 @@ usage: gcp-admin [--minutes N] [--account EMAIL] [--no-adc] [-- COMMAND [ARG ...
   --minutes N      time limit, 1 to 120 (default 30)
   --account EMAIL  the account to log in as (gcloud auth login's ACCOUNT)
   --no-adc         no application-default credential: gcloud only
+  --paste-code     sign in on any device and paste the code Google shows back
+                   here, for a browser on another device such as a phone
 
   Day-to-day GCP work belongs to the broker's everyday tier instead:
     gcp-credentials request --tier everyday --purpose "..."
@@ -160,11 +168,14 @@ log_line() { # text
 MINUTES=$DEFAULT_MINUTES
 ACCOUNT=""
 ADC=1
+# browser or code: how the sign-in page hands the credential back.
+FLOW=browser
 while [ $# -gt 0 ]; do
     case "$1" in
         --minutes) [ $# -ge 2 ] || usage; MINUTES=$2; shift 2 ;;
         --account) [ $# -ge 2 ] || usage; ACCOUNT=$2; shift 2 ;;
         --no-adc) ADC=0; shift ;;
+        --paste-code) FLOW=code; shift ;;
         --) shift; break ;;
         -h | --help) usage ;;
         -*) echo "$PROG: unknown option: $1" >&2; usage ;;
@@ -315,18 +326,22 @@ trap 'SIGNAL=hangup; finish 129' HUP
 
 # --- login -------------------------------------------------------------------
 
-log_line "start mode=$MODE limit=${MINUTES}m"
-telemetry start mode="$MODE" duration_s="$LIMIT_S"
+log_line "start mode=$MODE flow=$FLOW limit=${MINUTES}m"
+telemetry start mode="$MODE" flow="$FLOW" duration_s="$LIMIT_S"
 echo "$PROG: opening a break-glass admin window (limit ${MINUTES}m); log: $LOG_FILE" >&2
 
-# gcloud_login runs the login with --update-adc unless --no-adc, and the
-# account when one was named.
+# gcloud_login runs the login with --update-adc unless --no-adc,
+# --no-launch-browser for the paste-code flow, and the account when one was
+# named. gcloud's own --no-browser is a different thing: it hands the flow to a
+# second machine that has gcloud installed, which a phone does not.
 gcloud_login() {
-    if [ "$ADC" -eq 1 ]; then
-        gcloud auth login --brief --update-adc ${ACCOUNT:+"$ACCOUNT"}
-    else
-        gcloud auth login --brief ${ACCOUNT:+"$ACCOUNT"}
+    gl_adc="" gl_flow=""
+    [ "$ADC" -eq 1 ] && gl_adc=--update-adc
+    if [ "$FLOW" = code ]; then
+        gl_flow=--no-launch-browser
+        echo "$PROG: open the link below on any device, sign in, then paste the code it shows here" >&2
     fi
+    gcloud auth login --brief ${gl_adc:+"$gl_adc"} ${gl_flow:+"$gl_flow"} ${ACCOUNT:+"$ACCOUNT"}
 }
 
 gcloud_login || { SIGNAL=login-failed; echo "${C_FAIL}$PROG: login failed$C_RESET" >&2; finish 1; }

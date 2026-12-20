@@ -103,7 +103,8 @@ gcx — GCP access on this machine
                                (1h-24h, default 4h)
   gcx admin [MINUTES] [-- CMD] break-glass admin login, with app creds;
                                exit or Ctrl-D closes and revokes it
-                               (default 30 minutes, at most 120)
+                               (default 30 minutes, at most 120);
+                               --paste-code to sign in on a phone
 
   gcx use [LEVEL | --clear]    switch this terminal to a level or a gcloud
                                configuration; a picker with no argument
@@ -734,7 +735,7 @@ _gcx() {
       if (( CURRENT == 3 )); then
         _message 'minutes, 1 to 120 (default 30)'
       else
-        _arguments -s '--account[account to log in as]:email:' '--no-adc[gcloud only, no application-default credential]' '--[command to run]'
+        _arguments -s '--account[account to log in as]:email:' '--no-adc[gcloud only, no application-default credential]' '--paste-code[sign in on another device and paste the code back]' '--[command to run]'
       fi
       ;;
     completion)
