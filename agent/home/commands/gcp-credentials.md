@@ -184,15 +184,12 @@ request and its phrase.
 
 ### In a delegated session, send the phrase up as well
 
-A session that another session started works where the owner is not looking:
-a thread in a Claude Code project, or a child session from `create_session`.
-He follows the main thread, the project chat or the parent session, and a
-phrase that stays in the child's transcript leaves him hunting through
-children, and through their history, to find it. So a delegated session does
-two things in the same turn, straight after the backgrounded `wait`:
+A thread in a Claude Code project works where the owner is not looking: he
+follows the project chat, and a phrase that stays in the thread leaves him
+hunting through threads, and through their history, to find it. So a project
+thread does two things in the same turn, straight after the backgrounded `wait`:
 
-1. **Tell the parent**, with whatever tool reaches it: the coordinator tool in
-   a project thread, `send_message` to the parent session in a child session.
+1. **Tell the coordinator** with `message_coordinator`.
    Open with the phrase in the fixed form, then the repo, tier and duration,
    and ask for the phrase to be shown to the owner in that same form:
 
@@ -212,11 +209,10 @@ two things in the same turn, straight after the backgrounded `wait`:
    reaches nobody: the phrase message is the thread's reply call, ending the
    turn, and its first line is the phrase.
 
-Send the phrase only, never anything from the token or the grant. A parent
-that receives one shows it as the first line of its next reply to the owner,
-in the same form; the "Delegating work" rule says so in the parent's own
-policy. If there is no tool that reaches the parent, step 2 alone still
-applies.
+Send the phrase only, never anything from the token or the grant. The message
+asks the coordinator to show it as the first line of its next reply to the
+owner, in the same form, so the coordinator needs no rule of its own. If there
+is no tool that reaches the coordinator, step 2 alone still applies.
 
 ### Waiting on a human, then waiting on GCP
 
