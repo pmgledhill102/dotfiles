@@ -12,6 +12,9 @@
   title-depth and description-depth pull requests; diff depth stays
   owner-merged
   ([#929](https://github.com/pmgledhill102/agentic-coding-config/issues/929))
+- **Amended**: 2026-12-20, sections 4 and 7: a ticked `I read the diff` is
+  permission for the agent to merge that pull request
+  ([#1039](https://github.com/pmgledhill102/agentic-coding-config/issues/1039))
 - **Tags**: workflow, github, review
 - **Scope**: user (applies to all personal repos and agent surfaces)
 
@@ -111,6 +114,14 @@ ask does not carry to other pull requests or to later sessions. GitHub cannot
 hold a diff-depth pull request back on its own without a second identity
 (ADR-0017), so this half is a rule the agent follows, not a control.
 
+**A ticked `I read the diff` (section 7) is the same ask, written on the pull
+request.** It lets the owner read a series of diffs and leave the merging to
+an agent, which merges each once CI is green and merges `main` into the next
+as the one before lands. The agent reads the tick from the body when it
+merges, never from an earlier read. The tick covers the diff the owner read
+plus updates from `main`; any other commit the agent pushes after it needs a
+fresh ask. It does not lift `Merge: owner only`.
+
 **The owner also merges everything** in a repo without a required-checks
 ruleset, where nothing would gate an armed merge, and in a repo whose
 `AGENTS.md` says `Merge: owner only`. That line is how a control-plane repo
@@ -158,7 +169,7 @@ So the first line of a diff-depth pull request body is an unticked checkbox:
 
 The owner ticks it when he has read the diff, or most of it. The tick is
 optional and is never required to merge: a required tick becomes a reflex and
-stops meaning anything.
+stops meaning anything. A tick does hand the merge to an agent (section 4).
 
 An agent never ticks it and never writes it ticked.
 
