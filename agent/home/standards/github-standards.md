@@ -162,10 +162,11 @@ then land one after another with nobody clicking **Update branch**.
   ([ADR-0025](https://github.com/pmgledhill102/dotfiles/blob/main/agent/adrs/0025-review-depth-sets-the-workflow.md) section 4).
   Dependabot's patch and minor bumps are armed by their own workflow under
   the gates in [Dependabot](#dependabot).
-- **It pushes with `AUTOMERGE_PAT`, never `GITHUB_TOKEN`.** A push made with
-  `GITHUB_TOKEN` starts no `pull_request` workflow, so the required checks
-  would never run on the updated head and the PR would wait forever. A
-  missing secret fails the run rather than falling back.
+- **It pushes with a merger App token, never `GITHUB_TOKEN`.** A push made
+  with `GITHUB_TOKEN` starts no `pull_request` workflow, so the required
+  checks would never run on the updated head and the PR would wait forever.
+  The token comes from the broker ([The merger token](#the-merger-token)),
+  and a refused exchange fails the run rather than falling back.
 - **It merges, never rebases**: `PUT /pulls/{n}/update-branch` with
   `expected_head_sha`, so a push between the comparison and the update fails
   the update rather than being merged over. It touches only armed PRs whose
@@ -334,106 +335,78 @@ File half (repos with CI worth trusting):
   accepted.
 - Auto-merge workflow: approves and auto-merges **patch/minor only**;
   majors always wait for a human. Both the approval and the merge use a
-  fine-grained PAT, not `GITHUB_TOKEN` (Actions may not approve PRs, and a
+  merger App token, not `GITHUB_TOKEN` (Actions may not approve PRs, and a
   `GITHUB_TOKEN` merge does not trigger the workflows that run on push to
-  the default branch — deploy pipelines silently stop firing). The PAT
-  lives in the **Dependabot** secret store, not Actions — Dependabot-triggered
-  runs read from the Dependabot store, and a secret in the wrong store is
-  simply empty at run time, with no error. The workflow fails loudly when
-  the PAT is missing rather than falling back.
+  the default branch — deploy pipelines silently stop firing). The token
+  comes from the broker, so no secret is stored in either store
+  ([The merger token](#the-merger-token)). The workflow fails loudly when
+  the broker refuses rather than falling back.
 - Merge flag: `--merge`, per the merge-methods standard.
 
-### The `AUTOMERGE_PAT`: one shared token for the estate, not one per repo
+### The merger token
 
-Decided 2026-08-29. The auto-merge PAT is a **single shared fine-grained
-token**, whose selected-repositories list is exactly the set of repos
-running the auto-merge apparatus — no wider.
+Decided in [ADR-0029](https://github.com/pmgledhill102/dotfiles/blob/main/agent/adrs/0029-github-apps-replace-pats.md),
+which replaced the shared `AUTOMERGE_PAT`. Both auto-merge workflows take a
+token from the owner's **merger** GitHub App, minted per run by the owner's
+token broker (self-hosted octo-sts), in exchange for the job's own OIDC
+token. No secret is stored, in either store, and nothing expires or rotates.
 
-- **Permissions: Contents read/write, Pull requests read/write, Workflows
-  read/write, and the forced Metadata read. Nothing else.** This is the
-  floor, not an over-grant: the approval needs the pull-requests half, and
-  the merge itself writes commits to the base branch — GitHub has no
-  narrower "may merge but not push" permission, so Contents write cannot be
-  trimmed away. Workflows write is needed because the branch-update
-  workflow pushes a merge commit into the PR head, and GitHub refuses any
-  push that touches `.github/workflows/` from a token without it, which
-  covers every Dependabot `github-actions` bump.
-- **Storage stays per-repo even though the token is shared, and each repo
-  holds it twice.** A personal account has no organisation secrets, so the
-  same token is stored under the same name in each repo's **Dependabot**
-  store, read by the Dependabot auto-merge workflow, and its **Actions**
-  store, read by the [branch-update workflow](#keeping-armed-prs-current).
-  A Dependabot-triggered run cannot read the Actions store and a
-  push-triggered run cannot read the Dependabot one, and either reads an
-  absent secret as empty with no error. Keeping one name keeps the workflow
-  files the same shape everywhere; the spec's `must_match` patterns, not a
-  byte comparison, are what the sweep checks.
-- **The token is not kept after it is distributed, so it is only ever
-  written to the whole tier at once.** Storing it in one more repo needs
-  its value, and the only way to get the value is to regenerate the
-  token, which invalidates every copy already stored. A single-repo
-  `gh secret set` therefore leaves every other `automerge` repo holding a
-  dead token until the next full run, and nothing reports it until each
-  of those repos' next Dependabot bump fails with a 403. Adding a repo,
-  and rotating, are both the same sequence:
-  1. Assign the repo to `automerge` in `paul-context`'s
-     `registry/repo-tiers.json`.
-  2. Add it to the token's selected-repositories list.
-  3. Check that list against
-     `paul-context/tools/set-automerge-pat.sh --dry-run`, which derives
-     its repos from the registry.
-  4. Regenerate the token and run `tools/set-automerge-pat.sh`. It writes
-     both stores on every `automerge` repo and verifies each.
-
-  The script is a loop of this shape. The token goes in on stdin, because
-  `--body` would put it in `argv`, visible to `ps` while the command runs,
-  and whatever set the variable would sit in shell history:
-
-  ```sh
-  printf 'Fine-grained PAT (input hidden): '
-  read -rs TOKEN; echo
-  for r in <every automerge repo>; do
-    for app in dependabot actions; do
-      printf '%s' "$TOKEN" | gh secret set AUTOMERGE_PAT --app "$app" --repo "pmgledhill102/$r"
-    done
-  done
-  unset TOKEN
-  ```
-
-- **Why shared:** per-repo tokens multiply minting, expiry tracking and
-  rotation by the repo count to buy isolation between repositories that
-  all have the same owner — the blast-radius argument that justifies
-  per-repo credentials in a multi-tenant organisation does not apply
-  here, and every extra token is another row the PAT inventory has to
-  account for. Widening the covered set is an edit to the token's repo
-  list plus one full redistribution (above), never a new credential.
-- **What bounds a leaked token is the ruleset, not the token's scope.**
-  The standard ruleset requires a pull request and passing checks on the
-  default branch, with an empty bypass list — so even a stolen
-  `AUTOMERGE_PAT` cannot land anything on a default branch without real
-  CI going green first, and cannot push to it directly at all. This is
-  load-bearing, which is why **the token's repository list and the
-  ruleset rollout must be the same list**: a repo reachable by the token
-  but lacking the ruleset has none of that protection.
-- **The token's coverage cannot be audited.** A fine-grained PAT's
-  repository list is not readable from outside the token, so no sweep can
-  answer "is this repo actually in scope?" — only using the token answers
-  that. A repo added to the auto-merge tier but missed off the list fails
-  at run time, and fails *confusingly*: the secret is present and
-  non-empty, so the workflow's missing-PAT guard passes, and the failure
-  surfaces as a raw 403 from the approve step. Two controls follow, and
-  they are the only two available: add the repo to the token's list as an
-  explicit step when the auto-merge workflow is installed, and have that
-  workflow name this cause when the approve step fails.
-- **Upgrade path, recorded rather than adopted:** a private GitHub App
-  with the same two permissions, installed on the same repo list, minting
-  short-lived installation tokens per run — no expiry dates, no rotation.
-  It also fixes the unauditability above: an App's coverage *is* readable,
-  one call per repo (`GET /repos/{owner}/{repo}/installation`), so a sweep
-  can prove coverage instead of discovering a gap at run time. Adopt it
-  the first time PAT rotation actually hurts, when a missed repo has
-  cost real debugging, or if the estate ever becomes an organisation;
-  until then it is more moving parts than the problem needs.
+- **Permissions: Contents, Pull requests and Workflows, all read/write, and
+  the forced Metadata read. Nothing else.** This is the floor, not an
+  over-grant: the approval needs the pull-requests half, and the merge itself
+  writes commits to the base branch — GitHub has no narrower "may merge but
+  not push" permission, so Contents write cannot be trimmed away. Workflows
+  write is needed because the branch-update workflow pushes a merge commit
+  into the PR head, and GitHub refuses any push that touches
+  `.github/workflows/` from a token without it, which covers every
+  Dependabot `github-actions` bump.
+- **The Dependabot policy checks the actor, the workflow the author.** Any
+  push re-runs the workflow, including the branch-update workflow's merge of
+  main, and the broker refuses a run Dependabot did not cause. Approval and
+  auto-merge were set on Dependabot's own run, so such a run skips the token
+  job with a notice rather than failing on a refused exchange.
+- **The trust policies are owner-wide and pinned to the workflow, not the
+  repo.** `automerge` accepts only main's copy of
+  `.github/workflows/dependabot-auto-merge.yaml`, on `pull_request_target`,
+  with Dependabot as the actor; `update-auto-merge-prs` accepts only main's
+  copy of `.github/workflows/update-auto-merge-prs.yaml`, on a push to main,
+  a dispatch or `pull_request_target`. Each scopes the token to the calling
+  repository, so a run can approve, merge or push only in its own repo, and a
+  repo joining the tier adds no policy. The file names are load-bearing.
+- **Both workflows run on `pull_request_target`, and never check out PR
+  code.** On `pull_request` the run's workflow ref is the PR's own merge ref,
+  which the policy refuses; on `pull_request_target` it is main's copy. That
+  copy holds a write token, so it reads the PR only through the API.
+- **The exchange is a short `curl` step, not a third-party action.** The job
+  asks GitHub for an OIDC token with the broker's host as its audience, then
+  posts it to the broker's `/sts/exchange` with the owner as `scope` and the
+  policy's name as `identity`. Neither token is ever an argument: `curl`
+  reads its `Authorization` header from stdin through `-K -`, and both are
+  masked as soon as they exist. The token lives in that one step's shell, so
+  no other step, action included, can read it. **`id-token: write` goes on
+  the job that makes the exchange, never at the top of the file**: OIDC is
+  granted per job, not per step, so any step in a job holding it could ask
+  the broker itself. The Dependabot workflow therefore evaluates in a job
+  without it and exchanges in a second job that needs the first. `/setup-common` 8c and 8e carry
+  the step; any other workflow that needs more than `GITHUB_TOKEN` copies it
+  with its own policy.
+- **A refused exchange fails loudly and names three causes**: the repository
+  predates GitHub's immutable OIDC subject (repos created before 2026-07-15)
+  and has not been opted in, which the owner-wide policies require (read
+  `GET /repos/{owner}/{repo}/actions/oidc/customization/sub` first: the
+  `PUT` that opts in requires `use_default` and also sets the template); the run
+  is not main's copy of the named file on an allowed event; or the App is not
+  installed on the repository. Never fall back to `GITHUB_TOKEN`.
+- **What bounds a leaked key is the ruleset, not the App.** The standard
+  ruleset requires a pull request and passing checks on the default branch,
+  with an empty bypass list — so even a stolen merger token cannot land
+  anything on a default branch without real CI going green first, and cannot
+  push to it directly at all. A repo the App can reach but that lacks the
+  ruleset has none of that protection, which is why the App's installation
+  and the ruleset rollout are reviewed together.
+- **Coverage is readable**, unlike a fine-grained PAT's repository list: an
+  App's installation can be listed, so a sweep can prove which repos the App
+  reaches instead of discovering a gap at run time.
 
 This posture matches GitHub's own 2026 guidance
 ([grouping, cooldown, security-fast](https://github.blog/security/supply-chain-security/tame-dependabot-group-your-updates-slow-the-cadence-keep-security-fast/));
@@ -1050,7 +1023,7 @@ So the standard includes its own verification discipline:
   copy of the expected values — the drift the spec exists to end.
 - **Declared file contents**: settings compliance is not evidence that the
   apparatus works. A repo has reached zero settings drift — correct merge
-  methods, correct ruleset, `AUTOMERGE_PAT` present — while carrying an
+  methods, correct ruleset, the auto-merge secret present — while carrying an
   auto-merge workflow that gated on `github.actor` and authenticated with
   `GITHUB_TOKEN`, which GitHub does not permit to approve a pull request;
   its Dependabot PRs skipped silently. So the spec's `automerge` tier
@@ -1080,7 +1053,7 @@ extending the last, defined in the spec:
 | --- | --- | --- |
 | `baseline` | every repo | dependency graph, alerts, security updates |
 | `protected` | deployed or reachable | the merge-methods signature, the standard ruleset |
-| `automerge` | protected, and CI proves something | auto-merge, a required-checks rule, `AUTOMERGE_PAT` in both secret stores, the declared properties of the Dependabot auto-merge and branch-update workflows |
+| `automerge` | protected, and CI proves something | auto-merge, a required-checks rule, the declared properties of the Dependabot auto-merge and branch-update workflows, which take a merger App token from the broker |
 
 Which repo sits in which tier is private, in `paul-context`: the spec
 carries the tiers, the private registry carries the assignments. The

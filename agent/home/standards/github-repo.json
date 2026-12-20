@@ -6,7 +6,7 @@
     "https://raw.githubusercontent.com/pmgledhill102/dotfiles/main/agent/home/standards/github-repo.json"
   ],
   "field_names": "GitHub REST response shape: `repository` keys are GET /repos/{owner}/{repo} fields, `ruleset` is a POST /repos/{owner}/{repo}/rulesets payload. No translation layer between this file, the applier and the audit.",
-  "file_matching": "A `files` key is an fnmatch glob, matched against every path in the repo's git tree — not a filename list. `dependabot*merge*.y*ml` covers the three spellings the estate has used and the fourth nobody has invented yet. A `pattern` is a Python `re` regular expression, searched (not matched) over the file's decoded text.",
+  "file_matching": "A `files` key is an fnmatch glob, matched against every path in the repo's git tree — not a filename list. The automerge tier names its two workflows exactly, because the broker's trust policies accept those paths and no other spelling; the prohibition below the tier keeps the broad `dependabot*merge*.y*ml`, which covers the three spellings the estate has used and the fourth nobody has invented yet. A `pattern` is a Python `re` regular expression, searched (not matched) over the file's decoded text.",
   "tier_axis": "consequence — what happens if a dependency in the repo is compromised. Not activity, not visibility, not repo kind. Assignments are private and live in paul-context.",
   "tiers": {
     "baseline": {
@@ -98,22 +98,45 @@
         "allow_auto_merge": true
       },
       "rules_required": ["required_status_checks"],
-      "dependabot_secrets": ["AUTOMERGE_PAT"],
-      "actions_secrets": ["AUTOMERGE_PAT"],
       "files": {
-        ".github/workflows/dependabot*merge*.y*ml": {
+        ".github/workflows/dependabot-auto-merge.yaml": {
           "required": true,
           "why": "the tier's entire behaviour is this file. dfc-gaming reached zero settings drift while carrying a workflow that could not function, so settings compliance is not evidence the tier works (paul-context#137).",
           "must_match": [
             {
-              "id": "approves-with-the-pat",
-              "pattern": "secrets\\.AUTOMERGE_PAT",
-              "why": "GITHUB_TOKEN may not approve a pull request, and a merge performed with it triggers no workflow that runs on push to the default branch (agentic-coding-config#351)."
+              "id": "approves-with-a-broker-token",
+              "pattern": "identity=automerge",
+              "why": "GITHUB_TOKEN may not approve a pull request, and a merge performed with it triggers no workflow that runs on push to the default branch (agentic-coding-config#351). The approval and the merge use a merger App token from the owner's token broker, asked for under the automerge trust policy (ADR-0029)."
+            },
+            {
+              "id": "asks-with-the-job-oidc-token",
+              "pattern": "id-token:\\s*write",
+              "why": "the job asks the broker for the merger token with its own OIDC token; without id-token: write GitHub issues none, and the token step fails."
+            },
+            {
+              "id": "runs-mains-copy",
+              "pattern": "(?m)^on:\\s*pull_request_target\\s*$",
+              "why": "the broker's trust policy accepts only main's copy of this file, and only on pull_request_target: on pull_request the run's job_workflow_ref is the PR's own merge ref, so the exchange is refused. Matched on the trigger line, not anywhere, because the workflow's comments name the event too."
+            },
+            {
+              "id": "names-the-oidc-subject-cause",
+              "pattern": "use_immutable_subject",
+              "why": "a repository created before 2026-07-15 sends the old OIDC subject until it is opted in, and the owner-wide trust policy matches only the immutable form, so the exchange is refused with nothing in the log saying why. The error must name the opt-in, the way the PAT-era guard named the token's repository list (agentic-coding-config#618)."
             },
             {
               "id": "gates-on-the-pr-author",
               "pattern": "github\\.event\\.pull_request\\.user\\.login",
-              "why": "github.actor is whoever caused the run, so the job skips silently whenever a human touches the PR. Three of dfc-gaming's open Dependabot PRs skipped this way."
+              "why": "github.actor is whoever caused the run, so a workflow gated on it alone skips silently whenever a human touches the PR. Three of dfc-gaming's open Dependabot PRs skipped this way. The evaluation is gated on the author; only the token job is gated on the actor (gates-the-token-on-the-actor)."
+            },
+            {
+              "id": "gates-the-token-on-the-actor",
+              "pattern": "github\\.actor\\s*==\\s*'dependabot\\[bot\\]'",
+              "why": "the automerge trust policy issues a token only to a run Dependabot caused. Any other push re-runs the workflow, the branch-update workflow's merge of main included, and approval and auto-merge were already set on Dependabot's own run, so the token job is skipped with a notice instead of failing red on a refused exchange."
+            },
+            {
+              "id": "token-job-needs-the-gates",
+              "pattern": "needs\\.\\w+\\.outputs\\.eligible\\s*==\\s*'true'",
+              "why": "the evaluation (metadata, majors, pre-1.0) runs in a job with no OIDC permission, and the job that asks for the token runs only when it says the update is eligible."
             },
             {
               "id": "majors-are-gated",
@@ -136,9 +159,9 @@
               "why": "merge-commit is the estate default; squash drops commit trailers, silently leaving `Closes #N` issues open (agentic-coding-config#348)."
             },
             {
-              "id": "fails-loud-on-a-missing-pat",
+              "id": "fails-loud-on-a-refused-token",
               "pattern": "::error::",
-              "why": "a missing PAT must fail the job, not fall back to GITHUB_TOKEN, or the failure is a silently skipped merge."
+              "why": "a refused or missing merger token must fail the job, not fall back to GITHUB_TOKEN, or the failure is a silently skipped merge."
             },
             {
               "id": "missing-metadata-is-left-for-a-human",
@@ -156,32 +179,62 @@
               "id": "approves-with-the-actions-token",
               "pattern": "GH_TOKEN:\\s*\\$\\{\\{\\s*secrets\\.GITHUB_TOKEN\\s*\\}\\}",
               "why": "GitHub refuses an Actions-token approval outright. Naming it as GH_TOKEN is the pre-#351 shape."
+            },
+            {
+              "id": "reads-the-pat",
+              "pattern": "secrets\\.AUTOMERGE_PAT",
+              "why": "AUTOMERGE_PAT is retired in favour of the merger App (ADR-0029); a workflow still reading it breaks the day the PAT is revoked, and is the per-repo signal that the rollout has not reached it."
+            },
+            {
+              "id": "grants-oidc-workflow-wide",
+              "pattern": "(?m)^permissions:[ \\t]*\\n(?:[ \\t]+\\S.*\\n)*?[ \\t]+id-token:",
+              "why": "OIDC permission is per job, not per step: granted at the top of the file, every step of every job, any third-party action included, can ask the broker for a merger token. Grant it only on the job that makes the exchange."
+            },
+            {
+              "id": "checks-out-pr-code",
+              "pattern": "actions/checkout",
+              "why": "under pull_request_target the job holds a write token and runs main's copy of the workflow; checking out the PR's code would let any pull request run with that token. This workflow reads the PR only through the API."
+            },
+            {
+              "id": "runs-the-prs-own-head",
+              "pattern": "(?m)^on:\\s*pull_request\\s*$|^\\s+pull_request:",
+              "why": "the other half of the pull_request_target rule: a run on pull_request is the PR's own head, which the trust policy refuses."
             }
           ]
         },
-        ".github/workflows/update-auto-merge-prs.y*ml": {
+        ".github/workflows/update-auto-merge-prs.yaml": {
           "required": true,
           "why": "the strict up-to-date rule makes every open PR stale the moment another merges, and arming auto-merge does not update a branch. This workflow merges the base into each armed PR so it lands without anyone clicking Update branch (agentic-coding-config#568, trialled under #588).",
           "must_match": [
             {
-              "id": "pushes-with-the-pat",
-              "pattern": "secrets\\.AUTOMERGE_PAT",
-              "why": "a push made with GITHUB_TOKEN triggers no pull_request workflow, so the required checks never run on the updated head and auto-merge waits forever."
+              "id": "pushes-with-a-broker-token",
+              "pattern": "identity=update-auto-merge-prs",
+              "why": "a push made with GITHUB_TOKEN triggers no pull_request workflow, so the required checks never run on the updated head and auto-merge waits forever. The update uses a merger App token from the owner's token broker, asked for under the update-auto-merge-prs trust policy (ADR-0029)."
             },
             {
-              "id": "fails-loud-on-a-missing-pat",
+              "id": "asks-with-the-job-oidc-token",
+              "pattern": "id-token:\\s*write",
+              "why": "the job asks the broker for the merger token with its own OIDC token; without id-token: write GitHub issues none, and the token step fails."
+            },
+            {
+              "id": "fails-loud-on-a-refused-token",
               "pattern": "::error::",
-              "why": "a missing PAT must fail the run, not fall back to GITHUB_TOKEN, or every armed PR stalls with nothing red anywhere."
+              "why": "a refused or missing merger token must fail the run, not fall back to GITHUB_TOKEN, or every armed PR stalls with nothing red anywhere."
             },
             {
-              "id": "names-the-missing-repo-cause",
-              "pattern": "selected-repositories list",
-              "why": "a PR listing that fails with a non-empty AUTOMERGE_PAT is almost always the repo missing from the token's selected repositories; without this guard the run ends in a bare 'gh: Not Found (HTTP 404)' (agentic-coding-config#618)."
+              "id": "names-the-oidc-subject-cause",
+              "pattern": "use_immutable_subject",
+              "why": "a repository created before 2026-07-15 sends the old OIDC subject until it is opted in, and the owner-wide trust policy matches only the immutable form, so the exchange is refused with nothing in the log saying why. The error must name the opt-in, the way the PAT-era guard named the token's repository list (agentic-coding-config#618)."
             },
             {
               "id": "runs-when-a-pr-is-armed",
               "pattern": "auto_merge_enabled",
               "why": "without it, a PR armed while already behind waits for the next push to the default branch before anything updates it."
+            },
+            {
+              "id": "runs-mains-copy",
+              "pattern": "(?m)^\\s+pull_request_target:",
+              "why": "the broker's trust policy accepts only main's copy of this file, and only on pull_request_target: on pull_request the run's job_workflow_ref is the PR's own merge ref, so the exchange is refused. Matched on the trigger line, not anywhere, because the workflow's comments name the event too."
             },
             {
               "id": "updates-only-armed-prs",
@@ -191,7 +244,7 @@
             {
               "id": "skips-fork-heads",
               "pattern": "head\\.repo\\.full_name",
-              "why": "the PAT can push only to this repository; a fork's branch is its author's to update."
+              "why": "the merger token is scoped to this repository; a fork's branch is its author's to update."
             },
             {
               "id": "pins-the-head-it-compared",
@@ -213,12 +266,32 @@
             {
               "id": "pushes-with-the-actions-token",
               "pattern": "GH_TOKEN:\\s*\\$\\{\\{\\s*secrets\\.GITHUB_TOKEN\\s*\\}\\}",
-              "why": "the other half of pushes-with-the-pat: the shape that updates the branch and then never runs CI."
+              "why": "the other half of pushes-with-a-broker-token: the shape that updates the branch and then never runs CI."
             },
             {
               "id": "rebases-the-branch",
               "pattern": "update-branch[^\\n]*--rebase",
               "why": "merge commits only (agentic-coding-config#348): a rebase rewrites the author's commits and invalidates their checkout."
+            },
+            {
+              "id": "reads-the-pat",
+              "pattern": "secrets\\.AUTOMERGE_PAT",
+              "why": "AUTOMERGE_PAT is retired in favour of the merger App (ADR-0029); a workflow still reading it breaks the day the PAT is revoked, and is the per-repo signal that the rollout has not reached it."
+            },
+            {
+              "id": "grants-oidc-workflow-wide",
+              "pattern": "(?m)^permissions:[ \\t]*\\n(?:[ \\t]+\\S.*\\n)*?[ \\t]+id-token:",
+              "why": "OIDC permission is per job, not per step: granted at the top of the file, every step of every job, any third-party action included, can ask the broker for a merger token. Grant it only on the job that makes the exchange."
+            },
+            {
+              "id": "checks-out-pr-code",
+              "pattern": "actions/checkout",
+              "why": "under pull_request_target the job holds a write token and runs main's copy of the workflow; checking out the PR's code would let any pull request run with that token. This workflow reads the PR only through the API."
+            },
+            {
+              "id": "runs-the-prs-own-head",
+              "pattern": "(?m)^on:\\s*pull_request\\s*$|^\\s+pull_request:",
+              "why": "the other half of the pull_request_target rule: a run on pull_request is the PR's own head, which the trust policy refuses."
             }
           ]
         },

@@ -445,15 +445,15 @@ This check needs no API access, so unlike F1 it **still works where `gh` is abse
 
 ### F3 — Dependabot posture
 
-Phase E checked that a config file exists. The half that goes silent when missing is the settings half — dependency graph, alerts, security updates — and `repo-audit.sh` already reports it estate-wide, along with whether `AUTOMERGE_PAT` is present in each repo's Dependabot store.
+Phase E checked that a config file exists. The half that goes silent when missing is the settings half — dependency graph, alerts, security updates — and `repo-audit.sh` already reports it estate-wide.
 
-Here, check only the pairing that makes a per-repo review the right place to notice it: the repo has an auto-merge workflow **and** the estate audit shows no `AUTOMERGE_PAT` for it, or F1 showed no required status checks. Either combination means the auto-merge apparatus is installed and cannot work safely. **P1**, with the remedy from `setup-common` §8d.
+Here, check only the pairing that makes a per-repo review the right place to notice it: the repo has an auto-merge workflow **and** F1 showed no required status checks. That combination means the auto-merge apparatus is installed and cannot work safely: `--auto` merges immediately. **P1**, with the remedy from `setup-common` §8c.
 
 Whether the workflow itself is *correct* is not this phase's question — the spec's `files` block declares that, and the sweep checks it tier-wide. Report the pairing and leave the contents alone.
 
-Note the limit rather than implying coverage: a fine-grained PAT's repository list cannot be read from outside the token, so no check here or in the estate sweep can prove the token actually covers this repo. That is only knowable by using it.
+The workflows' credential is a merger App token from the owner's broker (`setup-common` §8d), so there is no secret store to inspect. Its one per-repo prerequisite is the immutable OIDC subject, which a repo created before 2026-07-15 has only once opted in. Read the setting itself: `GET /repos/{owner}/{repo}/actions/oidc/customization/sub` passes with `use_immutable_subject: true`, and a repo created on or after 2026-07-15 passes without it. A custom template (`use_default: false`) fails, because the owner-wide trust policies match only the default immutable subject. **P1** either way, with the remedy from `setup-common` §8d. Where the Actions API is not reachable, as through a cloud sandbox's proxy, fall back to the latest run of the Dependabot auto-merge workflow's merge job: green proves the exchange works, red carries the workflow's own diagnosis, and no run at all is `not checked (no run yet)`, never passing.
 
-**The pairing has two inputs and they degrade differently — do not skip both because one is unavailable.** The required-status-checks half comes out of F1's ruleset call, which runs anywhere the API is reachable, including a cloud sandbox. Only the `AUTOMERGE_PAT` half needs `/dependabot/secrets`, which a GitHub App token is refused on scope. So where the secret store cannot be read: evaluate the checks half, and report the other as `not checked (token lacks scope)` rather than reporting the pairing unevaluated. An auto-merge workflow with no required status checks is a **P1** on its own — `--auto` merges immediately, PAT or no PAT.
+**The required-status-checks half comes out of F1's ruleset call**, which runs anywhere the API is reachable, including a cloud sandbox, so it is never skipped because the OIDC setting is unreadable.
 
 ### Degradation
 

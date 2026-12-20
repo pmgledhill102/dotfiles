@@ -486,19 +486,28 @@ A repo without a check worth requiring does not get auto-merge — see the never
 
 ```yaml
 name: Dependabot Auto-merge
-on: pull_request
 
-# Read-only is sufficient: fetch-metadata only reads, and both writes go
-# through the PAT. Raising these grants nothing, and GitHub would still
-# refuse an Actions-token approval.
+# pull_request_target, not pull_request: the broker's trust policy accepts
+# only main's copy of this file, and on pull_request the run is the PR's own
+# head. Under pull_request_target this job holds a write token, so it must
+# never check out or run the PR's code.
+on: pull_request_target
+
+# GITHUB_TOKEN stays read-only: fetch-metadata only reads, and both writes use
+# the merger App token from the broker. Raising these grants nothing, and
+# GitHub would still refuse an Actions-token approval. id-token: write is
+# granted to the merge job alone, below: OIDC is per job, not per step, so in
+# this job any step, the third-party action included, could ask the broker.
 permissions:
   contents: read
   pull-requests: read
 
 jobs:
-  automerge:
+  evaluate:
     if: github.event.pull_request.user.login == 'dependabot[bot]' && github.repository == '<owner>/<repo>'
     runs-on: ubuntu-slim
+    outputs:
+      eligible: ${{ steps.decide.outputs.eligible }}
     steps:
       # A grouped bump whose commit message exceeds 64 KiB loses its metadata
       # block to truncation, and fetch-metadata fails. continue-on-error makes
@@ -550,54 +559,98 @@ jobs:
 
       # For a grouped PR, update-type is the LARGEST jump in the group, so a
       # group containing one major is treated as a major and skipped.
-      - name: Approve and enable auto-merge (patch/minor)
+      - name: Decide (patch/minor)
+        id: decide
         if: steps.metadata.outcome == 'success' && steps.pre_release.outputs.blocked == 'false' && (steps.metadata.outputs.update-type == 'version-update:semver-patch' || steps.metadata.outputs.update-type == 'version-update:semver-minor')
-        env:
-          GH_TOKEN: ${{ secrets.AUTOMERGE_PAT }}
-          PR_URL: ${{ github.event.pull_request.html_url }}
-        run: |
-          if [ -z "$GH_TOKEN" ]; then
-            echo "::error::AUTOMERGE_PAT is not set in the Dependabot secret store. Refusing to fall back to GITHUB_TOKEN: Actions may not approve pull requests, and a GITHUB_TOKEN merge does not trigger workflows that run on push to the default branch."
-            exit 1
-          fi
-          if ! gh pr review --approve "$PR_URL"; then
-            echo "::error::Approval failed with a non-empty AUTOMERGE_PAT. The most likely cause is that this repository is not on the token's selected-repositories list -- a fine-grained PAT's scope cannot be read from outside the token, so this is where a missed repo surfaces. Add ${{ github.repository }} to the AUTOMERGE_PAT repository list."
-            exit 1
-          fi
-          gh pr merge --auto --merge "$PR_URL"
+        run: echo "eligible=true" >> "$GITHUB_OUTPUT"
 
       - name: Leave majors for a human
         if: steps.metadata.outputs.update-type == 'version-update:semver-major'
         run: echo "Major update -- deliberately not auto-merged."
+
+      # The broker's policy issues a merger token only to a run Dependabot
+      # caused. Anyone else's push re-runs this workflow (the branch-update
+      # workflow's merge of main, a human's commit), and approval and
+      # auto-merge were already set on the run Dependabot caused, so there is
+      # nothing to do, and asking would only fail red.
+      - name: Leave runs Dependabot did not cause
+        if: github.actor != 'dependabot[bot]'
+        env:
+          ACTOR: ${{ github.actor }}
+        run: echo "::notice::This run was caused by ${ACTOR}, not Dependabot. The merger token is issued only to a run Dependabot caused, and approval and auto-merge were set on that run, so nothing is done here."
+
+  merge:
+    needs: evaluate
+    if: needs.evaluate.outputs.eligible == 'true' && github.actor == 'dependabot[bot]'
+    runs-on: ubuntu-slim
+    # GITHUB_TOKEN gets nothing; id-token: write lets this job ask the broker.
+    permissions:
+      id-token: write
+    steps:
+      - name: Approve and enable auto-merge
+        env:
+          BROKER_DOMAIN: <broker-host>
+          OWNER: ${{ github.repository_owner }}
+          R: ${{ github.repository }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+        run: |
+          set -eu
+          # Trade this job's OIDC token for a merger App token from the
+          # owner's token broker. Neither token is ever an argument: curl
+          # reads its headers from stdin, and printf is a shell builtin.
+          if [ -z "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ]; then
+            echo "::error::No OIDC token for this job: it needs permissions id-token: write."
+            exit 1
+          fi
+          oidc="$(printf 'header = "Authorization: Bearer %s"\n' "${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" |
+            curl -sS --fail-with-body -K - "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${BROKER_DOMAIN}" |
+            jq -r '.value // empty')" || true
+          if [ -z "${oidc}" ]; then
+            echo "::error::GitHub issued no OIDC token for this job."
+            exit 1
+          fi
+          echo "::add-mask::${oidc}"
+          body="$(printf 'header = "Authorization: Bearer %s"\n' "${oidc}" |
+            curl -sS -K - -X POST "https://${BROKER_DOMAIN}/sts/exchange" \
+              --data-urlencode "scope=${OWNER}" --data-urlencode identity=automerge)" || true
+          GH_TOKEN="$(printf '%s' "${body}" | jq -r '.token // empty' 2>/dev/null || true)"
+          if [ -z "${GH_TOKEN}" ]; then
+            reason="$(printf '%s' "${body}" | jq -r '.message // empty' 2>/dev/null || printf '%.200s' "${body}")"
+            echo "::error::The token broker refused a merger token: ${reason}. Refusing to fall back to GITHUB_TOKEN, because Actions may not approve pull requests, and a GITHUB_TOKEN merge starts no workflow that runs on push to the default branch. Likely causes: ${R} was created before 2026-07-15 and still sends the old OIDC subject (opt it in: read GET repos/${R}/actions/oidc/customization/sub, then PUT it back with use_immutable_subject=true; use_default is required, and true keeps the default template); this run is not main's copy of .github/workflows/dependabot-auto-merge.yaml on pull_request_target, triggered by Dependabot, which the trust policy requires; or the merger App is not installed on ${R}."
+            exit 1
+          fi
+          echo "::add-mask::${GH_TOKEN}"
+          export GH_TOKEN
+          gh pr review --approve "$PR_URL"
+          gh pr merge --auto --merge "$PR_URL"
 ```
 
-**What makes this workflow work is declared, not described here.** The ten properties — the PAT rather than `GITHUB_TOKEN` for both calls, the gate on the PR *author* rather than the actor, the `update-type` gate that leaves majors alone, the pre-1.0 gate that catches the breaking `0.x` bumps `update-type` reports as minors, `--merge` rather than `--squash`, the loud failure on a missing PAT, and the clean skip that leaves a PR without Dependabot metadata for a human — live in [`home/standards/github-repo.json`](../../standards/github-repo.json) under the `automerge` tier's `files` block, each with the reason it is there. The sample above satisfies all ten. `paul-context`'s `tools/repo-spec-diff.py` checks every `automerge` repo against that block, so a change made here and not there — or there and not here — is reported on the next sweep rather than discovered five days later.
+**What makes this workflow work is declared, not described here.** The properties — a merger App token from the broker rather than `GITHUB_TOKEN` for both calls, asked for from main's copy on `pull_request_target`, the gate on the PR *author* rather than the actor, the `update-type` gate that leaves majors alone, the pre-1.0 gate that catches the breaking `0.x` bumps `update-type` reports as minors, `--merge` rather than `--squash`, the loud failure, naming the likely causes, when the broker refuses, and the clean skip that leaves a PR without Dependabot metadata for a human — live in [`home/standards/github-repo.json`](../../standards/github-repo.json) under the `automerge` tier's `files` block, each with the reason it is there. The sample above satisfies all of them, and `tests/github-repo-standard.py` proves it, along with this repository's own copy. `paul-context`'s `tools/repo-spec-diff.py` checks every `automerge` repo against that block, so a change made here and not there — or there and not here — is reported on the next sweep rather than discovered five days later.
 
-Restating those reasons here is what produced the failure the spec exists to end: prose cannot be diffed, so four of five `automerge` repos ran a superseded copy of this workflow while reporting zero settings drift. **The half of the loop the sweep cannot close is this one** — a property added to the spec does not propagate into the sample above. Change both in the same PR.
+Restating those reasons here is what produced the failure the spec exists to end: prose cannot be diffed, so four of five `automerge` repos ran a superseded copy of this workflow while reporting zero settings drift. **The half of the loop the sweep cannot close is this one** — a property added to the spec does not propagate into the sample above. Change both in the same PR; the test fails until you do.
 
-If the repo has a `cspell.json`, add `ltrimstr` to its `words` list in the same change. The sample text above uses it and is byte-compared, so do not reword it.
+If the repo has a `cspell.json`, add `ltrimstr` and `urlencode` to its `words` list in the same change. The sample text above uses it and is byte-compared, so do not reword it.
 
-#### 8d. The `AUTOMERGE_PAT` — do this when installing 8c and 8e
+#### 8d. The merger token — check this when installing 8c and 8e
 
-**One shared fine-grained token serves the whole estate**; installing the workflow means adding this repo to its list, not minting a new token. Both steps, in order:
+**Neither workflow reads a secret.** Each trades the job's OIDC token for a short-lived token from the owner's merger GitHub App, through the owner's token broker ([ADR-0029](https://github.com/pmgledhill102/dotfiles/blob/main/agent/adrs/0029-github-apps-replace-pats.md)). Nothing is stored in the repo, so there is no secret to set in either store, and nothing to rotate. Fill in `<broker-host>` from agentic-coding-config's own copies of the two workflows, in its `.github/workflows/`: it is the broker's Cloud Run host, the same for every repo.
 
-1. **Add this repository to the `AUTOMERGE_PAT` token's selected-repositories list.** Skipping this is the failure the workflow's second guard exists to catch — the secret is present and non-empty, so the missing-PAT check passes and the approval fails with a bare 403. **A PAT's scope cannot be audited from outside**, so this step at install time is the only real control.
-2. Store the token **twice, under the same name**: as a **Dependabot** secret for 8c and as an **Actions** secret for 8e. Dependabot-triggered runs read only the Dependabot store and push-triggered runs read only the Actions store; either reads a secret held in the other store as empty, with no error.
+There is usually nothing to do per repo, but three things must hold, and each workflow's error names all three when the broker refuses:
+
+1. **The merger App is installed on the repository.** In this estate it is installed on every repository, so a new repo needs no step.
+2. **The broker holds trust policies for the two workflows.** They are owner-wide, not per repo: `automerge` accepts main's copy of `.github/workflows/dependabot-auto-merge.yaml` on `pull_request_target` with Dependabot as the actor, and `update-auto-merge-prs` accepts main's copy of `.github/workflows/update-auto-merge-prs.yaml` on a push to main, a dispatch or `pull_request_target`. Both scope the token to the calling repository. **Keep the file names exactly**, or the exchange is refused.
+3. **The repository sends the immutable OIDC subject.** A repo created before 2026-07-15 sends the old form until it is opted in, and the policies match only the new one. Read the repo's current setting first, because the call that opts in also sets the template: `use_default` is required, and `true` replaces any custom template with the default. Anything else that matches on this repo's subject, such as a cloud workload identity provider, must accept the new form first.
 
 ```sh
-printf 'Fine-grained PAT (input hidden): '
-read -rs TOKEN; echo
-for app in dependabot actions; do
-  printf '%s' "$TOKEN" | gh secret set AUTOMERGE_PAT --app "$app" --repo "<owner>/<repo>"
-done
-unset TOKEN
+gh api "repos/<owner>/<repo>/actions/oidc/customization/sub"   # use_default true, and no use_immutable_subject: opt in
+gh api -X PUT "repos/<owner>/<repo>/actions/oidc/customization/sub" -F use_default=true -F use_immutable_subject=true
 ```
 
-The token goes in on stdin rather than `--body`: `--body` puts the secret in `argv`, visible to `ps` while the command runs, and whatever set the variable sits in shell history.
+A repo with a custom template (`use_default` false) cannot use the owner-wide policies, which match only the default immutable subject.
 
-**In this estate the token is not kept anywhere after it is distributed**, so step 2 cannot be done for one repo on its own. Getting a value means regenerating the token, and regenerating invalidates every other repo's copy. Adding a repo is therefore a tier-wide redistribution: assign the repo to `automerge` in `paul-context`'s `registry/repo-tiers.json`, add it to the token's repository list, regenerate, and run `paul-context`'s `tools/set-automerge-pat.sh`. That script derives the repo list from the registry and writes every repo in the tier. The single-repo loop above is for an estate that does keep the token.
+The App's permissions are Contents, Pull requests and Workflows (all read/write), and no more. Contents write is the floor, not an over-grant: the merge writes to the base branch, and GitHub has no narrower "may merge but not push" permission. Workflows write is needed because 8e pushes a merge commit into the PR head, and GitHub refuses any push touching `.github/workflows/` without it, which covers every Dependabot `github-actions` bump.
 
-Permissions are Contents, Pull requests and Workflows (all read/write), and no more. Contents write is the floor, not an over-grant: the merge writes to the base branch, and GitHub has no narrower "may merge but not push" permission. Workflows write is needed because 8e pushes a merge commit into the PR head, and GitHub refuses any push touching `.github/workflows/` without it, which covers every Dependabot `github-actions` bump.
+**Both workflows run on `pull_request_target`, so neither may ever check out the PR's code.** On `pull_request` the run is the PR's own head, which the trust policy refuses; on `pull_request_target` it is main's copy, holding a write token. They read the PR only through the API, and the spec fails a copy that adds `actions/checkout`. **8c's OIDC permission sits on its merge job alone**, never at the top of the file: OIDC is granted per job, not per step, so a workflow-wide grant would let `fetch-metadata`, or any step before the gates, ask the broker. The merge job runs only when the evaluation says the update is eligible **and** Dependabot caused the run, which the trust policy requires; a run anyone else caused, such as 8e's merge of main into the PR, skips it with a notice, since approval and auto-merge were set on Dependabot's own run.
 
 Also enable **Allow auto-merge** in Settings → General (`/setup-repo` does this).
 
@@ -617,10 +670,15 @@ The standard ruleset requires branches to be up to date before merging, so every
 # arms its own title- and description-depth PRs, and the owner arms diff
 # depth (ADR-0025). This workflow never arms or merges anything itself.
 #
-# It authenticates with AUTOMERGE_PAT, not GITHUB_TOKEN: a push made with
-# GITHUB_TOKEN does not trigger pull_request workflows, so the required
-# checks would never run on the updated head and auto-merge would stall.
-# A missing secret fails the run rather than falling back.
+# It authenticates with a merger App token from the owner's token broker,
+# not GITHUB_TOKEN: a push made with GITHUB_TOKEN does not trigger
+# pull_request workflows, so the required checks would never run on the
+# updated head and auto-merge would stall. A refused token fails the run
+# rather than falling back.
+#
+# pull_request_target, not pull_request: the broker's trust policy accepts
+# only main's copy of this file, and on pull_request the run is the PR's own
+# head. This job holds a write token, so it must never check out PR code.
 #
 # Required on every automerge-tier repo. agentic-coding-config declares its
 # properties in home/standards/github-repo.json, keeps the installable copy in
@@ -631,7 +689,7 @@ name: Update auto-merge PRs
 on:
   push:
     branches: [main]
-  pull_request:
+  pull_request_target:
     branches: [main]
     types: [auto_merge_enabled]
   workflow_dispatch: {}
@@ -647,21 +705,47 @@ concurrency:
 jobs:
   update:
     name: Update armed PRs behind main
-    # A fork PR's run gets no secrets, and fork PRs are skipped anyway.
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    # A fork's branch is its author's to update, so a fork PR is skipped.
+    if: github.event_name != 'pull_request_target' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-slim
+    # GITHUB_TOKEN gets nothing; id-token: write lets the job ask the broker.
+    permissions:
+      id-token: write
     steps:
       - name: Update branches
         shell: sh
         env:
-          GH_TOKEN: ${{ secrets.AUTOMERGE_PAT }}
+          BROKER_DOMAIN: <broker-host>
+          OWNER: ${{ github.repository_owner }}
           R: ${{ github.repository }}
         run: |
           set -eu
-          if [ -z "${GH_TOKEN}" ]; then
-            echo "::error::AUTOMERGE_PAT is not set as an Actions secret in ${R}; refusing to fall back to GITHUB_TOKEN, whose pushes would not trigger CI."
+          # Trade this job's OIDC token for a merger App token from the
+          # owner's token broker. Neither token is ever an argument: curl
+          # reads its headers from stdin, and printf is a shell builtin.
+          if [ -z "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ]; then
+            echo "::error::No OIDC token for this job: it needs permissions id-token: write."
             exit 1
           fi
+          oidc="$(printf 'header = "Authorization: Bearer %s"\n' "${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" |
+            curl -sS --fail-with-body -K - "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${BROKER_DOMAIN}" |
+            jq -r '.value // empty')" || true
+          if [ -z "${oidc}" ]; then
+            echo "::error::GitHub issued no OIDC token for this job."
+            exit 1
+          fi
+          echo "::add-mask::${oidc}"
+          body="$(printf 'header = "Authorization: Bearer %s"\n' "${oidc}" |
+            curl -sS -K - -X POST "https://${BROKER_DOMAIN}/sts/exchange" \
+              --data-urlencode "scope=${OWNER}" --data-urlencode identity=update-auto-merge-prs)" || true
+          GH_TOKEN="$(printf '%s' "${body}" | jq -r '.token // empty' 2>/dev/null || true)"
+          if [ -z "${GH_TOKEN}" ]; then
+            reason="$(printf '%s' "${body}" | jq -r '.message // empty' 2>/dev/null || printf '%.200s' "${body}")"
+            echo "::error::The token broker refused a merger token: ${reason}. Refusing to fall back to GITHUB_TOKEN, whose pushes would not trigger CI. Likely causes: ${R} was created before 2026-07-15 and still sends the old OIDC subject (opt it in: read GET repos/${R}/actions/oidc/customization/sub, then PUT it back with use_immutable_subject=true; use_default is required, and true keeps the default template); this run is not main's copy of .github/workflows/update-auto-merge-prs.yaml on push to main, workflow_dispatch or pull_request_target, which the trust policy requires; or the merger App is not installed on ${R}."
+            exit 1
+          fi
+          echo "::add-mask::${GH_TOKEN}"
+          export GH_TOKEN
 
           prs="${RUNNER_TEMP}/prs.tsv"
           # number, head SHA, head repo ("-" when the fork is gone), armed, head branch.
@@ -669,7 +753,7 @@ jobs:
           if ! gh api --paginate "repos/${R}/pulls?state=open&base=main&per_page=100" \
             --jq '.[] | [.number, .head.sha, (.head.repo.full_name // "-"), (.auto_merge != null), .head.ref] | @tsv' \
             > "${prs}"; then
-            echo "::error::Could not list pull requests with a non-empty AUTOMERGE_PAT. The most likely cause is that ${R} is not on the token's selected-repositories list -- a fine-grained PAT's scope cannot be read from outside the token, so this is where a missed repo surfaces. Add ${R} to the AUTOMERGE_PAT repository list."
+            echo "::error::Could not list pull requests with the merger token. The most likely cause is that the merger App's installation does not include ${R}."
             exit 1
           fi
 
@@ -714,7 +798,7 @@ jobs:
             case "${err}" in
               *"expected head sha"*) ;;
               *)
-                echo "::error::#${n}: update-branch failed (was ${behind} behind main at ${sha}): ${err} (a 403/404 here can also mean ${R} is missing from the AUTOMERGE_PAT repository list, or the token lacks Workflows write when the PR touches .github/workflows/)"
+                echo "::error::#${n}: update-branch failed (was ${behind} behind main at ${sha}): ${err} (a 403/404 here can also mean the merger App's installation does not include ${R}, or the token lacks Workflows write when the PR touches .github/workflows/)"
                 failed=$((failed + 1))
                 continue
                 ;;
@@ -751,9 +835,9 @@ jobs:
           fi
 ```
 
-If the repo has a `cspell.json`, add `agentic` to its `words` list in the same change. The sample text uses it and is byte-compared, so do not reword it.
+If the repo has a `cspell.json`, add `agentic` and `urlencode` to its `words` list in the same change. The sample text uses it and is byte-compared, so do not reword it.
 
-It needs the Actions copy of the `AUTOMERGE_PAT` from 8d. It uses only the runner's preinstalled `gh`, so there is no action to pin. If the repo's default branch is not `main`, change the two `branches:` filters, the `base=` query and the `compare/` base. The comments and log messages say `main` too, but changing them is cosmetic.
+It needs the merger token from 8d, and `id-token: write`, which the job grants itself. It uses only the runner's preinstalled `gh`, so there is no action to pin. If the repo's default branch is not `main`, change the two `branches:` filters, the `base=` query and the `compare/` base. The comments and log messages say `main` too, but changing them is cosmetic.
 
 **Arming auto-merge is the approval** on a repo with this workflow: the ruleset requires no review, so an armed PR merges once its checks pass. An agent arms its own PR only at title or description depth, never at diff depth, and never in a repo whose `AGENTS.md` says `Merge: owner only`.
 

@@ -52,7 +52,7 @@ the table sorts by it — so the top few rows are the answer.
 | --- | --- | --- |
 | `P0` | Something is broken now | Open it today |
 | `blocked` | A human PR is sitting unreviewed | Review it, or chase the reviewer — the owner merges, and an agent only when asked |
-| `automation` | Dependabot has stopped landing | **One config bug, not N pieces of work.** Check `AUTOMERGE_PAT` and required checks — `repo-review` F3 |
+| `automation` | Dependabot has stopped landing | **One config bug, not N pieces of work.** Check the auto-merge workflow's last run, which names a refused merger token's cause, and required checks — `repo-review` F3 |
 | `stalled` | Real priority, no recent commits | Decide honestly: pick it up, or drop the priority |
 | `untriaged` | Issues arriving faster than they are labelled | A `bundle-issues` session, not a fix |
 | *(blank)* | Open work, nothing overdue | **Nothing.** This is healthy |
