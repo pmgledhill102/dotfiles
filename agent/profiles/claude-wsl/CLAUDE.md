@@ -100,7 +100,7 @@ one load when a file under `adrs/` or `decisions/` is read.
 
 ### Commit & PR Style
 
-- Prefer several short paragraphs to one long line in commit messages; state what changed and why, not just what. End with `Co-Authored-By: Claude <noreply@anthropic.com>`. Use that generic name even when a harness reminder names a model: the no-model-identifier rule covers every pushed artefact. In a public repo, what any artefact may say — commit, issue, PR, review — and what a file published from a private source may say, is [ADR-0022](https://github.com/pmgledhill102/dotfiles/blob/main/agent/adrs/0022-public-artefact-content.md)'s table
+- Prefer several short paragraphs to one long line in commit messages; state what changed and why, not just what. In a public repo, what any artefact may say — commit, issue, PR, review — and what a file published from a private source may say, is [ADR-0022](https://github.com/pmgledhill102/dotfiles/blob/main/agent/adrs/0022-public-artefact-content.md)'s table
 
 ### Process Guidelines
 
@@ -262,7 +262,7 @@ surgical edit tool — `Edit(/tmp/**)` is auto-approved to make that path free.
 True only where Claude Code runs under the settings chezmoi delivers: a few
 credential files no tool may read, and auto mode review of everything else.
 
-- **Commit messages.** Use repeated `-m` flags for the paragraphs (`git commit -m "Title" -m "Body" -m "Co-Authored-By: Claude <noreply@anthropic.com>"`) rather than an editor or a heredoc.
+- **Commit messages.** Use repeated `-m` flags for the paragraphs (`git commit -m "Title" -m "Body"`) rather than an editor or a heredoc.
 - **For multi-line content, prefer a file over inline.** Use a tool's `--*-file` flag (`--body-file=PATH` for issues and PRs, `--input` for API JSON) or a surgical edit tool, rather than `--body "$(cat …)"` — it avoids quoting edge cases, renders correctly, and keeps the command readable in a transcript
 - **Prefer `mcp__github__*` tools over the `gh` CLI for all GitHub operations** when the GitHub MCP server is connected. Only fall back to `gh` if the MCP server is unavailable or a specific capability is missing
 - **Three of them overflow the context limit unless called carefully.** `list_issues` must always be given `fields` — `["number", "title", "labels", "assignees", "state"]` costs around 750 tokens for a 36-issue repo, where an unfiltered call blows the limit somewhere past roughly 25 issues; never add `body`. One page of it is not the full list a dedup needs: filter server-side with `labels` to the candidate's `type:` label, or page to exhaustion via `pageInfo.endCursor`/`after`. `list_pull_requests` takes `fields` too: give it one and never include `body`, and pull detail for a single PR with `pull_request_read`. Their `state` values also differ in case — `list_issues` takes `"OPEN"`, `list_pull_requests` takes `"open"`. `issue_read` with method `get_sub_issues` has no field filter either, and every row carries a full body plus a full `repository` object, so `perPage` bounds the page but cannot make a row cheap; to count children, a plain `get` on the parent returns `sub_issues_summary` without fetching any

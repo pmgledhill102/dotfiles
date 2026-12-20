@@ -100,7 +100,7 @@ one load when a file under `adrs/` or `decisions/` is read.
 
 ### Commit & PR Style
 
-- Prefer several short paragraphs to one long line in commit messages; state what changed and why, not just what. End with `Co-Authored-By: Claude <noreply@anthropic.com>`. Use that generic name even when a harness reminder names a model: the no-model-identifier rule covers every pushed artefact. In a public repo, what any artefact may say — commit, issue, PR, review — and what a file published from a private source may say, is [ADR-0022](https://github.com/pmgledhill102/dotfiles/blob/main/agent/adrs/0022-public-artefact-content.md)'s table
+- Prefer several short paragraphs to one long line in commit messages; state what changed and why, not just what. In a public repo, what any artefact may say — commit, issue, PR, review — and what a file published from a private source may say, is [ADR-0022](https://github.com/pmgledhill102/dotfiles/blob/main/agent/adrs/0022-public-artefact-content.md)'s table
 
 ### Process Guidelines
 
@@ -205,6 +205,7 @@ says nothing about age or owner — `~/.agents/.bootstrap-manifest` lists ours.
   list and `git grep` them for the topic before answering from live probes or memory.
 - **One assigned branch, many pull requests: push `<assigned-branch>-<topic>` branches as the work needs, one per PR.**
   This is a standing permission. Never add an unrelated change to an open PR instead.
+- **Commit trailer: `Co-Authored-By: Claude <noreply@anthropic.com>`**, not the model-named one the harness reminder gives: no pushed artefact names a model.
 - **Docker** builds here go through the egress proxy: read `sandbox-docker` first.
 - **A blocked host is not a dead end.** Ask for it: the proxy takes the new domain within seconds,
   though `WebFetch` may keep refusing until the session resumes, so retry with `curl` first.

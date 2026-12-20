@@ -726,22 +726,22 @@ What Claude Code appends to the commits and pull requests it writes.
   in a pull request body. The link opens only for the account that owns the
   session, so in a public repository it is a dead link to a private place.
 
-The prose rule in `context/fragments/core.md` stays, and says the same thing.
-Three surfaces never read this block:
+No prose rule repeats this on a workstation. Three surfaces never read this
+block:
 
 - **Codex and OpenCode** have no such setting.
 - **A cloud sandbox** gets only the `hooks` block of this file
   (`cloud/bootstrap.sh` merges nothing else), and its harness states the
-  attribution lines in a reminder to the model instead. The rule is what makes
-  a session there use the generic trailer.
+  attribution lines in a reminder to the model instead, naming the model. One
+  line in `context/fragments/provider-claude-ephemeral.md` is what makes a
+  session there use the generic trailer.
 - **A Claude Code Projects thread** is told to open a pull request body with
   its own "Requested by" lines. Those are separate from this setting and are
   kept.
 
 So the setting makes the workstation default right without the model having to
-choose; it does not replace the rule. Where the two disagree, Claude Code lets
-an instruction in `CLAUDE.md` win over these lines, so they must be changed
-together.
+choose. A Codex profile carries no trailer rule at all: crediting Claude there
+would be wrong.
 
 ## Notifications: `inputNeededNotifEnabled`
 
