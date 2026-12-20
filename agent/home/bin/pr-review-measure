@@ -1,0 +1,180 @@
+#!/bin/sh
+# pr-review-measure — sort a pull request's lines for the pr-review-guide skill.
+#
+# Usage: pr-review-measure <number> [owner/repo]
+#
+# Reads the PR, its changed files and the base commit's tree over the GitHub
+# REST API (`gh api`, nothing else), and prints, per changed file, its kind,
+# any proof that it can be skipped, and the risk flags its path or added lines
+# raise. Every figure the guide prints comes from here, so the guide's numbers
+# are measured rather than added up in the head.
+#
+# A skip is printed only with its proof:
+#   identical      the file's blob SHA equals a blob at another path in the
+#                  base tree, or an earlier file in this PR: byte-identical,
+#                  because a git blob SHA is a hash of the bytes
+#   rename         renamed with no changed lines
+#   lock           a lock file, by exact file name
+#   generated      a generated banner in the first added lines of the patch
+#   binary         GitHub shows no patch and counts no lines
+# Flags are prompts to read, never verdicts: the skill reads the code.
+#
+# Output protocol (stdout), sections in this order:
+#   ===summary===   key<TAB>value lines
+#   ===by-kind===   kind<TAB>files<TAB>added<TAB>removed
+#   ===by-dir===    top-level dir<TAB>files<TAB>added<TAB>removed
+#   ===files===     path status added removed kind skip flags (TSV, header row)
+# Any GitHub failure exits non-zero with the reason on stderr and nothing on
+# stdout, so a refusal can never be read as an empty PR.
+
+set -u
+
+die() {
+  printf 'pr-review-measure: %s\n' "$*" >&2
+  exit 1
+}
+
+[ $# -ge 1 ] || die "usage: pr-review-measure <number> [owner/repo]"
+pr=$1
+case $pr in
+  '' | *[!0-9]*) die "PR number must be digits, got '$pr'" ;;
+esac
+
+repo=${2:-}
+if [ -z "$repo" ]; then
+  url=$(git remote get-url origin 2>/dev/null) \
+    || die "no owner/repo given and no origin remote here"
+  repo=$(printf '%s\n' "$url" | sed -E 's#^(git@github\.com:|https://github\.com/)##; s#\.git$##')
+  case $repo in
+    */*) ;;
+    *) die "cannot read owner/repo from origin '$url'" ;;
+  esac
+fi
+
+command -v gh >/dev/null 2>&1 || die "gh not on PATH"
+command -v jq >/dev/null 2>&1 || die "jq not on PATH"
+
+work=$(mktemp -d) || die "mktemp failed"
+trap 'rm -rf "$work"' EXIT INT TERM
+
+gh api "repos/$repo/pulls/$pr" >"$work/pull.json" 2>"$work/err" \
+  || die "reading $repo#$pr failed: $(head -c 300 "$work/err")"
+jq -e '.head.sha and .base.sha' "$work/pull.json" >/dev/null 2>&1 \
+  || die "reading $repo#$pr returned no head and base SHA"
+base_sha=$(jq -r '.base.sha' "$work/pull.json")
+
+# The files endpoint pages at 100 and stops at 3,000 files. --paginate can stop
+# after the first page without saying so, so the pages are walked by hand.
+page=1
+: >"$work/pages"
+while :; do
+  gh api "repos/$repo/pulls/$pr/files?per_page=100&page=$page" >"$work/page.json" 2>"$work/err" \
+    || die "reading the files of $repo#$pr (page $page) failed: $(head -c 300 "$work/err")"
+  n=$(jq 'if type == "array" then length else error("not a list") end' "$work/page.json" 2>/dev/null) \
+    || die "the files of $repo#$pr (page $page) are not a list"
+  cat "$work/page.json" >>"$work/pages"
+  if [ "$n" -lt 100 ] || [ "$page" -ge 30 ]; then break; fi
+  page=$((page + 1))
+done
+jq -s 'add // []' "$work/pages" >"$work/files.json"
+
+gh api "repos/$repo/git/trees/$base_sha?recursive=1" >"$work/tree.json" 2>"$work/err" \
+  || die "reading the base tree $base_sha failed: $(head -c 300 "$work/err")"
+jq -e '.tree | type == "array"' "$work/tree.json" >/dev/null 2>&1 \
+  || die "the base tree $base_sha has no entry list"
+
+jq -r -n \
+  --arg repo "$repo" \
+  --slurpfile pull "$work/pull.json" \
+  --slurpfile files "$work/files.json" \
+  --slurpfile tree "$work/tree.json" '
+  $pull[0] as $p
+  | ($files[0] | sort_by(.filename)) as $fs
+  | ([$tree[0].tree[] | select(.type == "blob") | {key: .sha, value: .path}]
+     | group_by(.key) | map({key: .[0].key, value: map(.value)}) | from_entries) as $base
+
+  | def base(path): path | split("/") | last;
+    def kind(path):
+      base(path) as $b
+      | if ($b | test("^(package-lock\\.json|npm-shrinkwrap\\.json|yarn\\.lock|pnpm-lock\\.yaml|bun\\.lockb?|go\\.sum|Cargo\\.lock|poetry\\.lock|uv\\.lock|Pipfile\\.lock|Gemfile\\.lock|composer\\.lock|packages\\.lock\\.json|\\.terraform\\.lock\\.hcl|flake\\.lock|mix\\.lock|pubspec\\.lock|Podfile\\.lock)$")) then "lock"
+        elif (path | test("(^|/)(tests?|__tests__|spec|testdata|fixtures?)/|_test\\.[a-z]+$|\\.(test|spec)\\.[a-z]+$|(^|/)test_[^/]*\\.py$")) then "tests"
+        elif ($b | test("\\.(md|mdx|rst|txt|adoc)$"; "i")) or (path | test("^docs?/")) then "docs"
+        elif ($b | test("\\.(css|scss|sass|less)$")) then "styles"
+        elif ($b | test("\\.(html?|tmpl|gohtml|jinja2?|j2|hbs|njk|erb|svelte|vue)$")) then "templates"
+        elif ($b | test("\\.(png|jpe?g|gif|webp|ico|pdf|zip|gz|tgz|woff2?|ttf|otf|eot|mp[34]|mov|wasm|jar|exe|dll|so|dylib)$"; "i")) then "binary"
+        elif ($b | test("\\.(json|ya?ml|toml|ini|cfg|conf|hcl|tfvars|xml|plist|properties|env\\.example)$")) or ($b | test("^\\.")) then "config"
+        else "code" end;
+
+    # Added lines of the patch, without the leading "+".
+    def added_lines: (.patch // "") | split("\n") | map(select(startswith("+") and (startswith("+++") | not)) | .[1:]);
+
+    def flags:
+      .filename as $f
+      | (added_lines | join("\n")) as $add
+      | [ (if $f | test("(^|/)\\.github/workflows/|(^|/)\\.gitlab-ci|Jenkinsfile|(^|/)\\.circleci/|azure-pipelines|cloudbuild\\.ya?ml$") then "ci" else empty end),
+          (if $f | test("\\.(tf|tfvars)$|(^|/)terraform/") then "iac" else empty end),
+          (if $f | test("iam|polic(y|ies)|rbac|role|permission|acl"; "i") then "access" else empty end),
+          (if $f | test("auth|login|session|token|oauth|jwt|csrf"; "i") then "auth" else empty end),
+          (if $f | test("secret|credential|\\.env($|\\.)|password|private[-_]?key|\\.pem$"; "i") then "secrets" else empty end),
+          (if $f | test("deploy|release|Dockerfile|docker-compose|compose\\.ya?ml$|(^|/)(k8s|helm|charts)/|\\.service$"; "i") then "deploy" else empty end),
+          (if $f | test("migrat|schema|\\.sql$"; "i") then "data" else empty end),
+          (if base($f) | test("^(package\\.json|go\\.mod|requirements[^/]*\\.txt|pyproject\\.toml|Pipfile|Cargo\\.toml|Gemfile|composer\\.json|pom\\.xml|build\\.gradle(\\.kts)?|[^/]*\\.csproj|mix\\.exs|pubspec\\.yaml|flake\\.nix)$") then "deps" else empty end),
+          (if $f | test("csp|cors|header|middleware|sanitiz|escape"; "i") then "input" else empty end),
+          (if $add | test("shellcheck disable|eslint-disable|@ts-(ignore|expect-error|nocheck)|nolint|# *noqa|# *type: *ignore|tflint-ignore|checkov:skip|nosec|NOSONAR|#\\[allow\\(|rubocop:disable|@SuppressWarnings|pragma: no cover|gitleaks:allow|nosemgrep") then "suppress" else empty end),
+          (if .status == "removed" then "deleted" else empty end),
+          (if (.patch == null) and ((.additions + .deletions) > 0) then "no-patch" else empty end)
+        ] | join(",");
+
+    def banner:
+      added_lines | .[0:12] | map(select(test("GENERATED|Code generated .* DO NOT EDIT|@generated|auto-?generated|do not edit by hand|DO NOT EDIT"; "i"))) | first // null;
+
+  # First pass: kinds, base-tree proofs and flags, one row per file.
+    [ $fs[] as $f
+      | ($f | kind(.filename)) as $k
+      | (($base[$f.sha] // []) | map(select(. != $f.filename))) as $same
+      | ($f | banner) as $ban
+      | { path: $f.filename, status: $f.status, added: $f.additions, removed: $f.deletions,
+          sha: $f.sha, kind: $k, flags: ($f | flags),
+          skip: (if $f.status == "removed" then ""
+                 elif $f.status == "renamed" and $f.changes == 0 then "rename: from \($f.previous_filename), no line changed"
+                 elif ($same | length) > 0 then "identical: same blob as \($same[0]) at base"
+                 elif $k == "lock" then "lock: \(base($f.filename)) is written by its package manager"
+                 elif $ban != null then "generated: banner \"\($ban | gsub("\t"; " ") | .[0:70])\""
+                 elif $f.patch == null and $f.additions == 0 and $f.deletions == 0 and $f.status != "renamed" then "binary: no patch, no lines"
+                 else "" end) } ]
+  # Second pass: a file identical to an earlier file in this PR.
+  | reduce .[] as $r ({rows: [], seen: {}};
+      if $r.skip == "" and $r.status != "removed" and (.seen[$r.sha] // null) != null
+      then .rows += [$r + {skip: "identical: same blob as \(.seen[$r.sha]) in this PR"}]
+      else .rows += [$r] | (if $r.status != "removed" then .seen[$r.sha] //= $r.path else . end) end)
+  | .rows as $rows
+
+  | def sums(rows): {files: (rows | length), added: (rows | map(.added) | add // 0), removed: (rows | map(.removed) | add // 0)};
+    def group(f): $rows | group_by(f) | map({key: (.[0] | f), value: sums(.)}) | sort_by(-.value.added);
+
+    sums($rows) as $all
+  | sums($rows | map(select(.skip != ""))) as $skip
+  | sums($rows | map(select(.skip == ""))) as $rest
+
+  | "===summary===",
+    "pr\t\($repo)#\($p.number)",
+    "title\t\($p.title | gsub("[\t\n]"; " "))",
+    "state\t\($p.state)\(if $p.merged then " (merged)" elif $p.draft then " (draft)" else "" end)",
+    "head\t\($p.head.sha)",
+    "base\t\($p.base.sha) (\($p.base.ref))",
+    "files\t\($all.files) (pull says \($p.changed_files))",
+    "added\t\($all.added) (pull says \($p.additions))",
+    "removed\t\($all.removed) (pull says \($p.deletions))",
+    "totals-match\t\(if $all.files == $p.changed_files and $all.added == $p.additions and $all.removed == $p.deletions then "yes" else "NO" end)",
+    "skip-proven\t\($skip.files) files, \($skip.added) added, \($skip.removed) removed",
+    "remainder\t\($rest.files) files, \($rest.added) added, \($rest.removed) removed",
+    "base-tree-truncated\t\($tree[0].truncated // false)",
+    "files-capped\t\(if ($fs | length) >= 3000 then "yes: GitHub lists at most 3,000 files" else "no" end)",
+    "===by-kind===",
+    (group(.kind)[] | "\(.key)\t\(.value.files)\t\(.value.added)\t\(.value.removed)"),
+    "===by-dir===",
+    (group(.path | if test("/") then split("/")[0] + "/" else "." end)[] | "\(.key)\t\(.value.files)\t\(.value.added)\t\(.value.removed)"),
+    "===files===",
+    "path\tstatus\tadded\tremoved\tkind\tskip\tflags",
+    ($rows | sort_by(-.added, .path)[] | "\(.path)\t\(.status)\t\(.added)\t\(.removed)\t\(.kind)\t\(.skip)\t\(.flags)")
+' || die "could not process the API responses"

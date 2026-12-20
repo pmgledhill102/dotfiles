@@ -1280,8 +1280,11 @@ CURRENT_STEP=toolkit.skills
 # listing, so those files are named in SKILL_FILES as <skill>/<file> and
 # fetched into the same directory. Keep it a named list: like SKILLS, it is
 # the review point for what reaches every sandbox.
+#
+# pr-review-guide writes a reading guide for one large pull request (#834).
+# Its figures come from pr-review-measure, named in BIN_SCRIPTS below.
 
-SKILLS="promote-journal-inbox bundle-issues env-conformance sandbox-docker gcp-sandbox"
+SKILLS="promote-journal-inbox bundle-issues env-conformance sandbox-docker gcp-sandbox pr-review-guide"
 SKILL_FILES="gcp-sandbox/cloud-build.md gcp-sandbox/cloud-run.md gcp-sandbox/monitoring.md"
 COMPOSED_SKILLS="retrospective start-session end-session"
 
@@ -1318,7 +1321,8 @@ RULES="shell-scripts terraform decision-records"
 # env-conformance is start-session's too: its gather runs the fast subset, and
 # reads the matrix from ../conformance/ beside it, installed just below.
 # env-conformance-stamp is the env-conformance skill's, for its scheduled mode.
-BIN_SCRIPTS="start-session-gather-state start-session-claude-drift session-repo-resolve end-session-gather-state end-session-squash-merged session-cache-verdict env-conformance env-conformance-stamp toolchain-start"
+# pr-review-measure is pr-review-guide's: every figure its page prints.
+BIN_SCRIPTS="start-session-gather-state start-session-claude-drift session-repo-resolve end-session-gather-state end-session-squash-merged session-cache-verdict env-conformance env-conformance-stamp toolchain-start pr-review-measure"
 
 # Defensive: the credential-helper section above already creates this, but the
 # dependency is invisible from here and a reordering would break it silently.
