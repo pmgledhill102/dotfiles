@@ -498,7 +498,7 @@ Deferred until after the migration, recorded so the discussion has a home:
 GitHub bills every hosted job in whole minutes, so a check that takes ten
 seconds in a job of its own costs a minute. A template that writes one job
 per check bills each repo built from it several times its real CI time, and
-every new repo adds another. Four rules, which the `setup-*` templates
+every new repo adds another. Five rules, which the `setup-*` templates
 follow:
 
 **Fold sub-minute checks into one job, with one named step per check.**
@@ -517,6 +517,13 @@ read the first red step, not the last. A check earns a job of its own only when 
 
 A short check that shares setup with a long one rides along in the long
 one's job, where it costs seconds rather than a minute.
+
+**Every job sets `timeout-minutes`.** GitHub's default is 360 minutes, so
+a job that hangs, on a network call or a test waiting on a server that
+never starts, bills six hours before it is cancelled. One such job billed
+361 minutes in a week in which no other job billed more than 62. Set about
+twice the job's usual time, and at least 5. A job that can run on the
+Cloud Run runners keeps it at 45 or less, the limit their runbook sets.
 
 **Cancel superseded PR runs, never `main` runs.** Every check workflow
 carries:
@@ -546,7 +553,8 @@ that every other job feeds:
     name: Gate
     needs: [build, test]
     if: ${{ !cancelled() }}
-    runs-on: ubuntu-slim
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 5
     steps:
       - if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
         run: exit 1
@@ -616,14 +624,23 @@ finished on 2026-11-06. Apply the rules in order. The first match wins.
    `RUNNER`.
 2. **Job needs a Docker daemon or `sudo`, and no native route exists:**
    `ubuntu-latest`.
-3. **Median under 60 s on hosted, or a gate job that only reads `needs`:**
-   `ubuntu-slim`, if the job then passes the speed test on slim and bills
-   less than it did on hosted. Otherwise treat it as rule 4. A job's time on
-   slim must be measured on slim: slim has one vCPU, so a hosted median under
-   60 s qualifies a job to be tried there, not to be moved. A 45 s scanner job
-   took 184 s on slim, because its install ran 101 s against 13 s and the scan
-   itself ran 2.75× slower, and it billed 4 minutes against 1.
-4. **Anything longer, in a private repository:**
+3. **Short jobs, in a private repository:** fold them first (the owner's
+   decision of 2026-12-21, replacing a 60 s threshold for `ubuntu-slim`). A check under
+   about a minute rides in the job beside it, as
+   [Job shape and when checks run](#job-shape-and-when-checks-run) says, and
+   a `needs:` chain of short jobs becomes one job. What is still short after
+   that, gate jobs included, takes rule 4 like any other job. Do not send it
+   to `ubuntu-slim`: slim bills a whole minute of plan time on a private
+   repository, as `ubuntu-latest` does, while a Cloud Run job costs only its
+   instance seconds, start-up included.
+   The cost is start-up. A Cloud Run job waits about 32 s median (53 s at
+   p90) from creation to running, against 3 s on slim and 7 s on
+   `ubuntu-latest`, so checks that run side by side finish about 25 s later,
+   and a chain pays the wait at every link. That is why folding comes first.
+   `ubuntu-slim` remains for public repositories, where rule 1 keeps every
+   job on hosted, and for a job that must start within seconds, with a
+   comment on `runs-on` saying why.
+4. **Every other job in a private repository:**
    `${{ vars.RUNNER || 'ubuntu-latest' }}`, provided it passes the speed
    test.
 5. **Fails the speed test:** fix the cause, or leave it on `ubuntu-latest`.
@@ -779,7 +796,8 @@ fails on a skip the classification did not intend:
 ```yaml
 jobs:
   changes:
-    runs-on: ubuntu-slim
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 5
     outputs:
       text_only: ${{ steps.classify.outputs.text_only }}
     steps:
@@ -799,7 +817,8 @@ jobs:
     name: Gate
     needs: [changes, test]
     if: ${{ !cancelled() }}
-    runs-on: ubuntu-slim
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 5
     steps:
       - if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
         run: exit 1

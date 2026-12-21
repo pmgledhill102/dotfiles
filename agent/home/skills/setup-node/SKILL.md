@@ -112,6 +112,7 @@ jobs:
   lint:
     name: Lint
     runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@<full-sha> # <version>
       - uses: actions/setup-node@<full-sha> # <version>

@@ -102,6 +102,7 @@ jobs:
   lint:
     name: PHP Lint
     runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@<full-sha> # <version>
       - uses: shivammathur/setup-php@<full-sha> # <version>

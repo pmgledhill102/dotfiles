@@ -160,6 +160,7 @@ jobs:
   lint:
     name: Terraform Lint
     runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 15
     env:
       CHECKOV_VERSION: <checkov version>
     steps:

@@ -77,6 +77,7 @@ jobs:
   shellcheck:
     name: ShellCheck
     runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@<full-sha> # <version>
       - uses: ludeeus/action-shellcheck@<full-sha> # <version>

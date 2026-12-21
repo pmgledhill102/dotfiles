@@ -87,6 +87,7 @@ jobs:
   lint:
     name: Ruby Lint
     runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@<full-sha> # <version>
       - uses: ruby/setup-ruby@<full-sha> # <version>

@@ -80,6 +80,7 @@ Create or update the CI workflow to include a markdown lint job that only runs w
   markdown-lint:
     name: Markdown Lint
     runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 15
     if: >-
       github.event_name != 'pull_request' ||
       github.event.pull_request.head.repo.full_name == github.repository

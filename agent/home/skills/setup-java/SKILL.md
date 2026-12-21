@@ -141,6 +141,7 @@ jobs:
     name: Spotless & Lint
     if: ${{ github.event_name != 'schedule' }}
     runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@<full-sha> # <version>
       - uses: actions/setup-java@<full-sha> # <version>
@@ -156,6 +157,7 @@ jobs:
   dependency-check:
     name: OWASP Dependency Check
     runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 15
     env:
       DEPENDENCY_CHECK_VERSION: <dependency-check version, no leading v>
       DEPENDENCY_CHECK_SHA256: <sha256 of dependency-check-<version>-release.zip>

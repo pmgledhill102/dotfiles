@@ -123,6 +123,7 @@ jobs:
   lint:
     name: Rust Lint
     runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 15
     env:
       CARGO_DENY_VERSION: <cargo-deny version, no leading v>
       CARGO_DENY_SHA256: <sha256 of cargo-deny-<version>-x86_64-unknown-linux-musl.tar.gz>

@@ -271,6 +271,7 @@ jobs:
   checks:
     name: Checks
     runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 15
     permissions:
       contents: read
       pull-requests: read
@@ -372,6 +373,7 @@ jobs:
   history:
     name: Gitleaks history
     runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@<full-sha> # <version>
         with:
@@ -505,7 +507,8 @@ permissions:
 jobs:
   evaluate:
     if: github.event.pull_request.user.login == 'dependabot[bot]' && github.repository == '<owner>/<repo>'
-    runs-on: ubuntu-slim
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 5
     outputs:
       eligible: ${{ steps.decide.outputs.eligible }}
     steps:
@@ -582,7 +585,8 @@ jobs:
   merge:
     needs: evaluate
     if: needs.evaluate.outputs.eligible == 'true' && github.actor == 'dependabot[bot]'
-    runs-on: ubuntu-slim
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 5
     # GITHUB_TOKEN gets nothing; id-token: write lets this job ask the broker.
     permissions:
       id-token: write
@@ -682,6 +686,8 @@ The standard ruleset requires branches to be up to date before merging, so every
 # pull_request workflows, so the required checks would never run on the
 # updated head and auto-merge would stall. A refused token fails the run
 # rather than falling back.
+# On the Cloud Run runners the token request goes through the runner's
+# egress proxy, so the broker's host must be on that image's allowlist.
 #
 # pull_request_target, not pull_request: the broker's trust policy accepts
 # only main's copy of this file, and on pull_request the run is the PR's own
@@ -714,7 +720,8 @@ jobs:
     name: Update armed PRs behind main
     # A fork's branch is its author's to update, so a fork PR is skipped.
     if: github.event_name != 'pull_request_target' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ubuntu-slim
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 5
     # GITHUB_TOKEN gets nothing; id-token: write lets the job ask the broker.
     permissions:
       id-token: write

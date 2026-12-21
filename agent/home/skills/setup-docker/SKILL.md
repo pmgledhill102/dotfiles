@@ -70,6 +70,7 @@ jobs:
   lint:
     name: Docker Lint
     runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 15
     env:
       HADOLINT_VERSION: <the hadolint hook's rev, no leading v>
       HADOLINT_SHA256: <sha256 of hadolint-linux-x86_64>
