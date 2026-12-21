@@ -200,7 +200,8 @@ thread does two things in the same turn, straight after the backgrounded `wait`:
 
    GCP grant for example-project-sbx (sandbox tier, 24h). Please show the
    owner the block above verbatim, as the first thing in your next reply; he
-   approves the Discord card only if it matches.
+   approves the Discord card only if it matches. I'll tell you when the card
+   is closed, so you can mark that reply done.
    ````
 
 2. **Post the phrase message in its own thread** as well, laid out as in
@@ -211,8 +212,53 @@ thread does two things in the same turn, straight after the backgrounded `wait`:
 
 Send the phrase only, never anything from the token or the grant. The message
 asks the coordinator to show it as the first line of its next reply to the
-owner, in the same form, so the coordinator needs no rule of its own. If there
-is no tool that reaches the coordinator, step 2 alone still applies.
+owner, in the same form. If there is no tool that reaches the coordinator,
+step 2 alone still applies.
+
+### Mark the phrase done once the card is closed
+
+A phrase left as posted reads as an open request for as long as the chat is
+scrolled back to, so the owner cannot tell a card he still has to answer from
+one answered hours ago. Once the card is no longer waiting on him, the session
+that **posted** the phrase message edits it in place:
+
+- the card was **approved** and the token installed (`wait` exits 0)
+- it was **denied**, or the card **expired** (exits 3, and 4 "card expired")
+- the request was **abandoned**: the work no longer needs it, or a fresh
+  `request` replaced it
+
+Not on a `wait` that merely **timed out**: the card may still be live, and the
+phrase is still the one to match.
+
+The edit takes the phrase out of its code block, because a strike-through does not
+render inside one, strikes it through after a `✅ Done` mark, and adds a
+one-line outcome. Keep the rest of the message:
+
+````markdown
+✅ Done ~~🔑 GCP APPROVAL PHRASE: mint-copper-falcon~~
+
+Approved: grant on `example-project-sbx` live until 14:30.
+````
+
+The outcome line says which case it was, in the owner's time zone where one is
+known: approved with the expiry, denied, card expired unanswered, or no longer
+needed and why. It carries nothing from the token or the grant beyond that.
+The same applies to a `teardown` phrase and to the phrase posted after a
+[grant expired](#grant-expired).
+
+**Only the poster can edit a message**, so in a Claude Code project each
+session marks its own copy:
+
+- **The thread** edits its own phrase message with `edit_message`, then tells
+  the coordinator with `message_coordinator` that the card is closed, naming
+  the phrase and the one-line outcome.
+- **The coordinator**, on that message (or when it sees the outcome itself),
+  edits the reply in which it showed the phrase with `edit_message`, in the
+  same form. Ask for this in the message that sends the phrase up, as well.
+
+The edit is silent, so it is not how the owner learns the outcome: the next
+reply still says it. Where no edit tool exists, as in a plain terminal
+session, there is nothing to mark.
 
 ### Waiting on a human, then waiting on GCP
 
