@@ -5,8 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 {{- /* Source of ~/.config/dotfiles/guide/shortcuts.html. The sections and
        rows come from .chezmoidata/guide.yaml, which the Markdown guide and
-       the search index read too. The default profile comes from this
-       machine's machine_type. */}}
+       the search index read too. A personal machine gets every row, with a
+       switch to preview the work view; a work machine gets only its own rows
+       and no switch, so a personal-only command it does not have never shows. */}}
+{{- $work := eq .machine_type "work" }}
 <title>Mac Shortcut Manual</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -160,10 +162,12 @@ a { color: var(--accent); }
 
 <div class="bar gutter">
   <div class="wrap">
+{{- if not $work }}
     <div class="seg" role="group" aria-label="Machine profile">
       <button type="button" id="p-personal" data-profile="personal" aria-pressed="true">Personal</button>
       <button type="button" id="p-work" data-profile="work" aria-pressed="false">Work</button>
     </div>
+{{- end }}
     <div class="filter"><input id="q" type="search" placeholder="Filter: git, split, copy…" aria-label="Filter shortcuts"></div>
     <div class="progress" id="progress" aria-live="polite"></div>
   </div>
@@ -184,11 +188,13 @@ a { color: var(--accent); }
 {{- end }}
       <div class="rows">
 {{- range $s.rows }}
+{{-   if not (and $work (eq (get . "only") "personal")) }}
 {{-   $keys := get . "keys_html" }}
 {{-   if not $keys }}{{ $keys = includeTemplate "guide-md-to-html" .keys }}{{ end }}
 {{-   $long := get . "long" }}
 {{-   if not $long }}{{ $long = includeTemplate "guide-md-to-html" .text }}{{ end }}
         <div class="row" data-id="{{ .id }}"{{ with get . "only" }} data-only="{{ . }}"{{ end }}><div class="keys">{{ $keys }}</div><div class="what">{{ if get . "daily" }}<span class="daily">Daily</span>{{ end }}<b>{{ .title }}</b>{{ if get . "long_work" }}<span data-only="personal">{{ $long }}</span><span data-only="work">{{ .long_work }}</span>{{ else }}<span>{{ $long }}</span>{{ end }}</div><div class="tick"></div></div>
+{{-   end }}
 {{- end }}
       </div>
 {{- with get $s "more_html" }}
@@ -225,7 +231,7 @@ a { color: var(--accent); }
 
 <script>
 (function () {
-  var DEFAULT_PROFILE = {{ if eq .machine_type "work" }}"work"{{ else }}"personal"{{ end }};
+  var DEFAULT_PROFILE = {{ if $work }}"work"{{ else }}"personal"{{ end }};
   var KEY_DONE = "mac-manual-done", KEY_PROFILE = "mac-manual-profile";
   function load(k, d) { try { var v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }
   function save(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
@@ -248,7 +254,9 @@ a { color: var(--accent); }
     row.querySelector(".tick").appendChild(box);
   });
 
-  var profile = location.hash === "#work" ? "work" : location.hash === "#personal" ? "personal" : load(KEY_PROFILE, DEFAULT_PROFILE);
+  // A work machine has no switch and no personal rows: a profile saved from an
+  // earlier copy of this page, or a #personal link, must not hide its rows.
+  var profile = DEFAULT_PROFILE === "work" ? "work" : location.hash === "#work" ? "work" : location.hash === "#personal" ? "personal" : load(KEY_PROFILE, DEFAULT_PROFILE);
   var buttons = document.querySelectorAll(".seg button");
   var q = document.getElementById("q");
 
@@ -282,7 +290,7 @@ a { color: var(--accent); }
     });
   });
   window.addEventListener("hashchange", function () {
-    if (location.hash === "#work" || location.hash === "#personal") { profile = location.hash.slice(1); update(); }
+    if (DEFAULT_PROFILE !== "work" && (location.hash === "#work" || location.hash === "#personal")) { profile = location.hash.slice(1); update(); }
   });
   q.addEventListener("input", update);
   update();

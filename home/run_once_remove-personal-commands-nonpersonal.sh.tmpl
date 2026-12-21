@@ -1,0 +1,38 @@
+{{- $machineType := "personal" -}}
+{{- if hasKey . "machine_type" -}}
+{{-   $machineType = .machine_type -}}
+{{- end -}}
+#!/bin/sh
+# One-time cleanup: remove the personal-only commands from a machine that is
+# not personal.
+#
+# They are personal-only in .chezmoiignore, but ignoring a target never deletes
+# a copy an earlier apply wrote, and .chezmoiremove skips ignored targets. A
+# copy left behind is still sourced by .zshrc, listed by dot, completed, and
+# offered to ai, so it is removed here. Keep the list in step with the
+# personal-only block of .chezmoiignore. Idempotent: each removal is guarded on
+# the file existing.
+
+set -eu
+
+MACHINE_TYPE="{{ $machineType }}"
+if [ "$MACHINE_TYPE" = "personal" ]; then
+  exit 0
+fi
+
+for rel in \
+  .config/zsh/functions/ai.zsh \
+  .config/zsh/functions/cq.zsh \
+  .config/zsh/functions/gcx.zsh \
+  .config/zsh/functions/wtf.zsh \
+  .config/zsh/dot/claude.zsh \
+  .config/zsh/dot/xcode.zsh \
+  .local/bin/ci-vm-build \
+  .local/bin/ci-vm-destroy \
+  .local/bin/ci-vm-down \
+  .local/bin/ci-vm-up; do
+  if [ -f "$HOME/$rel" ]; then
+    rm "$HOME/$rel"
+    echo "  removed ~/$rel (personal machines only)"
+  fi
+done

@@ -74,6 +74,8 @@ compile-lesskey.sh
 # triggers (personal vs work machines) and only one of them was real.
 run_once_remove-claude-config-nonpersonal.sh
 remove-claude-config-nonpersonal.sh
+run_once_remove-personal-commands-nonpersonal.sh
+remove-personal-commands-nonpersonal.sh
 run_onchange_install-ubuntu-packages.sh
 install-ubuntu-packages.sh
 run_once_configure-wsl.sh
@@ -155,11 +157,22 @@ configure-wsl.sh
 .config/ubuntu_pkglist
 {{- end }}
 
-# ai and wtf call Claude Code on the subscription login: personal machines
-# only. They deploy together, because wtf reaches Claude through ai.zsh.
+# Personal-only commands. cq, ai and wtf call Claude Code on the subscription
+# login (ai and wtf deploy together: wtf reaches Claude through ai.zsh); gcx
+# fronts the GCP credential broker; dot claude sets up Claude Code's MCP
+# servers; dot xcode and the ci-vm scripts are for personal app and CI work.
+# A guide row marked `only: personal` names one of these, and
+# scripts/test-dot-guide.sh checks the two agree. Ignoring a file does not
+# delete a copy an earlier apply left behind, and .chezmoiremove skips ignored
+# targets, so run_once_remove-personal-commands-nonpersonal.sh removes those.
 {{- if ne $machineType "personal" }}
 .config/zsh/functions/ai.zsh
+.config/zsh/functions/cq.zsh
+.config/zsh/functions/gcx.zsh
 .config/zsh/functions/wtf.zsh
+.config/zsh/dot/claude.zsh
+.config/zsh/dot/xcode.zsh
+.local/bin/ci-vm-*
 {{- end }}
 
 # cship install script is macOS personal only
