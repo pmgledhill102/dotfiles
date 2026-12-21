@@ -159,14 +159,16 @@ configure-wsl.sh
 
 # Personal-only commands. cq, ai and wtf call Claude Code on the subscription
 # login (ai and wtf deploy together: wtf reaches Claude through ai.zsh); gcx
-# fronts the GCP credential broker; dot claude sets up Claude Code's MCP
-# servers; dot xcode and the ci-vm scripts are for personal app and CI work.
+# fronts the GCP credential broker and awx is its AWS counterpart; dot claude
+# sets up Claude Code's MCP servers; dot xcode and the ci-vm scripts are for
+# personal app and CI work.
 # A guide row marked `only: personal` names one of these, and
 # scripts/test-dot-guide.sh checks the two agree. Ignoring a file does not
 # delete a copy an earlier apply left behind, and .chezmoiremove skips ignored
 # targets, so run_once_remove-personal-commands-nonpersonal.sh removes those.
 {{- if ne $machineType "personal" }}
 .config/zsh/functions/ai.zsh
+.config/zsh/functions/awx.zsh
 .config/zsh/functions/cq.zsh
 .config/zsh/functions/gcx.zsh
 .config/zsh/functions/wtf.zsh

@@ -492,9 +492,9 @@ guide:
     - id: awx
       keys: '`awx`'
       keys_html: <code>awx</code>
+      only: personal
       title: AWS access, as a help file for now
       text: The AWS commands to run today, under gcx's verbs. awx account lists your profiles
-      text_work: The AWS commands to run today, one page each. awx account lists your profiles
       long: '<code>awx everyday</code>, <code>awx sandbox</code>, <code>awx admin</code> and the rest each print the AWS CLI commands to run by hand. It runs nothing itself.'
     - id: dot-up
       keys: '`dot up`'
