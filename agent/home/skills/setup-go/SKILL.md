@@ -121,6 +121,11 @@ jobs:
           go-version-file: go.mod
       - name: golangci-lint
         uses: golangci/golangci-lint-action@<full-sha> # <version>
+        with:
+          version: v2.14.0
+          # The Cloud Run runner image carries this version on PATH, so a
+          # job there skips the download; hosted runners fetch the binary.
+          install-mode: ${{ vars.RUNNER && 'none' || 'binary' }}
       # Switches the job to the newest toolchain for govulncheck; see below.
       - name: Set up Go stable
         if: ${{ !cancelled() }}
@@ -131,7 +136,9 @@ jobs:
       - name: Govulncheck
         if: ${{ !cancelled() }}
         run: |
-          go install golang.org/x/vuln/cmd/govulncheck@latest
+          # The Cloud Run runner image carries govulncheck, rebuilt weekly;
+          # elsewhere it is built from source, which takes most of the step.
+          command -v govulncheck >/dev/null || go install golang.org/x/vuln/cmd/govulncheck@latest
           govulncheck ./...
 ```
 
@@ -146,7 +153,7 @@ floor it reports every stdlib fix released since that version, which is a large
 count of findings that the module cannot act on, so it gets `go-version:
 stable`.
 
-Don't duplicate if Go lint jobs already exist. Look up latest action versions.
+Don't duplicate if Go lint jobs already exist. Look up latest action versions. Keep `version:` at the `golangci-lint` pin in `home/standards/tools.json`: the runner image installs that version, and with `install-mode: none` the action runs whatever is on PATH.
 
 ### 5. govulncheck (local)
 
