@@ -12,6 +12,14 @@ export ZSH=$HOME/.oh-my-zsh
 # shellcheck source=/dev/null
 [ -f "$HOME/.config/shell/env.sh" ] && . "$HOME/.config/shell/env.sh"
 
+# brew shellenv exports FPATH, and a zsh started with FPATH in its environment
+# takes it in place of its own built-in function path. Homebrew's zsh keeps its
+# functions under a versioned Cellar folder, so after `brew upgrade zsh` every
+# zsh started from an older shell looks in a folder that is gone and cannot
+# find compinit, add-zsh-hook or is-at-least. Keep fpath, stop exporting it:
+# each zsh then builds its own path, and env.sh adds Homebrew's site-functions.
+typeset +x FPATH
+
 # Set name of the theme to load --- if set to "random", it will
 # load a random theme each time oh-my-zsh is loaded, in which case,
 # to know which specific one was loaded, run: echo $RANDOM_THEME
