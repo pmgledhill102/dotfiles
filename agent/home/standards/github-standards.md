@@ -377,6 +377,10 @@ token. No secret is stored, in either store, and nothing expires or rotates.
   code.** On `pull_request` the run's workflow ref is the PR's own merge ref,
   which the policy refuses; on `pull_request_target` it is main's copy. That
   copy holds a write token, so it reads the PR only through the API.
+  GitHub blocks that trigger in **public** repositories by default, so a
+  public repo in the tier carries two Actions policies allowing it for these
+  two files alone, the Dependabot one for `dependabot[bot]` only
+  ([GitHub's note](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target#default-policy-for-pull_request_target); `/setup-common` 8d has the settings).
 - **The exchange is a short `curl` step, not a third-party action.** The job
   asks GitHub for an OIDC token with the broker's host as its audience, then
   posts it to the broker's `/sts/exchange` with the owner as `scope` and the
