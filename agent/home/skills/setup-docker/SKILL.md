@@ -66,6 +66,9 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+permissions:
+  contents: read
+
 jobs:
   lint:
     name: Docker Lint
@@ -76,6 +79,8 @@ jobs:
       HADOLINT_SHA256: <sha256 of hadolint-linux-x86_64>
     steps:
       - uses: actions/checkout@<full-sha> # <version>
+        with:
+          persist-credentials: false
       - name: Hadolint
         run: |
           bin="$RUNNER_TEMP/hadolint"

@@ -164,7 +164,9 @@ Create `cspell.json` in the project root (if it doesn't already exist). If one e
     "trivy",
     "tseslint",
     "typecheck",
-    "worktree"
+    "worktree",
+    "zizmor",
+    "zizmorcore"
   ],
   "dictionaries": ["en_GB", "softwareTerms", "companies", "misc"]
 }
@@ -201,26 +203,30 @@ Add an actionlint pre-commit hook to `.pre-commit-config.yaml`:
 
 Use the `rev:` shown, not the latest tag. It is the estate pin from agentic-coding-config's `cloud/precommit-warm.yaml`, which the cloud bootstrap pre-builds, so a new repo's first commit in a sandbox needs no hook build. Bumps go through that file. Use `actionlint-system` rather than `actionlint`, for the same reason as `gitleaks-system`: the plain id compiles from source, and the binary is already installed in both environments.
 
-### 5. semgrep (static analysis)
+### 5. zizmor (GitHub Actions security)
 
-Add a semgrep pre-commit hook to `.pre-commit-config.yaml`, as a `repo: local` system hook:
+Add a zizmor pre-commit hook to `.pre-commit-config.yaml`, as a `repo: local` system hook:
 
 ```yaml
   - repo: local
     hooks:
-      - id: semgrep
-        name: semgrep
+      - id: zizmor
+        name: zizmor
         language: system
-        entry: semgrep scan --config auto --error
+        entry: zizmor --offline --no-progress --min-severity low .
+        files: ^(\.github/|\.pre-commit-config\.yaml$|(.*/)?action\.ya?ml$)
         pass_filenames: false
 ```
 
-Use the system binary, never the upstream `repo: https://github.com/semgrep/semgrep` hook. That hook is `language: python`, so pre-commit clones the whole semgrep monorepo and builds a venv in it, about 1.1 GB and 200 s per container. A cloud bootstrap warms every hook in every cloned repo's config, so each session on the repo pays that before its first prompt. The binary is already installed in both environments: the cloud bootstrap installs it, and on a workstation it comes from the Brewfile. With no `semgrep` on PATH the hook fails with "Executable `semgrep` not found", which is loud rather than a silent pass.
+zizmor audits workflows, local actions, `dependabot.yml` and the pre-commit config for what actionlint does not look at: unpinned actions, missing `permissions:`, script injection, dangerous triggers, credentials left behind by checkout, and a missing Dependabot cooldown. It says nothing about application code. That is the language skills' job: gosec in golangci-lint for Go, bandit's rules for Python, and so on.
 
-The `--config auto` flag uses Semgrep's curated rulesets appropriate for the languages detected in the repo. The other two lines matter:
+- `--offline`: some audits call the GitHub API. The hook must not need a network or a token, so it runs without them, and the CI step (step 7) runs the full set.
+- `--min-severity low` drops only the informational findings. zizmor exits non-zero on anything left, so no extra flag is needed to make it fail.
+- `pass_filenames: false`, with `.` as the input: the audits need the whole repository's configuration, not just the staged files. `files:` is what stops the hook running on a commit that touches none of its inputs, and zizmor treats a repository with nothing to audit as an error.
 
-- `--error` — semgrep exits 0 on findings by default, so without it the hook always passes and the gate is decorative.
-- `pass_filenames: false` — pre-commit hands hooks explicit filenames, and giving semgrep explicit paths makes it bypass its own default excludes (notably `*_test.go`), reporting findings CI never sees. Scanning the repo instead keeps hook and CI seeing the same thing.
+Use the system binary, as with gitleaks and actionlint: the cloud bootstrap and the workstation Brewfile both install it. With no `zizmor` on PATH the hook fails with "Executable `zizmor` not found", which is loud rather than a silent pass.
+
+**Fix a finding rather than suppressing it.** Where the flagged shape is deliberate, suppress that one line with `# zizmor: ignore[<audit>] -- <reason>`; the two workflows in step 8 show it. Repo-wide settings go in `.github/zizmor.yml`, which the hook and CI both read. Do not add that file unless a rule needs it.
 
 ### 6. .gitignore
 
@@ -248,7 +254,7 @@ Read any existing `.gitignore` first and only add lines that are missing.
 
 ### 7. GitHub Actions workflows
 
-Create or update CI workflows. Every check here takes seconds, so they run as named steps of **one `Checks` job** rather than a job each: GitHub bills every job in whole minutes, so a job per check bills several minutes for one minute's work. The standard's [Job shape and when checks run](../../standards/github-standards.md#job-shape-and-when-checks-run) carries the rules this file follows. Gitleaks, cspell and semgrep scan all files, and actionlint is cheap enough to run on every PR, so nothing in the job is path-filtered and `Checks` can be the repo's one required context.
+Create or update CI workflows. Every check here takes seconds, so they run as named steps of **one `Checks` job** rather than a job each: GitHub bills every job in whole minutes, so a job per check bills several minutes for one minute's work. The standard's [Job shape and when checks run](../../standards/github-standards.md#job-shape-and-when-checks-run) carries the rules this file follows. Gitleaks and cspell scan all files, and actionlint and zizmor are cheap enough to run on every PR, so nothing in the job is path-filtered and `Checks` can be the repo's one required context.
 
 Add to `.github/workflows/ci.yml` (or create if needed). The trigger below is part of the snippet, not a placeholder. Three things about it are load-bearing:
 
@@ -278,30 +284,13 @@ jobs:
     env:
       ACTIONLINT_VERSION: <actionlint version, no leading v>
       ACTIONLINT_SHA256: <sha256 of actionlint_<version>_linux_amd64.tar.gz>
-      SEMGREP_VERSION: <semgrep version>
+      ZIZMOR_VERSION: <zizmor version, no leading v>
+      ZIZMOR_SHA256: <sha256 of zizmor-x86_64-unknown-linux-gnu.tar.gz>
     steps:
       - uses: actions/checkout@<full-sha> # <version>
         with:
           fetch-depth: 0
-
-      # Text: any *.md file, and anything under docs/ or adrs/. Everything
-      # else is code. Anything uncertain leaves text_only false.
-      # Skipped on a text-only PR: Semgrep, whose generic rules also read
-      # Markdown, so those rules do not run on one.
-      - name: Classify the changed files
-        id: classify
-        env:
-          EVENT: ${{ github.event_name }}
-        run: |
-          text_only=false
-          if [ "$EVENT" = pull_request ] && git rev-parse -q --verify 'HEAD^2' >/dev/null; then
-            files=$(git diff --name-only --no-renames 'HEAD^1' HEAD) || files=
-            code=$(printf '%s\n' "$files" | grep -vE '^(docs|adrs)/|\.md$' || true)
-            if [ -n "$files" ] && [ -z "$code" ]; then
-              text_only=true
-            fi
-          fi
-          echo "text_only=$text_only" | tee -a "$GITHUB_OUTPUT"
+          persist-credentials: false
 
       # Every step after the first runs whatever failed before it, so one
       # run shows every failing check, and the job still fails.
@@ -328,16 +317,22 @@ jobs:
           tar -xzf "$RUNNER_TEMP/$file" -C "$RUNNER_TEMP" actionlint
           "$RUNNER_TEMP/actionlint" -color
 
-      - name: Semgrep
-        if: ${{ !cancelled() && steps.classify.outputs.text_only != 'true' }}
+      # Online, with this job's read-only token, so the audits that ask GitHub
+      # (known-vulnerable actions, impostor commits) run too.
+      - name: Zizmor
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          pipx install --quiet "semgrep==${SEMGREP_VERSION}"
-          semgrep scan --config auto --error
+          tarball="$RUNNER_TEMP/zizmor.tar.gz"
+          curl -fsSL -o "$tarball" \
+            "https://github.com/zizmorcore/zizmor/releases/download/v${ZIZMOR_VERSION}/zizmor-x86_64-unknown-linux-gnu.tar.gz"
+          echo "$ZIZMOR_SHA256  $tarball" | sha256sum -c -
+          tar -xzf "$tarball" -C "$RUNNER_TEMP" zizmor
+          "$RUNNER_TEMP/zizmor" --no-progress --min-severity low --format github .
 ```
 
-(`--error` on semgrep for the same reason as the hook: without it findings don't fail the step.)
-
-**The classify step skips Semgrep on a text-only pull request**, because a scan over the whole repository is usually the last check to finish on a PR that changed only an ADR. Gitleaks, cspell and actionlint still run: a secret lands in Markdown as easily as in code, and the text checks are the point of a docs PR. Adjust the allowlist in the `grep` pattern to what text means for this repo, and keep the output named `text_only`, which the estate comparison scans for. A push or a manual run always runs everything. The rule, both shapes and the fallbacks are in the standard's [Skipping work on text-only pull requests](../../standards/github-standards.md#skipping-work-on-text-only-pull-requests).
+**Nothing in this job is skipped on a text-only pull request**, because every step takes seconds. A repo that adds an expensive step or job to its required checks follows the standard's [Skipping work on text-only pull requests](../../standards/github-standards.md#skipping-work-on-text-only-pull-requests).
 
 **`runs-on` is `${{ vars.RUNNER || 'ubuntu-latest' }}`**, so the job runs on GitHub-hosted until the owner sets the repository variable `RUNNER`, and returns to hosted when it is cleared. Never write a self-hosted label in its place, and never set `RUNNER` in a public repository. The rules for when a job may move are the standard's [Which runner a job uses](../../standards/github-standards.md#which-runner-a-job-uses). Every `setup-*` skill writes the same expression, and none stamps a Docker container action: a tool such an action wraps is installed natively at a pinned version instead, so the job can run on a runner with no Docker daemon. A job that must keep one stays on `ubuntu-latest`, with a comment on `runs-on` saying why (the standard's [Tools wrapped in Docker](../../standards/github-standards.md#tools-wrapped-in-docker)).
 
@@ -345,11 +340,11 @@ The job's `permissions:` block is required: the default `GITHUB_TOKEN` no longer
 
 `if: ${{ !cancelled() }}` on every step after the first is what keeps the fold from costing visibility. A step's default condition is `success()`, so without it the first red check would hide every check after it. With it, each check reports, and the job fails if any did.
 
-**Proving the steps can fail.** To show each step still goes red, plant one violation per step (a fake token, a misspelling, a broken workflow, a semgrep finding) on a **separate throwaway branch** cut from the PR branch, and open a do-not-merge draft PR from it. Never push them to the real PR branch, not even as a commit to drop or revert later: Gitleaks scans every commit in the PR, so a planted token keeps the PR red after a revert, and only a force-push clears it. Record which step failed for which planted reason from the job logs, close the throwaway PR, and list its branch for the owner to delete, because the sandbox cannot delete a remote branch. The standard's [Proving a check can fail](../../standards/github-standards.md#proving-a-check-can-fail) carries the rule.
+**Proving the steps can fail.** To show each step still goes red, plant one violation per step (a fake token, a misspelling, a broken workflow, an action pinned to a tag) on a **separate throwaway branch** cut from the PR branch, and open a do-not-merge draft PR from it. Never push them to the real PR branch, not even as a commit to drop or revert later: Gitleaks scans every commit in the PR, so a planted token keeps the PR red after a revert, and only a force-push clears it. Record which step failed for which planted reason from the job logs, close the throwaway PR, and list its branch for the owner to delete, because the sandbox cannot delete a remote branch. The standard's [Proving a check can fail](../../standards/github-standards.md#proving-a-check-can-fail) carries the rule.
 
-Pin the two tools that are not actions at setup time. Take `ACTIONLINT_VERSION` from the actionlint hook's `rev:` in step 4 and `ACTIONLINT_SHA256` from that release's `actionlint_<version>_checksums.txt`. A checksum fetched from the same release in the same run only checks that the download completed. Take `SEMGREP_VERSION` from the latest semgrep release on PyPI. Neither is a Dependabot ecosystem here, so bump them by hand. Semgrep installs with `pipx`, which the hosted Ubuntu runners carry, rather than running the job in the `semgrep/semgrep` container: a job-level container would apply to every step, so semgrep would need a second billed job.
+Pin the two tools that are not actions at setup time. Take `ACTIONLINT_VERSION` from the actionlint hook's `rev:` in step 4 and `ACTIONLINT_SHA256` from that release's `actionlint_<version>_checksums.txt`. A checksum fetched from the same release in the same run only checks that the download completed. Take `ZIZMOR_VERSION` from the `zizmor` entry in [`tools.json`](../../standards/tools.json), the version the hook runs in a sandbox, and `ZIZMOR_SHA256` from the digest GitHub shows beside that asset on the release page: the release publishes no checksums file. Neither tool is a Dependabot ecosystem here, so bump them by hand.
 
-**Migrating an existing repo.** If it already has separate `Gitleaks`, `Spell Check` or `Semgrep` jobs, or its own `.github/workflows/actionlint.yml`, replace them with the job above rather than adding it alongside, and delete `actionlint.yml`. If the ruleset requires any of the old job names, change its contexts to `Checks` in the same change: a required context that no longer reports blocks every PR (`/setup-repo` step 5).
+**Migrating an existing repo.** If it already has separate `Gitleaks`, `Spell Check` or `Semgrep` jobs, or its own `.github/workflows/actionlint.yml`, replace them with the job above rather than adding it alongside, and delete `actionlint.yml`. Semgrep is no longer part of the standard: remove its hook and its CI step, with the classify step if nothing else reads it. **First check that a language linter covers the application code**, such as gosec enabled in `.golangci.yml` for every Go module. Where none does, Semgrep is that code's only security analysis, so add the linter before removing it. If the ruleset requires any of the old job names, change its contexts to `Checks` in the same change: a required context that no longer reports blocks every PR (`/setup-repo` step 5).
 
 The Gitleaks step scans only the PR's commits; `fetch-depth: 0` gives it the history but does not make it scan that history. Create `.github/workflows/gitleaks-history.yml` to scan every ref's full history once a week. Before the scan, the workflow runs a canary to prove the scanner can still find a secret. A scanner that has stopped matching, because of a rule change, a config that allowlists too much, or a broken install, reports a repo with secrets in it as clean. The canary is what tells those two results apart:
 
@@ -378,6 +373,7 @@ jobs:
       - uses: actions/checkout@<full-sha> # <version>
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Install gitleaks
         run: |
@@ -424,13 +420,15 @@ The canary has to be a **history-only**, **high-entropy** secret. It is history-
 
 A finding from this workflow is a secret already in history. The fix is to rotate the secret, not to rewrite history: once a secret has been pushed, it has been exposed. Add an entry to `.gitleaksignore` only after the secret has been rotated. GitHub notifies whoever last edited the `cron` line when a scheduled run fails. On a public repo, it also disables scheduled workflows after 60 days with no activity, so re-enable this one if a quiet repo goes silent.
 
-Don't duplicate if any of these checks already exist. Every `uses:` reference must be pinned to a full commit SHA with a version comment — look up the latest release of each action and substitute the real SHA for `<full-sha>`, e.g.:
+Don't duplicate if any of these checks already exist. Every checkout sets `persist-credentials: false`, so the job's token is not left in `.git/config` for later steps to read (zizmor's `artipacked`); leave it out only in a job that pushes with that token. Every `uses:` reference must be pinned to a full commit SHA with a version comment — look up the latest release of each action and substitute the real SHA for `<full-sha>`, e.g.:
 
 ```yaml
 - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+  with:
+    persist-credentials: false
 ```
 
-A floating tag (`@v4`) or branch (`@main`) is a mutable reference — it fails the semgrep gate installed above (`github-actions-mutable-action-tag` is a blocking finding), so samples committed with floating tags fail their own repo's CI.
+A floating tag (`@v4`) or branch (`@main`) is a mutable reference — it fails the zizmor gate installed above (`unpinned-uses`), so samples committed with floating tags fail their own repo's CI.
 
 ### 8. Dependabot
 
@@ -476,7 +474,7 @@ updates:
 
 If the file already exists, read it first and add only the missing ecosystem entry. Five things about this shape are load-bearing:
 
-- **`cooldown` is not a lint nit.** This skill also installs auto-merge, so without it a freshly published malicious or broken version lands on the default branch with nobody looking. `dependabot-missing-cooldown` is a blocking semgrep rule. **But cooldown is not universally effective** — the docker ecosystem provides no publication date, so docker PRs carry *"Cooldown could not be applied"* and merge with no delay. For docker, required status checks are the only gate.
+- **`cooldown` is not a lint nit.** This skill also installs auto-merge, so without it a freshly published malicious or broken version lands on the default branch with nobody looking. zizmor's `dependabot-cooldown` audit fails a file with no cooldown, or one under 7 days. **But cooldown is not universally effective** — the docker ecosystem provides no publication date, so docker PRs carry *"Cooldown could not be applied"* and merge with no delay. For docker, required status checks are the only gate.
 - **Per-severity cooldown keys (`semver-patch-days` and friends) are accepted by some ecosystems only** — `gomod` takes them, `github-actions` and `terraform` reject them. A rejected key **invalidates the entire file**, silently stopping every update stream in the repo, not just that setting. Add one to a new ecosystem only after checking it is accepted.
 - **Group across directories, not per directory.** Use `directories:` (plural) with a list; the same dependency bumped in N directories otherwise arrives as N near-identical PRs that put each other behind under a strict up-to-date rule, each needing its own CI cycle.
 - **Only name labels that already exist.** Dependabot does not create labels it is told to use, and naming an absent one risks it applying **none**. Check first, or omit the key.
@@ -493,7 +491,7 @@ name: Dependabot Auto-merge
 # only main's copy of this file, and on pull_request the run is the PR's own
 # head. Under pull_request_target this job holds a write token, so it must
 # never check out or run the PR's code.
-on: pull_request_target
+on: pull_request_target # zizmor: ignore[dangerous-triggers] -- see above; nothing here checks out or runs the PR's code
 
 # GITHUB_TOKEN stays read-only: fetch-metadata only reads, and both writes use
 # the merger App token from the broker. Raising these grants nothing, and
@@ -584,7 +582,7 @@ jobs:
 
   merge:
     needs: evaluate
-    if: needs.evaluate.outputs.eligible == 'true' && github.actor == 'dependabot[bot]'
+    if: needs.evaluate.outputs.eligible == 'true' && github.actor == 'dependabot[bot]' # zizmor: ignore[bot-conditions] -- the evaluate job also checks the PR's author
     runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
     # GITHUB_TOKEN gets nothing; id-token: write lets this job ask the broker.
@@ -702,7 +700,7 @@ name: Update auto-merge PRs
 on:
   push:
     branches: [main]
-  pull_request_target:
+  pull_request_target: # zizmor: ignore[dangerous-triggers] -- see above; nothing here checks out the PR's code
     branches: [main]
     types: [auto_merge_enabled]
   workflow_dispatch: {}

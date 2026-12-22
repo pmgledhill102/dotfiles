@@ -119,18 +119,27 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+permissions:
+  contents: read
+
 jobs:
   lint:
     name: Rust Lint
     runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 15
+    permissions:
+      contents: read
+      checks: write # audit-check publishes its result as a check
     env:
       CARGO_DENY_VERSION: <cargo-deny version, no leading v>
       CARGO_DENY_SHA256: <sha256 of cargo-deny-<version>-x86_64-unknown-linux-musl.tar.gz>
     steps:
       - uses: actions/checkout@<full-sha> # <version>
-      - uses: dtolnay/rust-toolchain@stable
         with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@<full-sha> # master
+        with:
+          toolchain: stable
           components: rustfmt, clippy
       - name: Rustfmt
         run: cargo fmt --all --check
@@ -152,6 +161,8 @@ jobs:
           tar -xzf "$RUNNER_TEMP/$name.tar.gz" -C "$RUNNER_TEMP" --strip-components=1 "$name/cargo-deny"
           "$RUNNER_TEMP/cargo-deny" --log-level warn --manifest-path ./Cargo.toml --all-features check
 ```
+
+Pin `dtolnay/rust-toolchain` to a commit on its `master` branch and name the toolchain in the input. Its `@stable` form is a moving branch, which fails the zizmor check (`unpinned-uses`).
 
 cargo-deny is installed from its release tarball rather than through `EmbarkStudios/cargo-deny-action`, which is a Docker container action and so needs a Docker daemon: the native step can run on any runner `RUNNER` names. Its flags are the ones the action passed by default. Take `CARGO_DENY_VERSION` from the latest cargo-deny release and `CARGO_DENY_SHA256` from that release's `.sha256` asset for the tarball. It is not a Dependabot ecosystem, so bump both by hand.
 

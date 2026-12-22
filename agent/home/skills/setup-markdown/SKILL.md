@@ -86,6 +86,8 @@ Create or update the CI workflow to include a markdown lint job that only runs w
       github.event.pull_request.head.repo.full_name == github.repository
     steps:
       - uses: actions/checkout@<full-sha> # <version>
+        with:
+          persist-credentials: false
       - uses: DavidAnson/markdownlint-cli2-action@<full-sha> # <version>
 ```
 
@@ -100,6 +102,9 @@ on:
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
 ```
 
 There is no `push` trigger: under the standard's strict ruleset the PR's last run tested the tree that lands on `main`, and `workflow_dispatch` gives a full run by hand. The rules, and the precondition that a repo whose ruleset is not strict restores `push: branches: [main]`, are in the standard's [Job shape and when checks run](../../standards/github-standards.md#job-shape-and-when-checks-run).

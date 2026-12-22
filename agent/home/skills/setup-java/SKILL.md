@@ -136,6 +136,9 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+permissions:
+  contents: read
+
 jobs:
   lint:
     name: Spotless & Lint
@@ -144,6 +147,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@<full-sha> # <version>
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@<full-sha> # <version>
         with:
           distribution: 'temurin'
@@ -163,6 +168,8 @@ jobs:
       DEPENDENCY_CHECK_SHA256: <sha256 of dependency-check-<version>-release.zip>
     steps:
       - uses: actions/checkout@<full-sha> # <version>
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@<full-sha> # <version>
         with:
           distribution: 'temurin'

@@ -123,6 +123,9 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+permissions:
+  contents: read
+
 jobs:
   lint:
     name: Python Lint
@@ -130,6 +133,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@<full-sha> # <version>
+        with:
+          persist-credentials: false
       - uses: astral-sh/setup-uv@<full-sha> # <version>
       - run: uv sync
       - name: Ruff

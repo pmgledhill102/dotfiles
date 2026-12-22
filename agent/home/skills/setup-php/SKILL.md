@@ -98,6 +98,9 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+permissions:
+  contents: read
+
 jobs:
   lint:
     name: PHP Lint
@@ -105,6 +108,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@<full-sha> # <version>
+        with:
+          persist-credentials: false
       - uses: shivammathur/setup-php@<full-sha> # <version>
         with:
           php-version: '8.3'

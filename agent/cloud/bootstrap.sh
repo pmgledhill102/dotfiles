@@ -1897,6 +1897,27 @@ pc_trivy() {
   step_end precommit.trivy
 }
 
+pc_zizmor() {
+
+  # zizmor for the `zizmor` hook /setup-common stamps, a system hook that runs
+  # the binary on PATH. Not packaged in Ubuntu. The release publishes no
+  # checksums file, so ZM_SHA256 is the asset digest GitHub shows on the
+  # release page; bump the two together.
+  if ! command -v zizmor >/dev/null 2>&1; then
+    ZM_VER=1.33.1
+    ZM_SHA256=3e6a301c7a820a2501915f5a9de8c0486da82bdec7965f068477538a98743d43
+    fetch "https://github.com/zizmorcore/zizmor/releases/download/v${ZM_VER}/zizmor-x86_64-unknown-linux-gnu.tar.gz" \
+      "$TMP/zizmor.tar.gz" \
+      || die "could not download zizmor ${ZM_VER}"
+    sha256_is "$TMP/zizmor.tar.gz" "$ZM_SHA256" \
+      || die "zizmor ${ZM_VER} does not match its pinned sha256"
+    tar -xzf "$TMP/zizmor.tar.gz" -C "$TMP" zizmor || die "could not unpack zizmor"
+    install -m 0755 "$TMP/zizmor" "$BIN_DIR/zizmor" || die "could not install zizmor"
+  fi
+  log "zizmor  -> $(command -v zizmor)"
+  step_end precommit.zizmor
+}
+
 pc_markdownlint_cli2() {
 
   # Serves `markdownlint-cli2 "**/*.md"`, the gate CLAUDE.md documents, which
@@ -1921,7 +1942,10 @@ pc_markdownlint_cli2() {
 
 pc_semgrep() {
 
-  # semgrep is a `language: system` hook across this estate, so the hook runs
+  # Kept only until no repo's hook calls it: /setup-common stamps zizmor
+  # instead (#1057).
+  #
+  # semgrep is a `language: system` hook where a repo has it, so the hook runs
   # whatever is on PATH and fails hard with "Executable `semgrep` not found"
   # when nothing is -- which is why every commit in one paul-context sandbox
   # session had to be issued as SKIP=semgrep (#407). The hook was moved to
@@ -2187,6 +2211,7 @@ cap_precommit() {
   pc_tool gitleaks pc_gitleaks
   pc_tool hadolint pc_hadolint
   pc_tool trivy pc_trivy
+  pc_tool zizmor pc_zizmor
   pc_tool markdownlint-cli2 pc_markdownlint_cli2
   pc_tool semgrep pc_semgrep
   pc_tool cspell pc_cspell
@@ -2850,7 +2875,7 @@ cap_awscli() {
 #
 # Runs after every other capability so the tools it looks for are installed,
 # and only with --with-hooks, because the hook is what makes the shims reachable.
-SHIM_TOOLS="semgrep markdownlint-cli2 cspell checkov terraform tflint shellcheck gitleaks actionlint hadolint trivy pre-commit git"
+SHIM_TOOLS="semgrep markdownlint-cli2 cspell checkov terraform tflint shellcheck gitleaks actionlint zizmor hadolint trivy pre-commit git"
 
 cap_shims() {
   fetch "$RAW/home/bin/agent-shim" "$TMP/agent-shim" \

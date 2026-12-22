@@ -83,6 +83,9 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+permissions:
+  contents: read
+
 jobs:
   lint:
     name: Ruby Lint
@@ -90,6 +93,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@<full-sha> # <version>
+        with:
+          persist-credentials: false
       - uses: ruby/setup-ruby@<full-sha> # <version>
         with:
           bundler-cache: true
@@ -97,17 +102,15 @@ jobs:
         run: bundle exec rubocop
       - name: Brakeman
         if: ${{ !cancelled() }}
-        run: |
-          gem install brakeman
-          brakeman --no-pager
+        run: bundle exec brakeman --no-pager
       - name: Bundler Audit
         if: ${{ !cancelled() }}
-        run: |
-          gem install bundler-audit
-          bundle-audit check --update
+        run: bundle exec bundle-audit check --update
 ```
 
 Don't duplicate if Ruby lint jobs already exist. Look up latest action versions.
+
+Add `brakeman` and `bundler-audit` to the `Gemfile`'s `development` group with `require: false`, beside `rubocop`, and commit the updated `Gemfile.lock`. Running them through `bundle exec` pins their versions; a bare `gem install` in the step runs whatever was published last, and fails the zizmor check (`adhoc-packages`).
 
 Brakeman is only relevant for Rails applications. If the project is not a Rails app, leave out the Brakeman step.
 

@@ -156,6 +156,9 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+permissions:
+  contents: read
+
 jobs:
   lint:
     name: Terraform Lint
@@ -165,6 +168,8 @@ jobs:
       CHECKOV_VERSION: <checkov version>
     steps:
       - uses: actions/checkout@<full-sha> # <version>
+        with:
+          persist-credentials: false
       - uses: hashicorp/setup-terraform@<full-sha> # <version>
         with:
           terraform_version: <pin>  # the spec's terraform.pin, never unset

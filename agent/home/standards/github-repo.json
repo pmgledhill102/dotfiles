@@ -115,7 +115,7 @@
             },
             {
               "id": "runs-mains-copy",
-              "pattern": "(?m)^on:\\s*pull_request_target\\s*$",
+              "pattern": "(?m)^on:\\s*pull_request_target[ \\t]*(?:#.*)?$",
               "why": "the broker's trust policy accepts only main's copy of this file, and only on pull_request_target: on pull_request the run's job_workflow_ref is the PR's own merge ref, so the exchange is refused. Matched on the trigger line, not anywhere, because the workflow's comments name the event too."
             },
             {

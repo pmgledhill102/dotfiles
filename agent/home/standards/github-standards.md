@@ -431,7 +431,7 @@ deferred until after the migration, so the two changes cannot be confused
 with each other when something breaks.
 
 Current practice, from `/setup-common`: every repo gets one `Checks` job
-that runs gitleaks, cspell, actionlint and semgrep as steps; language skills
+that runs gitleaks, cspell, actionlint and zizmor as steps; language skills
 add a workflow of their own, path-filtered to their files; GitHub Actions are
 pinned to commit SHAs. How jobs are shaped, cancelled and triggered is in
 [Job shape and when checks run](#job-shape-and-when-checks-run); which
@@ -714,7 +714,7 @@ change on a text-only pull request skips its work from inside the job.**
 The rule applies to every repository, but it costs work only where there is
 something to skip. A repo whose CI is all cheap, every job well under a
 minute, meets it with no change, and adds no machinery for the pattern.
-Only a repo with an expensive required job (a build, a test suite, Semgrep,
+Only a repo with an expensive required job (a build, a test suite,
 a matrix, a Docker build) takes one of the two shapes below.
 
 The obvious way to skip, a `paths:` filter on the trigger, is the one the
@@ -726,9 +726,10 @@ where a skipped job or step reports **Success**.
 
 - **Gitleaks.** A secret lands in Markdown as easily as in code.
 - **Markdown lint and cspell.** They are the whole point of a docs PR.
-- **Actionlint** may stay path-filtered at the trigger, but only as a
-  workflow of its own that is not a required check. Where it is a step of a
-  required job, as in `setup-common`'s `Checks`, it runs: it takes seconds.
+- **Actionlint and zizmor** may stay path-filtered at the trigger, but only
+  as a workflow of their own that is not a required check. Where they are
+  steps of a required job, as in `setup-common`'s `Checks`, they run: each
+  takes seconds.
 
 **How the classification works**, the same in both shapes:
 
@@ -780,11 +781,11 @@ job, and an `if:` on the expensive step. The job reports success, and no
 extra job is billed:
 
 ```yaml
-      # Skipped on a text-only PR: Semgrep's generic rules, which also read
-      # Markdown, then do not run on it.
-      - name: Semgrep
+      # Skipped on a text-only PR: the image is not rebuilt, so a base image
+      # that has gone missing is not noticed until the next code change.
+      - name: Build the image
         if: ${{ !cancelled() && steps.classify.outputs.text_only != 'true' }}
-        run: semgrep scan --config auto --error
+        run: docker build .
 ```
 
 **Shape 2: several expensive jobs.** One `changes` job runs the classify
@@ -804,6 +805,7 @@ jobs:
       - uses: actions/checkout@<full-sha> # <version>
         with:
           fetch-depth: 2
+          persist-credentials: false
       # The classify step above.
 
   test:

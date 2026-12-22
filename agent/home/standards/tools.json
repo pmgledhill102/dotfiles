@@ -216,11 +216,25 @@
       }
     },
     {
+      "name": "zizmor",
+      "version": "1.33.1",
+      "bootstrap_var": "ZM_VER",
+      "capability": "precommit",
+      "why": "Security audit of GitHub Actions workflows and dependabot.yml: the hook /setup-common stamps runs the binary on PATH. The release has no checksum asset, so the bootstrap pins the digest GitHub publishes for it (ZM_SHA256).",
+      "surfaces": {
+        "ubuntu-ephemeral": {
+          "source": "github-release",
+          "asset": "zizmor-x86_64-unknown-linux-gnu.tar.gz",
+          "on_failure": "degraded"
+        }
+      }
+    },
+    {
       "name": "semgrep",
       "version": null,
       "unpinned_why": "Installed from PyPI at latest; the repo's own hook pins its rev. A version pin belongs here once CI parity needs one.",
       "capability": "precommit",
-      "why": "Static analysis hook.",
+      "why": "Static analysis hook in repos that have not yet moved to zizmor. No longer part of /setup-common (#1057); this entry goes when no repo's hook calls it.",
       "surfaces": {
         "ubuntu-ephemeral": {
           "source": "uv-or-pip",
