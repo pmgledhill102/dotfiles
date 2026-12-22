@@ -51,7 +51,9 @@ GCP](#waiting-on-a-human-then-waiting-on-gcp). Design: ADR 022.
 ## Requesting
 
 ```sh
-~/.claude/bin/gcp-credentials request --purpose "stand up an Apigee instance and its supporting infra"
+LOG=$(mktemp)
+~/.claude/bin/gcp-credentials request --purpose "stand up an Apigee instance and its supporting infra" > "$LOG" 2>&1 || echo "exit $?"
+cat "$LOG"
 ```
 
 The project is resolved from the repo's `origin` remote, so nothing needs
@@ -175,6 +177,13 @@ output of something still running while the human is asked to match it against
 nothing. The phrase is only a session binding if it reaches the person *before*
 they answer the card, so the order is fixed: `request`, then the backgrounded
 `wait`, then the phrase as the turn's final message.
+
+**Never pipe `request` or `teardown` into anything that can stop reading early**
+(`head`, `grep -m`, `sed q`). It hides the helper's own hints, such as the
+live-grant refusal, and it can kill the helper after the card is posted and
+before the request is recorded, which spends an approval that nothing can
+collect. Redirect the output to a file, as in [Requesting](#requesting), and
+read the phrase from that file.
 
 Read the result as in [Reading the outcome](#reading-the-outcome) when the
 background command reports back.
@@ -655,7 +664,9 @@ what a function in another project logged. **Never for work** — every write
 fails by construction, and the sandbox tier is where work happens.
 
 ```sh
-~/.claude/bin/gcp-credentials request --tier readonly-estate --purpose "find which project is driving the services budget alert"
+LOG=$(mktemp)
+~/.claude/bin/gcp-credentials request --tier readonly-estate --purpose "find which project is driving the services budget alert" > "$LOG" 2>&1 || echo "exit $?"
+cat "$LOG"
 ~/.claude/bin/gcp-credentials wait --tier readonly-estate
 ```
 
@@ -724,7 +735,9 @@ On the owner's machine there is no resident admin gcloud login. Day-to-day GCP
 work runs on one day-long grant instead:
 
 ```sh
-~/.claude/bin/gcp-credentials request --tier everyday --purpose "today's GCP work"
+LOG=$(mktemp)
+~/.claude/bin/gcp-credentials request --tier everyday --purpose "today's GCP work" > "$LOG" 2>&1 || echo "exit $?"
+cat "$LOG"
 ~/.claude/bin/gcp-credentials wait --tier everyday
 ```
 
