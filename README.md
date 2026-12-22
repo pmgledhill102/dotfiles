@@ -48,7 +48,7 @@ Zsh + Oh My Zsh with quality-of-life add-ons:
 
 - **Better core tools** — `bat`, `fd`, `ripgrep`, `git-delta`, `jq`/`yq`,
   `fzf`, `zoxide`
-- **Git + dev** — `gh`, `lazygit`, `pre-commit`, `gitleaks`
+- **Git + dev** — `gh`, `lazygit`, `pre-commit`, `gitleaks`, `zizmor`
 - **Languages** — Go, .NET, Node and Java through `mise` (ADR-0021), `uv` (Python), Rust
 - **Cloud / infra** — `gcloud`, `awscli`, `azure-cli`, `tenv` + `tflint`,
   `checkov`, `trivy`, `semgrep`, Docker (Colima on macOS)
