@@ -148,6 +148,10 @@ cask "visual-studio-code"
 # Earns it: dictation used every day (#511).
 cask "voiceink"
 cask "whatsapp"
+# ADR-0020 exception (6 Plain-text config): settings live in the app, and
+# credentials live on the key itself. Earns it: the vendor's own
+# app for setting a YubiKey's PIN and managing what is stored on it.
+cask "yubico-authenticator"
 {{- end }}
 {{- else if eq .machine_type "work" }}
 brew "actionlint"
