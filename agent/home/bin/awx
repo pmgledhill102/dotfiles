@@ -1,17 +1,21 @@
 #!/bin/sh
-# awx — AWS access on the owner's machine, in gcx's shape. A help file for now.
+# awx — AWS access on the owner's machine, in gcx's shape. Mostly a help file.
 #
 # gcx fronts a credential broker. AWS has no broker yet, and where one should
 # run is undecided, so awx keeps gcx's verbs and prints, for each, the AWS CLI
 # commands to run by hand today. When a broker exists, each page becomes the
-# command it describes, and the muscle memory carries over.
+# command it describes, and the muscle memory carries over. awx admin needs no
+# broker, so it is a command already: it runs aws-admin, beside this file.
 #
 #   awx | awx help        the overview
-#   awx LEVEL             everyday, sandbox, estate or admin: how to get it today
+#   awx admin [MINUTES] [--profile NAME] [-- CMD]
+#                         a break-glass admin window that signs itself out
+#   awx LEVEL             everyday, sandbox or estate: how to get it today
 #   awx status|use|drop   how to see, switch and sign out
 #   awx account           the profiles in ~/.aws/config, read from the file
 #
-# awx makes no AWS call and changes nothing: not ~/.aws, not the environment.
+# Apart from awx admin, awx makes no AWS call and changes nothing: not ~/.aws,
+# not the environment.
 # The only file it reads is the AWS config file (AWS_CONFIG_FILE, else
 # ~/.aws/config), for `awx account`. So no account ID is written in here.
 #
@@ -30,14 +34,15 @@
 # coloured.
 #
 # Exit codes: 0 for a page; 1 when awx account finds no config file; 2 for a
-# usage error.
+# usage error; aws-admin's own for awx admin.
 
 set -u
 
 PROG=awx
+HERE=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 
 colours() {
-    C_HEAD="" C_CMD="" C_WARN="" C_BOLD="" C_DIM="" C_LABEL="" C_RESET=""
+    C_HEAD="" C_CMD="" C_WARN="" C_FAIL="" C_BOLD="" C_DIM="" C_LABEL="" C_RESET=""
     [ -t 1 ] && [ -z "${NO_COLOR:-}" ] && [ "${TERM:-}" != dumb ] || return 0
     co_palette=${DOTFILES_PALETTE:-$HOME/.config/dotfiles/palette.sh}
     # shellcheck source=/dev/null
@@ -47,6 +52,7 @@ colours() {
     C_HEAD=${DOT_C_HEAD:-}
     C_CMD=${DOT_C_CMD:-}
     C_WARN=${DOT_C_WARN:-}
+    C_FAIL=${DOT_C_FAIL:-}
     C_BOLD=${DOT_C_BOLD:-}
     C_DIM=${DOT_C_DIM:-}
     C_LABEL=${DOT_C_LABEL:-}
@@ -74,15 +80,18 @@ render() {
 
 page_help() {
     render <<'PAGE'
-= awx — AWS access on this machine (a help file, for now)
+= awx — AWS access on this machine
 
-awx prints the AWS CLI commands to run today, under the verbs gcx uses.
-It runs nothing itself: that waits for an AWS credential broker.
+awx admin is a command. The rest print the AWS CLI commands to run today,
+under the verbs gcx uses, until there is an AWS credential broker.
+
+> awx admin [MINUTES] [-- CMD]  break-glass admin in the management account;
+                       exit or Ctrl-D closes it and signs out
+                       (default 30 minutes, at most 120)
 
 > awx everyday         read-only across your organisation, Identity Center
 > awx sandbox          admin in the capped project, with aws login
 > awx estate           the same read-only sign-in, for an investigation
-> awx admin            break-glass admin in the management account
 > awx status           who this terminal is, and what is signed in
 > awx use              switch this terminal to a profile
 > awx drop             sign out of a level
@@ -152,29 +161,40 @@ $ aws organizations list-accounts --profile <management-profile>
 PAGE
 }
 
-page_admin() {
-    render <<'PAGE'
-= awx admin — break-glass admin in the management account
+# cmd_admin opens the break-glass window. A leading number is the minutes, as
+# in gcx admin.
+cmd_admin() {
+    ca_bin="$HERE/aws-admin"
+    [ -x "$ca_bin" ] || { echo "$PROG: aws-admin is not installed beside awx, in $HERE" >&2; exit 1; }
+    case "${1:-}" in
+        '' | *[!0-9]*) exec "$ca_bin" "$@" ;;
+    esac
+    ca_minutes=$1
+    shift
+    exec "$ca_bin" --minutes "$ca_minutes" "$@"
+}
 
-Today that is the management account's IAM user, signed in with aws login.
-Open a throwaway shell first, so the login lands in a temporary cache and
-leaves nothing in ~/.aws/login/cache:
-$ zsh
-$ export AWS_LOGIN_CACHE_DIRECTORY="$(mktemp -d)"
-$ aws login --profile <admin-profile>
-$ export AWS_PROFILE=<admin-profile>
-$ aws sts get-caller-identity
-Do the one thing, then close it all:
-$ aws logout --profile <admin-profile>; rm -rf "$AWS_LOGIN_CACHE_DIRECTORY"; exit
-
-~ The first aws login of a new profile sets it up and asks for a Region.
-~ aws logout clears this machine's copy. The session AWS issued lasts until it
-~ expires, so keep the window short.
-! never start an agent in this shell, and never make this profile the default.
-PAGE
+# window_block leads status inside an awx admin window, which exports
+# AWX_ADMIN_WINDOW, _ACCOUNT and _UNTIL (epoch seconds).
+window_block() {
+    [ -n "${AWX_ADMIN_WINDOW:-}" ] || return 0
+    colours
+    wb_left="at its time limit"
+    case "${AWX_ADMIN_UNTIL:-}" in
+        '' | *[!0-9]*) ;;
+        *)
+            wb_min=$(((AWX_ADMIN_UNTIL - $(date +%s) + 59) / 60))
+            [ "$wb_min" -ge 0 ] || wb_min=0
+            wb_left="in ${wb_min}m"
+            ;;
+    esac
+    printf '%sBREAK-GLASS AWS%s: this shell is an admin window, and closes %s\n' "$C_FAIL" "$C_RESET" "$wb_left"
+    printf '  %s\n' "${AWX_ADMIN_ACCOUNT:-unknown identity}"
+    printf '  %sType exit or press Ctrl-D%s to close it and sign out\n\n' "$C_BOLD" "$C_RESET"
 }
 
 page_status() {
+    window_block
     render <<'PAGE'
 = awx status — who this terminal is
 
@@ -303,10 +323,14 @@ usage_error() { # message
 }
 
 case "${1:-help}" in
+    admin)
+        shift
+        cmd_admin "$@"
+        ;;
     help | -h | --help) page=help ;;
-    everyday | sandbox | estate | admin | status | use | drop | account) page=$1 ;;
+    everyday | sandbox | estate | status | use | drop | account) page=$1 ;;
     *) usage_error "unknown command: $1" ;;
 esac
-[ $# -le 1 ] || usage_error "awx is a help file for now: '$PROG $page' takes no arguments"
+[ $# -le 1 ] || usage_error "'$PROG $page' only prints a page, and takes no arguments"
 
 "page_$page"
