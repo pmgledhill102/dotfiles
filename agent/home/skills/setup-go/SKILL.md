@@ -179,13 +179,18 @@ Read `.github/dependabot.yml` and add the `gomod` ecosystem entry if it isn't al
     commit-message:
       prefix: "deps"
       include: "scope"
-    labels:
-      - "dependencies"
-      - "go"
     open-pull-requests-limit: 5
     cooldown:
       default-days: 7
+    groups:
+      gomod:
+        patterns: ["*"]
+        update-types: [minor, patch]
+    assignees:
+      - "<the repo owner>"
 ```
+
+Minor and patch updates share one pull request, and each major arrives alone. `/setup-common` step 8b says why `cooldown` and `assignees` are there, and why the entry names no `labels`.
 
 ### 7. Verify
 

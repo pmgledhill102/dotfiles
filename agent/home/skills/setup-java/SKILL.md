@@ -221,10 +221,10 @@ Adjust for Maven if the project uses `pom.xml` instead of Gradle. Don't duplicat
 
 ### 7. Dependabot ecosystem
 
-Read `.github/dependabot.yml` and add the `maven` ecosystem entry if it isn't already present. Don't duplicate entries.
+Read `.github/dependabot.yml` and add the `gradle` ecosystem entry if it isn't already present. Don't duplicate entries.
 
 ```yaml
-  - package-ecosystem: "maven"
+  - package-ecosystem: "gradle"
     directory: "/"
     schedule:
       interval: "weekly"
@@ -232,15 +232,20 @@ Read `.github/dependabot.yml` and add the `maven` ecosystem entry if it isn't al
     commit-message:
       prefix: "deps"
       include: "scope"
-    labels:
-      - "dependencies"
-      - "java"
     open-pull-requests-limit: 5
     cooldown:
       default-days: 7
+    groups:
+      gradle:
+        patterns: ["*"]
+        update-types: [minor, patch]
+    assignees:
+      - "<the repo owner>"
 ```
 
-If the project uses Gradle instead of Maven, use `gradle` as the `package-ecosystem` value.
+Minor and patch updates share one pull request, and each major arrives alone. `/setup-common` step 8b says why `cooldown` and `assignees` are there, and why the entry names no `labels`.
+
+If the project uses Maven instead of Gradle, use `maven` as the `package-ecosystem` value.
 
 ### 8. Verify
 

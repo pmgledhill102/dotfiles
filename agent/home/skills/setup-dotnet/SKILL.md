@@ -41,6 +41,11 @@ Create or update `Directory.Build.props` in the solution root:
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
     <AnalysisLevel>latest-recommended</AnalysisLevel>
+    <!-- Restore fails on a high or critical advisory, in transitive packages
+         too. The lower two stay warnings. -->
+    <NuGetAuditMode>all</NuGetAuditMode>
+    <WarningsAsErrors>$(WarningsAsErrors);NU1903;NU1904</WarningsAsErrors>
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);NU1901;NU1902</WarningsNotAsErrors>
   </PropertyGroup>
 
   <ItemGroup>
@@ -123,18 +128,14 @@ The checks run as named steps of **one job**, not a job each: GitHub bills every
           persist-credentials: false
       - uses: actions/setup-dotnet@<full-sha> # <version>
         with:
-          dotnet-version: '8.0.x'
-      - run: dotnet restore
+          dotnet-version: '10.0.x'
+      - name: Restore and audit dependencies
+        run: dotnet restore
       - name: Build
         run: dotnet build --no-restore /p:TreatWarningsAsErrors=true
       - name: Format
         if: ${{ !cancelled() }}
         run: dotnet format --verify-no-changes --verbosity minimal
-      - name: Dependency Audit
-        if: ${{ !cancelled() }}
-        run: |
-          dotnet tool install --global dotnet-outdated-tool
-          dotnet outdated --fail-on-updates
       - name: Tests
         if: ${{ !cancelled() }}
         run: dotnet test --no-build
@@ -142,7 +143,7 @@ The checks run as named steps of **one job**, not a job each: GitHub bills every
 
 **Tests belong in this job** while the suite takes under about a minute, and in a job of their own, added in the same way, once it takes longer. Match the command to the project's test runner. Leave the step out only while the project has no tests, and add it with the first one.
 
-`dotnet outdated` exits 0 whatever it finds, so without `--fail-on-updates` the audit step can never fail. If a red step on every outdated package is too noisy for a project, drop the flag and rename the step to say it only reports. Don't leave a step called an audit that can't fail.
+NuGet's own audit runs during `dotnet restore`, and the properties in step 2 make it fail on a known vulnerability. Do not add a check that fails on a package being out of date: every pull request would go red on the day of a release, while Dependabot waits seven days on purpose.
 
 Adjust `dotnet-version` to match the project. Don't duplicate if .NET build jobs already exist. Look up latest action versions.
 
@@ -159,13 +160,18 @@ Read `.github/dependabot.yml` and add the `nuget` ecosystem entry if it isn't al
     commit-message:
       prefix: "deps"
       include: "scope"
-    labels:
-      - "dependencies"
-      - "dotnet"
     open-pull-requests-limit: 5
     cooldown:
       default-days: 7
+    groups:
+      nuget:
+        patterns: ["*"]
+        update-types: [minor, patch]
+    assignees:
+      - "<the repo owner>"
 ```
+
+Minor and patch updates share one pull request, and each major arrives alone. `/setup-common` step 8b says why `cooldown` and `assignees` are there, and why the entry names no `labels`.
 
 ### 7. Verify
 

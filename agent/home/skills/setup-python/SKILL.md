@@ -163,10 +163,10 @@ skips = []
 
 ### 7. Dependabot ecosystem
 
-Read `.github/dependabot.yml` and add the `pip` ecosystem entry if it isn't already present. Don't duplicate entries.
+Read `.github/dependabot.yml` and add the `uv` ecosystem entry if it isn't already present. Don't duplicate entries.
 
 ```yaml
-  - package-ecosystem: "pip"
+  - package-ecosystem: "uv"
     directory: "/"
     schedule:
       interval: "weekly"
@@ -174,13 +174,18 @@ Read `.github/dependabot.yml` and add the `pip` ecosystem entry if it isn't alre
     commit-message:
       prefix: "deps"
       include: "scope"
-    labels:
-      - "dependencies"
-      - "python"
     open-pull-requests-limit: 5
     cooldown:
       default-days: 7
+    groups:
+      uv:
+        patterns: ["*"]
+        update-types: [minor, patch]
+    assignees:
+      - "<the repo owner>"
 ```
+
+Minor and patch updates share one pull request, and each major arrives alone. `/setup-common` step 8b says why `cooldown` and `assignees` are there, and why the entry names no `labels`.
 
 If `pyproject.toml` is in a subdirectory rather than the repo root, adjust `directory` accordingly.
 

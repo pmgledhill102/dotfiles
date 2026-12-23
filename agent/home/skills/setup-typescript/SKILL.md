@@ -181,13 +181,18 @@ If the `npm` ecosystem is already configured in `.github/dependabot.yml` (e.g. f
     commit-message:
       prefix: "deps"
       include: "scope"
-    labels:
-      - "dependencies"
-      - "javascript"
     open-pull-requests-limit: 5
     cooldown:
       default-days: 7
+    groups:
+      npm:
+        patterns: ["*"]
+        update-types: [minor, patch]
+    assignees:
+      - "<the repo owner>"
 ```
+
+Minor and patch updates share one pull request, and each major arrives alone. `/setup-common` step 8b says why `cooldown` and `assignees` are there, and why the entry names no `labels`.
 
 ### 8. Verify
 

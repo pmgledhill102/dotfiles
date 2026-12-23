@@ -708,42 +708,52 @@ finished on 2026-11-06. Apply the rules in order. The first match wins.
 
 1. **Public repository:** GitHub-hosted. Minutes are free there, and
    self-hosted runners are not used on public repositories. A public repo
-   that carries the rule-5 expression below meets this by never setting
+   that carries the rule-6 expression below meets this by never setting
    `RUNNER`.
 2. **Job needs a Docker daemon or `sudo`, and no native route exists:**
    `ubuntu-latest`.
-3. **Job holds a write permission, `id-token: write` included, signs in to a
+3. **Job builds for iOS or macOS, in a private repository:**
+   `[self-hosted, macOS]`, the virtual machine on the owner's Mac. It is the
+   one self-hosted label written out in a workflow, because there is no
+   hosted fallback worth paying for by default.
+4. **Job holds a write permission, `id-token: write` included, signs in to a
    cloud, or mints an App token:** GitHub-hosted, in every repository (the
    owner's decision of 2026-12-23). A job on our own runners runs third-party
    tools beside its token, and the egress allowlist does not stop a token
    leaving through an allowed host. `ubuntu-slim` fits a job that is only
    shell, `curl`, `jq` and `gh`; otherwise `ubuntu-latest`. It costs 0.2 to
    0.6 cents a run.
-4. **Short jobs, in a private repository:** fold them first (the owner's
+5. **Short jobs, in a private repository:** fold them first (the owner's
    decision of 2026-12-21, replacing a 60 s threshold for `ubuntu-slim`). A check under
    about a minute rides in the job beside it, as
    [Job shape and when checks run](#job-shape-and-when-checks-run) says, and
    a `needs:` chain of short jobs becomes one job. What is still short after
-   that, gate jobs included, takes rule 5 like any other job. Do not send it
-   to `ubuntu-slim`: slim bills a whole minute of plan time on a private
-   repository, as `ubuntu-latest` does, while a Cloud Run job costs only its
-   instance seconds, start-up included.
-   The cost is start-up. A Cloud Run job waits about 32 s median (53 s at
-   p90) from creation to running, against 3 s on slim and 7 s on
-   `ubuntu-latest`, so checks that run side by side finish about 25 s later,
-   and a chain pays the wait at every link. That is why folding comes first.
-   `ubuntu-slim` remains for public repositories, where rule 1 keeps every
-   job on hosted, and for a job that must start within seconds, with a
-   comment on `runs-on` saying why.
-5. **Every other job in a private repository:**
-   `${{ vars.RUNNER || 'ubuntu-latest' }}`, provided it passes the speed
-   test.
-6. **Fails the speed test:** fix the cause, or leave it on `ubuntu-latest`.
+   that, gate jobs included, takes rule 6 like any other job. The reason is
+   start-up, and one minute as the least a job can bill on every runner but
+   `cloudrun-2s`:
 
-Every job has a hosted route back: a repository returns to hosted by
-clearing one variable. **A hard-coded self-hosted label is not allowed.**
-The `setup-*` skills write the rule-5 expression for every job they stamp,
-except where rule 2, rule 3 or an exception applies, so a new repository is
+   | Runner | Starts in (median) | Per minute | Limits |
+   | --- | --- | --- | --- |
+   | `ubuntu-latest` | 7 s | $0.006 | none here |
+   | `ubuntu-slim` | 3 s | $0.002 | 1 vCPU, 5 GB, no Docker, 15 minutes a job |
+   | `cloudrun-2` (a job) | 32 s | $0.00312 | no Docker, no `sudo` |
+   | `cloudrun-2s` (a service) | 9 s | about 10% more per job than `cloudrun-2`, less for a job under about 45 s | the same, and 20 jobs at once |
+
+   A chain pays the wait at every link, which is why folding comes first.
+   `ubuntu-slim` is both cheaper and quicker than `cloudrun-2` for a job of
+   under a minute, so in a repository whose `RUNNER` is `cloudrun-2` it may
+   take a short shell job, with a comment on `runs-on` saying why.
+6. **Every other job in a private repository:**
+   `${{ vars.RUNNER || 'ubuntu-latest' }}`, provided it passes the speed
+   test. A job limited by CPU and too slow on 2 vCPU takes
+   `${{ vars.RUNNER_LARGE || vars.RUNNER || 'ubuntu-latest' }}`, which falls
+   back where no larger runner is set.
+7. **Fails the speed test:** fix the cause, or leave it on `ubuntu-latest`.
+
+Every job but rule 3's has a hosted route back: a repository returns to hosted by
+clearing one variable. **No other self-hosted label is hard-coded.**
+The `setup-*` skills write the rule-6 expression for every job they stamp,
+except where rule 2, 3 or 4 or an exception applies, so a new repository is
 compliant from the start and stays on hosted until its owner sets `RUNNER`.
 
 #### Tools wrapped in Docker
@@ -761,8 +771,8 @@ Compare the median duration of successful runs of the same job:
 
 - at least 10 runs on each runner, excluding runs from the branch that made
   the move;
-- self-hosted time includes startup, currently about 30 s from GitHub
-  creating the job to the job starting;
+- self-hosted time includes startup, from GitHub creating the job to the
+  job starting;
 - **warm caches on both sides.** A job's first runs on a new runner kind can
   be far slower while caches build (540 s cold against 354 s warm in one
   case), and a cache key that changes between runner kinds leaves the new

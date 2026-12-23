@@ -150,6 +150,14 @@ stated rather than inferred from where it sits.
 - **Verify CLI flags before using them — for both commands you run AND advice you give the user**: Run `<tool> --help` or `<tool> help <subcommand>` locally before committing or before recommending a flag in chat. `--no-lock`-style hallucinations waste a round-trip whether they fire in your own call or in the user's terminal after you suggest them
 - **Multi-step probe loops go in a script file, not inline**: For anything that loops over hosts/endpoints/cases, write a script to a scratch directory and run it, rather than composing the loop in a single shell call. Interactive shells differ from `sh` in ways that fail silently, and the traps are surface-specific — the environment fragment composed into this file names the ones that apply here
 
+**When you add or change a GitHub Actions workflow**, the rules and their reasons are in [`github-standards.md`](https://github.com/pmgledhill102/dotfiles/blob/main/agent/home/standards/github-standards.md#checks-and-ci). The ones most often missed:
+
+- **One pull request workflow, one required gate.** Add a check as a step or a job there, with no `paths:` or `branches:` on `pull_request`, and list a new job in the gate's `needs`
+- A check of under about a minute is a step of an existing job, with `if: ${{ !cancelled() }}`: GitHub bills every job as a whole minute
+- `runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}`. **A job with any write permission, `id-token` included, or an App token stays on a GitHub-hosted runner.** Never set `RUNNER` in a public repo
+- Every job has `timeout-minutes`; the workflow has `permissions: contents: read` and the standard's `concurrency` block; actions are pinned to a full commit SHA
+- Prove a new check can fail, on a throwaway branch
+
 ### Languages and stacks
 
 - **New code, by kind** ([ADR-0027](https://github.com/pmgledhill102/dotfiles/blob/main/agent/adrs/0027-language-choice.md)): services, command-line tools and daemons in Go, standard library first; scripts in POSIX `sh`; anything in a browser in TypeScript. Extending an existing project uses that project's language, which overrides these defaults
