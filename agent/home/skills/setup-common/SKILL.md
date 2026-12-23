@@ -860,7 +860,7 @@ It needs the merger token from 8d, and `id-token: write`, which the job grants i
 
 **Arming auto-merge is the approval** on a repo with this workflow: the ruleset requires no review, so an armed PR merges once its checks pass. An agent arms its own PR only at title or description depth, never at diff depth, and never in a repo whose `AGENTS.md` says `Merge: owner only`.
 
-The reasons behind each property are in [github-standards.md](../../standards/github-standards.md#keeping-armed-prs-current), and the properties themselves are declared in [`home/standards/github-repo.json`](../../standards/github-repo.json) under the `automerge` tier's `files` block, the same arrangement as 8c. Change the sample above and the spec in the same PR.
+The reasons behind each property are in the [standard's rationale](https://github.com/pmgledhill102/agentic-coding-config/blob/main/docs/github-standards-rationale.md#keeping-armed-prs-current), and the properties themselves are declared in [`home/standards/github-repo.json`](../../standards/github-repo.json) under the `automerge` tier's `files` block, the same arrangement as 8c. Change the sample above and the spec in the same PR.
 
 ### 9. Agent permissions for cloud sessions
 

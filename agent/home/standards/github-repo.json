@@ -369,7 +369,7 @@
   ],
   "prohibitions_are_narrow": "`applies_below_tier` is resolved through `extends`, not by name: a repo is below a tier when that tier is not in its own tier's extends chain. Each prohibition carries its own `because` because the distinction is hardening versus safety control — a dependabot.yml on a dormant repo is beneficial coverage, an ungated auto-merge is not. A blanket \"nothing above your tier\" would erode the permissive defaults of principles/repos.md and must not be written.",
   "terraform": {
-    "applies_to": "Every repository whose git tree contains a `*.tf` file, whatever its tier. Rationale in github-standards.md#terraform-versions.",
+    "applies_to": "Every repository whose git tree contains a `*.tf` file, whatever its tier. Rationale in docs/github-standards-rationale.md#terraform-versions.",
     "pin": "1.17.3",
     "pin_why": "The one version CI and the cloud sandbox run, on the current stable minor line. Declared here once: cloud/bootstrap.sh's TF_VER is asserted equal to it by tests/github-repo-standard.py, and each repo's workflow pin is a copy the sweep compares against it. Move it as one change with every repo's CI, because a newer Terraform writes state an older one cannot read back.",
     "floor": "1.11",
