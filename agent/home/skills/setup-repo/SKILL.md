@@ -123,7 +123,7 @@ Determine the CI status check names to require. Prefer deriving them from an **a
 Two hazards to warn the user about while doing this:
 
 - **Required checks are a rename trap.** Rules store check names as opaque strings. Rename or remove a CI job and the old name is required forever, never reports, and every PR is blocked with no failing check to point at — nothing warns you. Whenever a CI job is renamed, removed, or a language port swaps one check for another, the required contexts must be updated in the same change.
-- **Path-filtered jobs cannot be required checks.** A job behind a `paths:` filter never reports on PRs it skips, so PRs touching other files block forever. The language skills deliberately write path-filtered workflows — those jobs are ineligible; only require checks that run on every PR. `setup-common`'s `Checks` job is unfiltered for this reason.
+- **A path-filtered workflow cannot be required, and leaving it out lets its failures merge.** It never reports on a PR it skips, so requiring it blocks those PRs forever. If a `pull_request` workflow has a `paths:` filter, move its jobs behind the gate first: the standard's [One workflow, one gate](../../standards/github-standards.md#one-workflow-one-gate) has the pattern. Until then, name it in the summary as a check that cannot block a merge.
 
 **Assert the contexts list; never merge it with what is already required.**
 The list derived from live runs is authoritative — apply it as the complete
@@ -135,13 +135,13 @@ accumulate silently and only surface as a blocked PR: one repo required both
 composite when it runs), so **no possible PR could merge** — and nothing
 caught it until the next PR, months after the rename that caused it.
 
-**For a new repo, prefer requiring one gate context per required
-workflow** (the standard's
-[Job shape and when checks run](../../standards/github-standards.md#job-shape-and-when-checks-run)):
-for a repo set up by `setup-common`, that is `Checks` alone. Jobs behind a
-gate can then be merged, split or renamed with no ruleset change. On a repo
-that already requires per-job names, keep them: standardising existing
-repos' contexts is deferred estate-wide.
+**Require the gate and nothing else** (the standard's
+[One workflow, one gate](../../standards/github-standards.md#one-workflow-one-gate)):
+`Gate` where the pull request workflow has one, and `Checks` where that is its
+only job. On a repo that still requires per-job names, keep them until its
+workflows move to the pattern. Then change the ruleset as that pull request
+merges, because an older open pull request reports no `Gate` until it is
+brought up to date.
 
 Apply **one ruleset** targeting the default branch. Create it with
 `gh api -X POST repos/{owner}/{repo}/rulesets --input <file>`; if step 1 found

@@ -254,7 +254,9 @@ Read any existing `.gitignore` first and only add lines that are missing.
 
 ### 7. GitHub Actions workflows
 
-Create or update CI workflows. Every check here takes seconds, so they run as named steps of **one `Checks` job** rather than a job each: GitHub bills every job in whole minutes, so a job per check bills several minutes for one minute's work. The standard's [Job shape and when checks run](../../standards/github-standards.md#job-shape-and-when-checks-run) carries the rules this file follows. Gitleaks and cspell scan all files, and actionlint and zizmor are cheap enough to run on every PR, so nothing in the job is path-filtered and `Checks` can be the repo's one required context.
+Create or update CI workflows. Every check here takes seconds, so they run as named steps of **one `Checks` job** rather than a job each: GitHub bills every job in whole minutes, so a job per check bills several minutes for one minute's work. The standard's [Job shape and when checks run](../../standards/github-standards.md#job-shape-and-when-checks-run) carries the rules this file follows. Gitleaks and cspell scan all files, and actionlint and zizmor are cheap enough to run on every PR, so nothing in the job is filtered and `Checks` is the repo's one required check.
+
+**This is the repo's only pull request workflow.** The language skills add steps to `Checks` or jobs beside it, never a workflow of their own. With the first job beyond `Checks`, add the detection step and the `Gate` job from the standard's [One workflow, one gate](../../standards/github-standards.md#one-workflow-one-gate), and require `Gate` in place of `Checks`.
 
 Add to `.github/workflows/ci.yml` (or create if needed). The trigger below is part of the snippet, not a placeholder. Three things about it are load-bearing:
 
@@ -272,6 +274,9 @@ on:
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
 
 jobs:
   checks:
@@ -334,7 +339,7 @@ jobs:
 
 **Nothing in this job is skipped on a text-only pull request**, because every step takes seconds. A repo that adds an expensive step or job to its required checks follows the standard's [Skipping work on text-only pull requests](../../standards/github-standards.md#skipping-work-on-text-only-pull-requests).
 
-**`runs-on` is `${{ vars.RUNNER || 'ubuntu-latest' }}`**, so the job runs on GitHub-hosted until the owner sets the repository variable `RUNNER`, and returns to hosted when it is cleared. Never write a self-hosted label in its place, and never set `RUNNER` in a public repository. The rules for when a job may move are the standard's [Which runner a job uses](../../standards/github-standards.md#which-runner-a-job-uses). Every `setup-*` skill writes the same expression, and none stamps a Docker container action: a tool such an action wraps is installed natively at a pinned version instead, so the job can run on a runner with no Docker daemon. A job that must keep one stays on `ubuntu-latest`, with a comment on `runs-on` saying why (the standard's [Tools wrapped in Docker](../../standards/github-standards.md#tools-wrapped-in-docker)).
+**`runs-on` is `${{ vars.RUNNER || 'ubuntu-latest' }}`** in every job that holds only read permissions, so the job runs on GitHub-hosted until the owner sets the repository variable `RUNNER`, and returns to hosted when it is cleared. Never write a self-hosted label in its place, and never set `RUNNER` in a public repository. The rules for when a job may move are the standard's [Which runner a job uses](../../standards/github-standards.md#which-runner-a-job-uses). A job with a write permission, `id-token` included, stays on a GitHub-hosted runner. Every `setup-*` skill follows both rules, and none stamps a Docker container action: a tool such an action wraps is installed natively at a pinned version instead, so the job can run on a runner with no Docker daemon. A job that must keep one stays on `ubuntu-latest`, with a comment on `runs-on` saying why (the standard's [Tools wrapped in Docker](../../standards/github-standards.md#tools-wrapped-in-docker)).
 
 The job's `permissions:` block is required: the default `GITHUB_TOKEN` no longer grants `pull-requests: read`, and `gitleaks-action` needs it in PR context to fetch the PR's commit list. Without it, the first PR run fails with `403 Resource not accessible by integration`. Job-level rather than workflow-level keeps any job added later least-privilege.
 
@@ -583,7 +588,8 @@ jobs:
   merge:
     needs: evaluate
     if: needs.evaluate.outputs.eligible == 'true' && github.actor == 'dependabot[bot]' # zizmor: ignore[bot-conditions] -- the evaluate job also checks the PR's author
-    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    # Holds id-token: write, so never on RUNNER.
+    runs-on: ubuntu-slim
     timeout-minutes: 5
     # GITHUB_TOKEN gets nothing; id-token: write lets this job ask the broker.
     permissions:
@@ -718,7 +724,8 @@ jobs:
     name: Update armed PRs behind main
     # A fork's branch is its author's to update, so a fork PR is skipped.
     if: github.event_name != 'pull_request_target' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    # Holds id-token: write, so never on RUNNER.
+    runs-on: ubuntu-slim
     timeout-minutes: 5
     # GITHUB_TOKEN gets nothing; id-token: write lets the job ask the broker.
     permissions:

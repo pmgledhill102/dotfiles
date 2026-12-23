@@ -94,27 +94,24 @@ Look up the latest release tag and use it for the `rev:` value. All three hooks 
 
 ### 4. GitHub Actions workflow
 
-Create or update the CI workflow to include Go lint and vulnerability scanning checks, as one job that only runs when Go files change. Use a separate workflow file (e.g., `.github/workflows/go.yml`) with path filters, or add the job to an existing workflow.
+Add the Go checks to the repo's one pull request workflow, `.github/workflows/ci.yml`, which `setup-common` creates. **Do not give them a workflow of their own with a `paths:` filter**: GitHub cannot require a check that may never start, so a failure there would not block a merge. The standard's [One workflow, one gate](../../standards/github-standards.md#one-workflow-one-gate) has the pattern and its reasons. In that file:
 
-The checks run as named steps of **one job**, not a job each: GitHub bills every job in whole minutes, so a job per short check bills a minute for seconds of work. Every step after the first check carries `if: ${{ !cancelled() }}`, so one run shows every failing check and the job still fails. There is no `push` trigger: under the standard's strict ruleset the PR's last run tested the tree that lands on `main`, and `workflow_dispatch` gives a full run by hand. The rules, and the precondition that a repo whose ruleset is not strict restores `push: branches: [main]`, are in the standard's [Job shape and when checks run](../../standards/github-standards.md#job-shape-and-when-checks-run). If the repo already runs these checks as separate jobs, fold them into this one.
+1. Add the "What changed" step to `Checks` if it is not there, with this line, and list `go` under the job's `outputs`:
+
+   ```sh
+   changed go '*.go' '*go.mod' '*go.sum' .golangci.yml
+   ```
+
+2. Add the job below under `jobs:`.
+3. Add `go` to the `needs` of `Gate`. If this is the first job beyond `Checks`, add `Gate` from the standard and change the ruleset's required check from `Checks` to `Gate` (`/setup-repo` step 5).
+
+The checks run as named steps of **one job**, not a job each: GitHub bills every job in whole minutes, so a job per short check bills a minute for seconds of work. Every step after the first check carries `if: ${{ !cancelled() }}`, so one run shows every failing check and the job still fails. If the repo already runs these checks as separate jobs or in a workflow of their own, move them into this shape and delete the old file.
 
 ```yaml
-name: Go
-on:
-  pull_request:
-    paths: ['**/*.go', 'go.mod', 'go.sum']
-  workflow_dispatch:
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
-permissions:
-  contents: read
-
-jobs:
-  lint:
+  go:
     name: Go Lint
+    needs: checks
+    if: ${{ !cancelled() && needs.checks.outputs.go != 'false' }}
     runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 15
     steps:
@@ -131,6 +128,9 @@ jobs:
           # The Cloud Run runner image carries this version on PATH, so a
           # job there skips the download; hosted runners fetch the binary.
           install-mode: ${{ vars.RUNNER && 'none' || 'binary' }}
+      - name: Tests
+        if: ${{ !cancelled() }}
+        run: go test -race ./...
       # Switches the job to the newest toolchain for govulncheck; see below.
       - name: Set up Go stable
         if: ${{ !cancelled() }}
@@ -147,8 +147,10 @@ jobs:
           govulncheck ./...
 ```
 
+**Tests belong in this job** while the suite takes under about a minute, and in a job of their own, added in the same way, once it takes longer. Match the command to the project's test runner. Leave the step out only while the project has no tests, and add it with the first one.
+
 The two checks deliberately select the toolchain differently, so keep the
-steps in this order: golangci-lint runs under the first `setup-go`, and the
+steps in this order: golangci-lint and the tests run under the first `setup-go`, and the
 second one switches the job to `stable` for govulncheck. Its `cache: false`
 leaves the module cache to the first. Lint asks "does this code hold up under the version the module claims
 to support?", which is `go-version-file: go.mod` — the module's compatibility

@@ -118,31 +118,25 @@ For Maven projects, use `mvn spotless:check` as the entry instead.
 
 ### 6. GitHub Actions workflow
 
-Create or update the CI workflow to include Java linting and dependency auditing jobs that only run when Java files change. Use a separate workflow file (e.g., `.github/workflows/java.yml`) with path filters, or add jobs to an existing workflow.
+Add the Java checks to the repo's one pull request workflow, `.github/workflows/ci.yml`, which `setup-common` creates. **Do not give them a workflow of their own with a `paths:` filter**: GitHub cannot require a check that may never start, so a failure there would not block a merge. The standard's [One workflow, one gate](../../standards/github-standards.md#one-workflow-one-gate) has the pattern and its reasons. In that file:
 
-These stay **two jobs**, the exception the standard allows: OWASP Dependency Check downloads the vulnerability database and runs for minutes, so it is real work, and running it beside the build saves wall-clock time. The short checks share the build's job instead, as named steps, and the second carries `if: ${{ !cancelled() }}` so both report in one run. There is no `push` trigger: under the standard's strict ruleset the PR's last run tested the tree that lands on `main`, and `workflow_dispatch` gives a full run by hand. The rules, and the precondition that a repo whose ruleset is not strict restores `push: branches: [main]`, are in the standard's [Job shape and when checks run](../../standards/github-standards.md#job-shape-and-when-checks-run).
+1. Add the "What changed" step to `Checks` if it is not there, with these lines, and list `java` and `dependency-check` under the job's `outputs`:
+
+   ```sh
+   changed java '*.java' '*build.gradle*' '*pom.xml' '*settings.gradle*'
+   changed dependency-check '*.java' '*build.gradle*' '*pom.xml' '*settings.gradle*' '*.jar'
+   ```
+
+2. Add the jobs below under `jobs:`.
+3. Add `java` and `dependency-check` to the `needs` of `Gate`. If this is the first job beyond `Checks`, add `Gate` from the standard and change the ruleset's required check from `Checks` to `Gate` (`/setup-repo` step 5).
+
+These stay **two jobs**, the exception the standard allows: OWASP Dependency Check downloads the vulnerability database and runs for minutes, so it is real work, and running it beside the build saves wall-clock time. The short checks share the build's job, as named steps. Every step after the first check carries `if: ${{ !cancelled() }}`, so one run shows every failing check and the job still fails. If the repo already runs these checks as separate jobs or in a workflow of their own, move them into this shape and delete the old file.
 
 ```yaml
-name: Java
-on:
-  pull_request:
-    paths: ['**/*.java', 'build.gradle*', 'pom.xml', 'settings.gradle*']
-  # Weekly on main, so the vulnerability data cache is saved where every PR can restore it.
-  schedule:
-    - cron: '<minute> <hour> * * 1'
-  workflow_dispatch:
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
-permissions:
-  contents: read
-
-jobs:
-  lint:
+  java:
     name: Spotless & Lint
-    if: ${{ github.event_name != 'schedule' }}
+    needs: checks
+    if: ${{ !cancelled() && needs.checks.outputs.java != 'false' }}
     runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 15
     steps:
@@ -161,6 +155,8 @@ jobs:
 
   dependency-check:
     name: OWASP Dependency Check
+    needs: checks
+    if: ${{ !cancelled() && needs.checks.outputs.dependency-check != 'false' }}
     runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 15
     env:
@@ -202,11 +198,22 @@ jobs:
 
 Dependency-Check is installed from its release zip rather than through `dependency-check/Dependency-Check_Action`, which is a Docker container action and so needs a Docker daemon: the native job can run on any runner `RUNNER` names. Three things differ from the action, and each is load-bearing:
 
-- **It keeps its own vulnerability data.** The action ran `--noupdate` against a database baked into its nightly image. Natively, Dependency-Check downloads the NVD data into `--data` and updates it on each run. The cache keeps that download to one a week: a run restores the newest copy, updates it incrementally, and the first run of a new ISO week saves the result. GitHub scopes a cache saved on a PR branch to that PR, so the weekly `schedule` run on `main` is what saves a copy every PR can restore; without it each new PR downloads the whole database. The key carries the version, because a new release can change the database format.
+- **It keeps its own vulnerability data.** The action ran `--noupdate` against a database baked into its nightly image. Natively, Dependency-Check downloads the NVD data into `--data` and updates it on each run. The cache keeps that download to one a week: a run restores the newest copy, updates it incrementally, and the first run of a new ISO week saves the result. GitHub scopes a cache saved on a PR branch to that PR, so a weekly run on `main` is what saves a copy every PR can restore; without it each new PR downloads the whole database. The key carries the version, because a new release can change the database format.
 - **It needs an NVD API key.** Request one free from the NVD and store it as the repository secret `NVD_API_KEY`. Without one the download is rate-limited hard: the first run takes far longer and can fail part-way. The step writes the key to a properties file because a key passed as `--nvdApiKey` lands in any log line that echoes the command.
 - **It fails on findings.** Dependency-Check exits 0 whatever it finds unless it is given `--failOnCVSS`, and the action passed none, so that step was decorative. `7` fails the job on a High or Critical CVSS score; lower it to fail on more. A false positive is suppressed in a `--suppression` file, not by raising the threshold.
 
-Take `DEPENDENCY_CHECK_VERSION` from the latest Dependency-Check release. The release publishes a GPG signature (`.asc`) rather than a checksum file: verify the zip against it at setup time where you can, then pin its `sha256sum` as `DEPENDENCY_CHECK_SHA256`, so later runs prove they got the same bytes. It is not a Dependabot ecosystem, so bump both by hand. The `schedule` line is for the cache, so the lint job skips it; the weekly Dependency Check run on `main` also catches a CVE published against a dependency that has not changed.
+Add that weekly run to `ci.yml`'s triggers. It runs every job, because anything that is not a pull request answers `true` in the detection step:
+
+```yaml
+on:
+  pull_request:
+  # Weekly on main, so the vulnerability data cache is saved where every PR can restore it.
+  schedule:
+    - cron: '<minute> <hour> * * 1'
+  workflow_dispatch:
+```
+
+Take `DEPENDENCY_CHECK_VERSION` from the latest Dependency-Check release. The release publishes a GPG signature (`.asc`) rather than a checksum file: verify the zip against it at setup time where you can, then pin its `sha256sum` as `DEPENDENCY_CHECK_SHA256`, so later runs prove they got the same bytes. It is not a Dependabot ecosystem, so bump both by hand. The weekly Dependency Check run on `main` also catches a CVE published against a dependency that has not changed.
 
 To prove the Dependency Check step can still fail, commit a jar with a known Critical CVE (for example `commons-collections-3.2.1.jar`, CVE-2015-7501) on a **separate throwaway branch** and open a do-not-merge draft PR from it, as the standard's [Proving a check can fail](../../standards/github-standards.md#proving-a-check-can-fail) describes.
 

@@ -74,42 +74,15 @@ If the project has no `package.json` (a docs-only repo), either install prettier
 
 ### 4. GitHub Actions workflow
 
-Create or update the CI workflow to include a markdown lint job that only runs when markdown files change.
+Markdownlint takes seconds, so add it as a step of the `Checks` job in `.github/workflows/ci.yml`, which `setup-common` creates, rather than a job or a workflow of its own: GitHub bills every job in whole minutes, and a workflow with a `paths:` filter cannot block a merge (the standard's [One workflow, one gate](../../standards/github-standards.md#one-workflow-one-gate)). It runs on every pull request.
 
 ```yaml
-  markdown-lint:
-    name: Markdown Lint
-    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
-    timeout-minutes: 15
-    if: >-
-      github.event_name != 'pull_request' ||
-      github.event.pull_request.head.repo.full_name == github.repository
-    steps:
-      - uses: actions/checkout@<full-sha> # <version>
-        with:
-          persist-credentials: false
-      - uses: DavidAnson/markdownlint-cli2-action@<full-sha> # <version>
+      - name: Markdown Lint
+        if: ${{ !cancelled() }}
+        uses: DavidAnson/markdownlint-cli2-action@<full-sha> # <version>
 ```
 
-Add a path filter on the workflow trigger so this job only runs when relevant files change:
-
-```yaml
-on:
-  pull_request:
-    paths: ['**/*.md']
-  workflow_dispatch:
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
-permissions:
-  contents: read
-```
-
-There is no `push` trigger: under the standard's strict ruleset the PR's last run tested the tree that lands on `main`, and `workflow_dispatch` gives a full run by hand. The rules, and the precondition that a repo whose ruleset is not strict restores `push: branches: [main]`, are in the standard's [Job shape and when checks run](../../standards/github-standards.md#job-shape-and-when-checks-run).
-
-If there's already a CI workflow with broader triggers, either add markdownlint there as a step of an existing short job, rather than a job of its own (GitHub bills every job in whole minutes), or create a separate workflow file (e.g., `.github/workflows/markdown.yml`) with the path filter. Don't duplicate if a markdown lint job already exists.
+If the repo has a separate markdownlint job or workflow, replace it with this step, delete the old file, and take the old name out of the ruleset if it was required.
 
 ### 5. Verify
 

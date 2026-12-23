@@ -58,39 +58,17 @@ Use the `rev:` shown, not the latest tag. It is the estate pin from agentic-codi
 
 ### 5. GitHub Actions workflow
 
-Create or update the CI workflow to include a ShellCheck job that only runs when shell files change. Use a separate workflow file (e.g., `.github/workflows/shell.yml`) with path filters, or add a job to an existing workflow.
-
-There is no `push` trigger: under the standard's strict ruleset the PR's last run tested the tree that lands on `main`, and `workflow_dispatch` gives a full run by hand. The rules, and the precondition that a repo whose ruleset is not strict restores `push: branches: [main]`, are in the standard's [Job shape and when checks run](../../standards/github-standards.md#job-shape-and-when-checks-run). If the repo has other short checks in their own jobs, fold ShellCheck in as a step rather than adding a job: GitHub bills every job in whole minutes.
+ShellCheck takes seconds, so add it as a step of the `Checks` job in `.github/workflows/ci.yml`, which `setup-common` creates, rather than a job or a workflow of its own: GitHub bills every job in whole minutes, and a workflow with a `paths:` filter cannot block a merge (the standard's [One workflow, one gate](../../standards/github-standards.md#one-workflow-one-gate)). It runs on every pull request.
 
 ```yaml
-name: Shell
-on:
-  pull_request:
-    paths: ['**/*.sh', '**/*.bash']
-  workflow_dispatch:
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
-permissions:
-  contents: read
-
-jobs:
-  shellcheck:
-    name: ShellCheck
-    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@<full-sha> # <version>
-        with:
-          persist-credentials: false
-      - uses: ludeeus/action-shellcheck@<full-sha> # <version>
+      - name: ShellCheck
+        if: ${{ !cancelled() }}
+        uses: ludeeus/action-shellcheck@<full-sha> # <version>
         with:
           scandir: '.'
 ```
 
-Don't duplicate if a ShellCheck job already exists. Look up the latest pinned commit SHA for `ludeeus/action-shellcheck`.
+If the repo has a separate ShellCheck job or workflow, replace it with this step, delete the old file, and take the old name out of the ruleset if it was required. Look up the latest pinned commit SHA for `ludeeus/action-shellcheck`.
 
 ### 6. Verify
 

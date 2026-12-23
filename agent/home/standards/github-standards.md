@@ -16,9 +16,8 @@ fetching at read time fails exactly when the standard is needed, and a failed
 fetch cannot be told apart from a standard that says nothing. The machine-
 readable half is `github-repo.json` beside it.
 
-Status: accepted 2026-08-29. Required-check *contexts* remain repo-specific
-for now — see [Checks and CI](#checks-and-ci) for what is settled and what
-is deferred.
+Status: accepted 2026-08-29. The one required check per repo was decided on
+2026-12-23: see [Checks and CI](#checks-and-ci).
 
 How this document relates to the rest of the estate:
 
@@ -424,16 +423,16 @@ assumes is supplied by the ruleset, not by the flag.
 
 ## Checks and CI
 
-Settled 2026-08-29: **required-check contexts stay repo-specific for now.**
-The ruleset migration carries each repo's existing required checks across
-as they are; standardising which contexts every repo must require is
-deferred until after the migration, so the two changes cannot be confused
-with each other when something breaks.
+Decided by the owner on 2026-12-23: **every check that applies to a pull
+request can block its merge.** A repo has one pull request workflow with one
+required check, and the workflow itself decides which jobs a pull request
+needs. The pattern is in
+[One workflow, one gate](#one-workflow-one-gate).
 
-Current practice, from `/setup-common`: every repo gets one `Checks` job
-that runs gitleaks, cspell, actionlint and zizmor as steps; language skills
-add a workflow of their own, path-filtered to their files; GitHub Actions are
-pinned to commit SHAs. How jobs are shaped, cancelled and triggered is in
+`/setup-common` writes that workflow with one `Checks` job, which runs
+gitleaks, cspell, actionlint and zizmor as steps. Each language skill adds a
+step or a job to the same file, never a workflow of its own. GitHub Actions
+are pinned to commit SHAs. How jobs are shaped, cancelled and triggered is in
 [Job shape and when checks run](#job-shape-and-when-checks-run); which
 runner a job uses is in [Which runner a job uses](#which-runner-a-job-uses);
 and how an expensive required job skips a text-only PR is in
@@ -453,12 +452,10 @@ rather than conventions:
   branch filtering or a commit message leaves its checks **Pending** and
   blocks merging, whereas a job skipped by a conditional reports
   **Success** — so "avoid requiring workflows that can be skipped", and
-  filter at the job or step level when a build needs it. Measured
-  2026-09-05: 19 of 21 required-check workflows already complied, and the
-  two that did not each had PRs that could never merge. The language
-  workflows the `setup-*` skills write are path-filtered by design and are
-  therefore ineligible as required checks; `setup-common` runs actionlint
-  as a step of its unfiltered `Checks` job so that it can be required. Two
+  filter at the job or step level when a build needs it. Leaving the
+  filtered workflow out of the required checks is not a fix: its checks can
+  then fail and the PR still merges. So a check workflow has no `paths:` or
+  `paths-ignore:` on `pull_request` at all, required or not. Two
   gotchas for anyone checking this:
   contexts key on the job's `name:` when set, otherwise the job id; and
   `on: [push, pull_request]` is unfiltered and fine, so a checker that
@@ -482,16 +479,127 @@ rather than conventions:
   detection lives in the estate sweep, and each repo drops the filter in
   its own PR.
 
-Deferred until after the migration, recorded so the discussion has a home:
+### One workflow, one gate
 
-- **Which contexts are *required*** (ruleset-enforced) versus merely run.
-  Required contexts are named by job, so renaming a job silently detaches
-  it from the ruleset — a naming-stability convention is the prerequisite
-  for requiring aggressively, and should be decided before contexts are
-  standardised. The single-gate preference below is that convention for new
-  repos; existing repos keep their contexts until this is decided.
-- Whether a uniform minimum (lint + secrets) should be required on every
-  active repo, with language gates required only where the language exists.
+GitHub has no setting for "require this check only when it is relevant". A
+required check that never starts blocks the merge, and a check that is not
+required never blocks one. The way through is that a job skipped by an `if:`
+counts as passed, so the choice of what to run belongs inside one workflow
+that always starts:
+
+1. **The workflow runs on every pull request**, with no `paths:` filter.
+2. **Its first job works out what changed.** That is `Checks`, which runs on
+   every pull request anyway, so detection costs a few seconds rather than a
+   billed job.
+3. **A job needed only for some files has an `if:` on that answer.**
+4. **A last job, `Gate`, always runs and is the one required check.** It
+   fails if any job failed, was cancelled, or was skipped when its files had
+   changed.
+
+**A repo whose checks all fit in `Checks` stops there.** That job is the gate,
+and the steps below are not needed. Add them with the first job beyond it.
+
+**The detection step** goes in `Checks`, straight after the checkout, which
+needs a `fetch-depth` of 2 or more (0 is fine):
+
+```yaml
+  checks:
+    name: Checks
+    outputs:
+      go: ${{ steps.changed.outputs.go }}
+    steps:
+      # The checkout.
+      - name: What changed
+        id: changed
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          # changed <job id> <git pathspec>...
+          # Only a clean "no difference" answers false. Any other event, a
+          # commit that is not a merge, or a git error answers true.
+          changed() {
+            job=$1; shift
+            answer=true
+            if [ "$EVENT" = pull_request ] &&
+               git rev-parse -q --verify 'HEAD^2' >/dev/null &&
+               git diff --quiet --no-renames 'HEAD^1' HEAD -- "$@" .github/workflows; then
+              answer=false
+            fi
+            echo "$job=$answer" | tee -a "$GITHUB_OUTPUT"
+          }
+          changed go '*.go' '*go.mod' '*go.sum' .golangci.yml
+```
+
+List every file the job's result depends on, not only its source files: test
+fixtures, embedded files and the tool's own config count too. In a git
+pathspec `*` crosses directories, so `'*.go'` matches at any depth. A change
+to a workflow file runs everything.
+
+**Each job that depends on the answer** has the same id as its output:
+
+```yaml
+  go:
+    name: Go
+    needs: checks
+    if: ${{ !cancelled() && needs.checks.outputs.go != 'false' }}
+```
+
+`!cancelled()` lets the job run when `Checks` failed, so one push shows every
+failure. Comparing with `'false'` means a missing answer runs the job.
+
+**The gate** lists every other job in the file under `needs`:
+
+```yaml
+  gate:
+    name: Gate
+    needs: [checks, go]
+    if: always()
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 5
+    steps:
+      - name: Every job passed, or was not needed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          wrong=$(jq -rn 'env.NEEDS | fromjson | .checks.outputs as $changed
+            | to_entries[]
+            | (if $changed[.key] == "false" then "skipped" else "success" end) as $want
+            | select(.value.result != $want)
+            | "\(.key): \(.value.result), expected \($want)"')
+          if [ -n "$wrong" ]; then
+            echo "$wrong"
+            exit 1
+          fi
+```
+
+- **`always()`, not `!cancelled()`.** A gate skipped by a cancelled run counts
+  as passed.
+- **It never changes when a job is added**, apart from `needs`. That line is
+  the one to remember: a job missing from it cannot block a merge.
+- A job with a second reason to skip, such as one that needs a secret a fork
+  cannot read, needs that case added to `$want`.
+- The gate is a billed job of a few seconds, which is why a repo with only
+  `Checks` does not have one.
+
+**Moving a repo with several workflows.** A large repo can keep a file per
+service and call it from the one workflow, as CPython does: the file's
+`pull_request` trigger becomes `workflow_call`, and the calling job is
+`uses: ./.github/workflows/<file>` with the `needs` and `if` above. Three
+things change for the called file:
+
+- **Remove its `concurrency` block.** `github.workflow` is the caller's name
+  there, so the group is the caller's own, and the two cancel each other.
+- **Grant its permissions on the calling job.** A called workflow can lower
+  the token's permissions and never raise them.
+- **Its checks are renamed** to `<calling job> / <job>`. Change the ruleset
+  in the same pull request if it required the old names.
+
+Work that is not a check (deploys, scheduled scans, the auto-merge
+workflows) keeps its own file and triggers.
+
+**Existing repos move when their CI is next worked on**, and the ruleset
+changes to `Gate` with the move. A repo whose gate has another name keeps it.
+A check left advisory on purpose has a comment on its trigger saying why.
 
 ### Job shape and when checks run
 
@@ -543,31 +651,10 @@ and that state is never tested. This block is for check workflows only; a
 workflow that acts on `main`, such as a deploy or `setup-common`'s "Update
 auto-merge PRs", keeps its own serialised group.
 
-**Prefer requiring a single gate job.** For a new repo, require one context
-per required workflow. Where the workflow is one job, as `setup-common`'s
-`Checks` is, that job is the gate. Where it has several, add a final job
-that every other job feeds:
-
-```yaml
-  gate:
-    name: Gate
-    needs: [build, test]
-    if: ${{ !cancelled() }}
-    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
-    timeout-minutes: 5
-    steps:
-      - if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
-        run: exit 1
-```
-
-The jobs behind it can then be merged, split or renamed without a ruleset
-change, which is the rename trap
-[`/setup-repo`](../skills/setup-repo/SKILL.md) warns about. Use
-`!cancelled()` rather than `always()`: `always()` runs the gate in a
-cancelled run too. The gate is itself a billed job, so it pays only where a
-workflow already has several. This is a preference for new repos, and it
-sits beside the 2026-08-29 decision above rather than reversing it:
-existing repos keep the contexts they require.
+**Require a single gate job**, as
+[One workflow, one gate](#one-workflow-one-gate) sets out. The jobs behind
+it can be merged, split or renamed without a ruleset change, which is the
+rename trap [`/setup-repo`](../skills/setup-repo/SKILL.md) warns about.
 
 **Checks that ran on the PR are not re-run on `main`.** Decided by the owner
 on 2026-12-01, and it holds only under a precondition: **the ruleset
@@ -591,12 +678,13 @@ running on `main`:
   of the merged tree.
 - **Cache seeding.** A workflow whose PR runs restore a cache keyed on the
   tree (setup-go, golangci-lint-action) may also run on `push` to `main`,
-  with the **same `paths`** as its `pull_request` trigger and every job
+  with `paths` that match its detection step and every job
   that does not save that cache guarded by
-  `if: github.event_name == 'pull_request'`. A PR can restore its base
+  `if: github.event_name == 'pull_request'`. Where the check workflow has a
+  gate, put this run in a file of its own instead. A PR can restore its base
   branch's caches but never another PR's, so without a run on `main` every
   PR's first run is cold. The run is there for the cache, not to re-test
-  the tree. A path in `pull_request` alone leaves its PRs cold again,
+  the tree. A path in the detection step alone leaves its PRs cold again,
   silently. Declare the workflow as a deviation so the estate sweep reads
   it as decided.
 
@@ -620,16 +708,23 @@ finished on 2026-11-06. Apply the rules in order. The first match wins.
 
 1. **Public repository:** GitHub-hosted. Minutes are free there, and
    self-hosted runners are not used on public repositories. A public repo
-   that carries the rule-4 expression below meets this by never setting
+   that carries the rule-5 expression below meets this by never setting
    `RUNNER`.
 2. **Job needs a Docker daemon or `sudo`, and no native route exists:**
    `ubuntu-latest`.
-3. **Short jobs, in a private repository:** fold them first (the owner's
+3. **Job holds a write permission, `id-token: write` included, signs in to a
+   cloud, or mints an App token:** GitHub-hosted, in every repository (the
+   owner's decision of 2026-12-23). A job on our own runners runs third-party
+   tools beside its token, and the egress allowlist does not stop a token
+   leaving through an allowed host. `ubuntu-slim` fits a job that is only
+   shell, `curl`, `jq` and `gh`; otherwise `ubuntu-latest`. It costs 0.2 to
+   0.6 cents a run.
+4. **Short jobs, in a private repository:** fold them first (the owner's
    decision of 2026-12-21, replacing a 60 s threshold for `ubuntu-slim`). A check under
    about a minute rides in the job beside it, as
    [Job shape and when checks run](#job-shape-and-when-checks-run) says, and
    a `needs:` chain of short jobs becomes one job. What is still short after
-   that, gate jobs included, takes rule 4 like any other job. Do not send it
+   that, gate jobs included, takes rule 5 like any other job. Do not send it
    to `ubuntu-slim`: slim bills a whole minute of plan time on a private
    repository, as `ubuntu-latest` does, while a Cloud Run job costs only its
    instance seconds, start-up included.
@@ -640,15 +735,15 @@ finished on 2026-11-06. Apply the rules in order. The first match wins.
    `ubuntu-slim` remains for public repositories, where rule 1 keeps every
    job on hosted, and for a job that must start within seconds, with a
    comment on `runs-on` saying why.
-4. **Every other job in a private repository:**
+5. **Every other job in a private repository:**
    `${{ vars.RUNNER || 'ubuntu-latest' }}`, provided it passes the speed
    test.
-5. **Fails the speed test:** fix the cause, or leave it on `ubuntu-latest`.
+6. **Fails the speed test:** fix the cause, or leave it on `ubuntu-latest`.
 
 Every job has a hosted route back: a repository returns to hosted by
 clearing one variable. **A hard-coded self-hosted label is not allowed.**
-The `setup-*` skills write the rule-4 expression for every job they stamp,
-except where rule 2 or an exception applies, so a new repository is
+The `setup-*` skills write the rule-5 expression for every job they stamp,
+except where rule 2, rule 3 or an exception applies, so a new repository is
 compliant from the start and stays on hosted until its owner sets `RUNNER`.
 
 #### Tools wrapped in Docker
@@ -715,7 +810,9 @@ The rule applies to every repository, but it costs work only where there is
 something to skip. A repo whose CI is all cheap, every job well under a
 minute, meets it with no change, and adds no machinery for the pattern.
 Only a repo with an expensive required job (a build, a test suite,
-a matrix, a Docker build) takes one of the two shapes below.
+a matrix, a Docker build) takes one of the two shapes below, and only where
+[per-job detection](#one-workflow-one-gate) does not already cover it: a job
+that runs only for `*.go` files skips a text-only PR without this.
 
 The obvious way to skip, a `paths:` filter on the trigger, is the one the
 rule above forbids for a required check: it leaves the check **Pending**
@@ -726,9 +823,7 @@ where a skipped job or step reports **Success**.
 
 - **Gitleaks.** A secret lands in Markdown as easily as in code.
 - **Markdown lint and cspell.** They are the whole point of a docs PR.
-- **Actionlint and zizmor** may stay path-filtered at the trigger, but only
-  as a workflow of their own that is not a required check. Where they are
-  steps of a required job, as in `setup-common`'s `Checks`, they run: each
+- **Actionlint and zizmor**, as steps of `setup-common`'s `Checks`: each
   takes seconds.
 
 **How the classification works**, the same in both shapes:
@@ -788,50 +883,16 @@ extra job is billed:
         run: docker build .
 ```
 
-**Shape 2: several expensive jobs.** One `changes` job runs the classify
-step, and each expensive job carries a job-level `if:` on its output. A
-skipped job satisfies a required check whatever the reason it skipped, so
-this shape also needs a gate job, which is the required context, and which
-fails on a skip the classification did not intend:
-
-```yaml
-jobs:
-  changes:
-    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
-    timeout-minutes: 5
-    outputs:
-      text_only: ${{ steps.classify.outputs.text_only }}
-    steps:
-      - uses: actions/checkout@<full-sha> # <version>
-        with:
-          fetch-depth: 2
-          persist-credentials: false
-      # The classify step above.
-
-  test:
-    needs: changes
-    if: ${{ needs.changes.outputs.text_only != 'true' }}
-    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
-    steps:
-      # ...
-
-  gate:
-    name: Gate
-    needs: [changes, test]
-    if: ${{ !cancelled() }}
-    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
-    timeout-minutes: 5
-    steps:
-      - if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
-        run: exit 1
-      - name: A skip the classification did not intend
-        if: ${{ needs.test.result == 'skipped' && needs.changes.outputs.text_only != 'true' }}
-        run: exit 1
-```
+**Shape 2: several expensive jobs.** Use
+[One workflow, one gate](#one-workflow-one-gate), with a job-level `if:` on
+each expensive job. Where a job depends on nearly everything, so that listing
+its files is impractical, put the classify step in `Checks`, publish
+`text_only` as an output, and use `needs.checks.outputs.text_only != 'true'`.
+The gate then expects that job to be skipped when `text_only` is `true`: add
+the case to `$want`.
 
 Any run that is not for a pull request, a manual or scheduled one,
-classifies as code and runs everything, so the saving is on pull requests. The two shapes are not exclusive: a repo with one slow
-scanner and one slow test suite in separate jobs takes shape 2.
+classifies as code and runs everything, so the saving is on pull requests.
 
 ### Proving a check can fail
 

@@ -104,28 +104,25 @@ Append this repo to the existing `.pre-commit-config.yaml`:
 
 ### 6. GitHub Actions workflow
 
-Create or update the CI workflow to include Rust linting, formatting, and security scanning checks, as one job that only runs when Rust files change. Use a separate workflow file (e.g., `.github/workflows/rust.yml`) with path filters, or add the job to an existing workflow.
+Add the Rust checks to the repo's one pull request workflow, `.github/workflows/ci.yml`, which `setup-common` creates. **Do not give them a workflow of their own with a `paths:` filter**: GitHub cannot require a check that may never start, so a failure there would not block a merge. The standard's [One workflow, one gate](../../standards/github-standards.md#one-workflow-one-gate) has the pattern and its reasons. In that file:
 
-The checks run as named steps of **one job**, not a job each: GitHub bills every job in whole minutes, so a job per short check bills a minute for seconds of work. Every step after the first check carries `if: ${{ !cancelled() }}`, so one run shows every failing check and the job still fails. There is no `push` trigger: under the standard's strict ruleset the PR's last run tested the tree that lands on `main`, and `workflow_dispatch` gives a full run by hand. The rules, and the precondition that a repo whose ruleset is not strict restores `push: branches: [main]`, are in the standard's [Job shape and when checks run](../../standards/github-standards.md#job-shape-and-when-checks-run). If the repo already runs these checks as separate jobs, fold them into this one.
+1. Add the "What changed" step to `Checks` if it is not there, with this line, and list `rust` under the job's `outputs`:
+
+   ```sh
+   changed rust '*.rs' '*Cargo.toml' '*Cargo.lock' deny.toml
+   ```
+
+2. Add the job below under `jobs:`.
+3. Add `rust` to the `needs` of `Gate`. If this is the first job beyond `Checks`, add `Gate` from the standard and change the ruleset's required check from `Checks` to `Gate` (`/setup-repo` step 5).
+
+The checks run as named steps of **one job**, not a job each: GitHub bills every job in whole minutes, so a job per short check bills a minute for seconds of work. Every step after the first check carries `if: ${{ !cancelled() }}`, so one run shows every failing check and the job still fails. If the repo already runs these checks as separate jobs or in a workflow of their own, move them into this shape and delete the old file.
 
 ```yaml
-name: Rust
-on:
-  pull_request:
-    paths: ['**/*.rs', 'Cargo.toml', 'Cargo.lock']
-  workflow_dispatch:
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
-permissions:
-  contents: read
-
-jobs:
-  lint:
+  rust:
     name: Rust Lint
-    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    needs: checks
+    if: ${{ !cancelled() && needs.checks.outputs.rust != 'false' }}
+    runs-on: ubuntu-latest # holds a write permission, so never on RUNNER
     timeout-minutes: 15
     permissions:
       contents: read
@@ -160,11 +157,16 @@ jobs:
           echo "$CARGO_DENY_SHA256  $RUNNER_TEMP/$name.tar.gz" | sha256sum -c -
           tar -xzf "$RUNNER_TEMP/$name.tar.gz" -C "$RUNNER_TEMP" --strip-components=1 "$name/cargo-deny"
           "$RUNNER_TEMP/cargo-deny" --log-level warn --manifest-path ./Cargo.toml --all-features check
+      - name: Tests
+        if: ${{ !cancelled() }}
+        run: cargo test --all-features
 ```
+
+**Tests belong in this job** while the suite takes under about a minute, and in a job of their own, added in the same way, once it takes longer. Match the command to the project's test runner. Leave the step out only while the project has no tests, and add it with the first one.
 
 Pin `dtolnay/rust-toolchain` to a commit on its `master` branch and name the toolchain in the input. Its `@stable` form is a moving branch, which fails the zizmor check (`unpinned-uses`).
 
-cargo-deny is installed from its release tarball rather than through `EmbarkStudios/cargo-deny-action`, which is a Docker container action and so needs a Docker daemon: the native step can run on any runner `RUNNER` names. Its flags are the ones the action passed by default. Take `CARGO_DENY_VERSION` from the latest cargo-deny release and `CARGO_DENY_SHA256` from that release's `.sha256` asset for the tarball. It is not a Dependabot ecosystem, so bump both by hand.
+cargo-deny is installed from its release tarball rather than through `EmbarkStudios/cargo-deny-action`, which is a Docker container action and so needs a Docker daemon: the native step needs none. Its flags are the ones the action passed by default. Take `CARGO_DENY_VERSION` from the latest cargo-deny release and `CARGO_DENY_SHA256` from that release's `.sha256` asset for the tarball. It is not a Dependabot ecosystem, so bump both by hand.
 
 To prove the Cargo Deny step can still fail, plant a `*` version requirement in `Cargo.toml` (the `bans` check fails on `wildcards = "deny"`) on a **separate throwaway branch** and open a do-not-merge draft PR from it, as the standard's [Proving a check can fail](../../standards/github-standards.md#proving-a-check-can-fail) describes.
 

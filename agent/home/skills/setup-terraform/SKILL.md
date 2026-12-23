@@ -141,27 +141,24 @@ path makes both runs read the same config.
 
 ### 5. GitHub Actions workflow
 
-Create or update the CI workflow to run the Terraform checks only when Terraform files change. Use a separate workflow file (e.g., `.github/workflows/terraform.yml`) with path filters, or add the job to an existing workflow.
+Add the Terraform checks to the repo's one pull request workflow, `.github/workflows/ci.yml`, which `setup-common` creates. **Do not give them a workflow of their own with a `paths:` filter**: GitHub cannot require a check that may never start, so a failure there would not block a merge. The standard's [One workflow, one gate](../../standards/github-standards.md#one-workflow-one-gate) has the pattern and its reasons. In that file:
 
-Every check here takes seconds, so they run as named steps of **one job**, not a job each: GitHub bills every job in whole minutes. Every step after the first check carries `if: ${{ !cancelled() }}`, so one run shows every failing check and the job still fails. The workflow has no `push` trigger, because under the standard's strict ruleset the PR's last run tested the tree that lands on `main`; `workflow_dispatch` gives a full run by hand. The rules, and the precondition that a repo without a strict ruleset restores `push`, are in the standard's [Job shape and when checks run](../../standards/github-standards.md#job-shape-and-when-checks-run). The trigger is path-filtered, so this job cannot be a required check.
+1. Add the "What changed" step to `Checks` if it is not there, with this line, and list `terraform` under the job's `outputs`:
+
+   ```sh
+   changed terraform '*.tf' '*.tfvars' '*.terraform.lock.hcl' .tflint.hcl
+   ```
+
+2. Add the job below under `jobs:`.
+3. Add `terraform` to the `needs` of `Gate`. If this is the first job beyond `Checks`, add `Gate` from the standard and change the ruleset's required check from `Checks` to `Gate` (`/setup-repo` step 5).
+
+The checks run as named steps of **one job**, not a job each: GitHub bills every job in whole minutes, so a job per short check bills a minute for seconds of work. Every step after the first check carries `if: ${{ !cancelled() }}`, so one run shows every failing check and the job still fails. If the repo already runs these checks as separate jobs or in a workflow of their own, move them into this shape and delete the old file.
 
 ```yaml
-name: Terraform
-on:
-  pull_request:
-    paths: ['**/*.tf', '**/*.tfvars', '**/.terraform.lock.hcl', '.tflint.hcl']
-  workflow_dispatch:
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
-permissions:
-  contents: read
-
-jobs:
-  lint:
+  terraform:
     name: Terraform Lint
+    needs: checks
+    if: ${{ !cancelled() && needs.checks.outputs.terraform != 'false' }}
     runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 15
     env:
