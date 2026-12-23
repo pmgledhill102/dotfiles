@@ -40,9 +40,19 @@
 #      directory is KEPT, so the revoke can be retried: deleting it would only
 #      hide a refresh token that is still live at Google
 #
-# A watchdog process enforces the limit and also closes the window if this
-# script dies without running its traps (kill -9). It ignores INT and HUP, so
-# a Ctrl-C or a closed terminal reaches it only as the window closing.
+# ONE OWNER OF CLEAN-UP. A watchdog process, started before the sign-in, is the
+# only thing that closes the window. This script asks it to, and waits. It also
+# closes at the limit, and when this script dies without asking (kill -9). It
+# ends whatever the window is running first, the sign-in included: a login that
+# finished after the revoke would be live with nothing left to revoke it. So a
+# command stopped at the limit keeps the login while it stops, 30 seconds at
+# most, which is what lets a Terraform run save its state. It ignores INT, HUP,
+# TERM and PIPE. If the watchdog itself is killed, this script does the clean-up
+# when the command ends, but nothing enforces the limit until then. Killing both
+# with -9 is the one way to leave a live login behind.
+#
+# aws-admin has the same watchdog, end_child, finish and run_child. A fix to one
+# belongs in the other.
 #
 # The banner and the closing line are coloured on a terminal from the
 # dotfiles' palette.sh, as gcx and gcp-credentials are (docs/style-guide.md,
@@ -73,8 +83,11 @@ HERE=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 
 DEFAULT_MINUTES=30
 MAX_MINUTES=120
-# The watchdog's tick. Also how late after the limit the window closes.
+# The watchdog's tick. Also how late after the limit the window starts to close.
 TICK=2
+# How long one gcloud call may take while closing. Past it the revoke has
+# failed, and is reported, rather than holding the terminal for ever.
+REVOKE_S=60
 
 STATE_DIR="${CREDENTIAL_BROKER_HOME:-$HOME/.config/claude/credential-broker}"
 LOG_FILE="$STATE_DIR/break-glass.log"
@@ -184,13 +197,30 @@ while [ $# -gt 0 ]; do
 done
 
 case "$MINUTES" in
-    '' | *[!0-9]*) die 2 "--minutes must be a whole number" ;;
+    # A leading zero would be read as octal below.
+    '' | 0* | *[!0-9]*) die 2 "--minutes must be a whole number, 1 or more" ;;
 esac
 [ "$MINUTES" -ge 1 ] && [ "$MINUTES" -le "$MAX_MINUTES" ] ||
     die 2 "--minutes must be between 1 and $MAX_MINUTES: a longer window is a resident credential by another name"
 LIMIT_S=$((MINUTES * 60))
-# For the test suite only, which cannot wait a minute per case.
-[ -z "${GCP_ADMIN_LIMIT_SECONDS:-}" ] || LIMIT_S=$GCP_ADMIN_LIMIT_SECONDS
+LIMIT_TEXT="${MINUTES}m"
+# For the test suite only, which cannot wait a minute per case. They can shorten
+# a limit, never lengthen it.
+shorter() { # name value max
+    case "$2" in
+        '' | 0* | *[!0-9]*) die 2 "$1 must be a whole number, 1 or more" ;;
+    esac
+    [ "$2" -le "$3" ] 2> /dev/null || die 2 "$1 can only shorten the limit"
+}
+if [ -n "${GCP_ADMIN_LIMIT_SECONDS:-}" ]; then
+    shorter GCP_ADMIN_LIMIT_SECONDS "$GCP_ADMIN_LIMIT_SECONDS" "$LIMIT_S"
+    LIMIT_S=$GCP_ADMIN_LIMIT_SECONDS
+    LIMIT_TEXT="${LIMIT_S}s"
+fi
+if [ -n "${GCP_ADMIN_REVOKE_SECONDS:-}" ]; then
+    shorter GCP_ADMIN_REVOKE_SECONDS "$GCP_ADMIN_REVOKE_SECONDS" "$REVOKE_S"
+    REVOKE_S=$GCP_ADMIN_REVOKE_SECONDS
+fi
 
 if [ $# -gt 0 ]; then MODE="command"; else MODE="shell"; fi
 
@@ -223,25 +253,75 @@ GCP_ADMIN_WINDOW=$CFG
 export CLOUDSDK_CONFIG GCP_ADMIN_WINDOW
 
 START_S=$(now_s)
+DEADLINE_S=$((START_S + LIMIT_S))
 WRAPPER_PID=$$
 WATCHDOG_PID=""
 SIGNAL=""
 
-# close_window revokes the window's login and removes its directory. Run by
-# whichever of this script and the watchdog gets there first; the mkdir is the
-# lock, and fails for the second, or once the directory is gone.
+# alive is true for a running process. A zombie is not one: it can write nothing.
+alive() { # pid
+    kill -0 "$1" 2> /dev/null || return 1
+    case "$(ps -o stat= -p "$1" 2> /dev/null)" in Z*) return 1 ;; esac
+    return 0
+}
+
+# process_tree prints a pid and all its descendants.
+process_tree() { # pid
+    ps -A -o pid= -o ppid= 2> /dev/null | awk -v root="$1" '
+        { parent[$1] = $2 }
+        END {
+            tree[root] = 1
+            do {
+                more = 0
+                for (p in parent)
+                    if (!(p in tree) && (parent[p] in tree)) { tree[p] = 1; more = 1 }
+            } while (more)
+            for (p in tree) print p
+        }'
+}
+
+any_alive() { # pid...
+    for aa_pid in "$@"; do ! alive "$aa_pid" || return 0; done
+    return 1
+}
+
+# bounded runs a command for at most REVOKE_S seconds, and fails if it takes
+# longer. gcloud is a script that starts python, so what it started goes too.
+bounded() { # command...
+    "$@" &
+    bd_pid=$!
+    bd_end=$(($(now_s) + REVOKE_S))
+    while alive "$bd_pid"; do
+        if [ "$(now_s)" -ge "$bd_end" ]; then
+            for bd_p in $(process_tree "$bd_pid"); do kill -KILL "$bd_p" 2> /dev/null || true; done
+            wait "$bd_pid" 2> /dev/null
+            return 1
+        fi
+        sleep 0.2
+    done
+    wait "$bd_pid"
+}
+
+# close_window revokes the window's login and removes its directory. It fails if
+# a revoke did, and then keeps the directory. Safe to repeat, so one owner can
+# take over from another that died part of the way through.
 close_window() { # reason
-    mkdir "$BASE/closing" 2> /dev/null || return 0
     cw_failed=""
     # The ADC first. Revoked with GOOGLE_APPLICATION_CREDENTIALS unset: gcloud
     # leaves alone a credential that variable names, and here it names this one.
-    if [ -f "$ADC_FILE" ] &&
-        ! (unset GOOGLE_APPLICATION_CREDENTIALS && gcloud auth application-default revoke --quiet) > /dev/null 2>&1; then
-        cw_failed="application-default"
+    if [ -f "$ADC_FILE" ]; then
+        touch "$BASE/had-login"
+        (unset GOOGLE_APPLICATION_CREDENTIALS && bounded gcloud auth application-default revoke --quiet) > /dev/null 2>&1 ||
+            cw_failed="application-default"
     fi
-    cw_accounts=$(gcloud auth list --format='value(account)' 2> /dev/null || true)
-    if [ -n "$cw_accounts" ] && ! gcloud auth revoke --all --quiet > /dev/null 2>&1; then
-        cw_failed="${cw_failed:+$cw_failed and }login"
+    if ! cw_accounts=$(bounded gcloud auth list --format='value(account)' 2> /dev/null); then
+        # Unknown is not none: without a list, a credential store may hold one.
+        [ ! -f "$CFG/credentials.db" ] || cw_accounts=unknown
+    fi
+    if [ -n "$cw_accounts" ]; then
+        touch "$BASE/had-login"
+        bounded gcloud auth revoke --all --quiet > /dev/null 2>&1 ||
+            cw_failed="${cw_failed:+$cw_failed and }login"
     fi
     if [ -n "$cw_failed" ]; then
         cw_result=revoke-failed
@@ -254,65 +334,121 @@ close_window() { # reason
             echo "  Or remove the grant at https://myaccount.google.com/permissions"
             echo "$C_FAIL!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!$C_RESET"
         } >&2
-    elif [ -z "$cw_accounts" ]; then
-        cw_result=no-login
-        rm -rf "$CFG"
     else
-        cw_result=revoked
+        cw_result=no-login
+        [ ! -e "$BASE/had-login" ] || cw_result=revoked
         rm -rf "$CFG"
     fi
-    printf '%s\n' "$cw_result" > "$BASE/result"
     cw_dur=$(($(now_s) - START_S))
     log_line "end result=$cw_result reason=$1 duration_s=$cw_dur"
     telemetry end result="$cw_result" reason="$1" duration_s="$cw_dur"
-    if [ "$cw_result" != revoke-failed ]; then
-        echo "$C_OK$PROG: break-glass window closed ($1): login $cw_result, directory removed$C_RESET" >&2
-    fi
+    [ -z "$cw_failed" ] || return 1
+    # Only markers are left in it now.
+    rm -rf "$BASE" 2> /dev/null
+    echo "$C_OK$PROG: break-glass window closed ($1): login $cw_result, directory removed$C_RESET" >&2
     return 0
 }
 
 # --- watchdog ----------------------------------------------------------------
 
-# Closes the window at the limit, or when this script has gone without closing
-# it, then ends the command. Polls rather than sleeping the whole limit, so it
-# also exits within a tick of the window closing normally.
+# end_child ends what the window is running and returns once it has stopped.
+# The revoke comes after it: see ONE OWNER OF CLEAN-UP.
+end_child() {
+    ec_pid="" ec_grace=""
+    { read -r ec_pid ec_grace < "$BASE/child.pid"; } 2> /dev/null
+    [ -n "$ec_grace" ] && alive "$ec_pid" || return 0
+    ec_tree=$(process_tree "$ec_pid")
+    if [ "$MODE" = shell ]; then
+        # An interactive shell exits on HUP and ignores TERM.
+        kill -HUP "$ec_pid" 2> /dev/null || true
+        sleep 1
+    fi
+    # shellcheck disable=SC2086 # a list of pids
+    {
+        for ec_p in $ec_tree; do kill -TERM "$ec_p" 2> /dev/null || true; done
+        ec_end=$(($(now_s) + ec_grace))
+        while any_alive $ec_tree && [ "$(now_s)" -lt "$ec_end" ]; do
+            sleep 0.5
+        done
+        for ec_p in $ec_tree $(process_tree "$ec_pid"); do
+            ! alive "$ec_p" || kill -KILL "$ec_p" 2> /dev/null || true
+        done
+        ec_n=0
+        while any_alive $ec_tree && [ "$ec_n" -lt 25 ]; do
+            sleep 0.2
+            ec_n=$((ec_n + 1))
+        done
+    }
+}
+
+# Exits 0 when the window is closed and clean, 3 when a revoke failed. Any
+# other status means it was killed, and the clean-up is still to do.
 (
-    trap '' INT HUP
-    deadline=$((START_S + LIMIT_S))
-    while [ -d "$CFG" ] && [ ! -d "$BASE/closing" ]; do
-        if ! kill -0 "$WRAPPER_PID" 2> /dev/null; then
-            close_window wrapper-gone
-            rm -rf "$BASE" 2> /dev/null
-            exit 0
-        fi
-        if [ "$(now_s)" -ge "$deadline" ]; then
+    trap '' INT HUP TERM PIPE
+    # A request wakes it early; one that arrives between the checks and the
+    # wait costs a tick.
+    trap ':' USR1
+    touch "$BASE/watching"
+    while :; do
+        if [ ! -d "$BASE" ]; then
+            wd_reason=window-removed
+            break
+        elif [ -f "$BASE/request" ]; then
+            wd_reason=$(cat "$BASE/request")
+            break
+        elif [ "$(now_s)" -ge "$DEADLINE_S" ]; then
+            wd_reason=time-limit
             echo "" >&2
-            echo "$C_WARN$PROG: time limit of ${MINUTES}m reached — closing the window$C_RESET" >&2
-            close_window time-limit
-            wd_child=$(cat "$BASE/child.pid" 2> /dev/null || true)
-            if [ -n "$wd_child" ]; then
-                # HUP first: an interactive shell exits on it and ignores TERM.
-                kill -HUP "$wd_child" 2> /dev/null || true
-                sleep "$TICK"
-                kill -TERM "$wd_child" 2> /dev/null || true
-            fi
-            exit 0
+            echo "$C_WARN$PROG: time limit of $LIMIT_TEXT reached — closing the window$C_RESET" >&2
+            break
+        elif ! alive "$WRAPPER_PID"; then
+            wd_reason=wrapper-gone
+            break
         fi
-        sleep "$TICK"
+        sleep "$TICK" &
+        wait $!
     done
+    # Marker first, then the pid: run_child writes them the other way round, so
+    # a command starting now either sees the marker or is seen here.
+    touch "$BASE/closing" 2> /dev/null
+    end_child
+    close_window "$wd_reason" || exit 3
     exit 0
 ) &
 WATCHDOG_PID=$!
 
-finish() { # rc
-    close_window "${SIGNAL:-exit}"
-    [ -z "$WATCHDOG_PID" ] || kill "$WATCHDOG_PID" 2> /dev/null || true
-    fin_result=$(cat "$BASE/result" 2> /dev/null || echo revoke-failed)
-    if [ "$fin_result" = revoke-failed ]; then
-        exit 1
+# No sign-in until something is there to end it.
+n=0
+while [ ! -e "$BASE/watching" ]; do
+    if [ "$n" -ge 100 ]; then
+        kill -KILL "$WATCHDOG_PID" 2> /dev/null
+        rm -rf "$BASE"
+        die 1 "could not start the watchdog; nothing was signed in"
     fi
-    rm -rf "$BASE"
+    sleep 0.1
+    n=$((n + 1))
+done
+
+# finish asks the watchdog to close the window, waits until it has, and exits.
+finish() { # rc
+    trap '' INT TERM HUP
+    if [ ! -e "$BASE/closing" ] && [ -d "$BASE" ]; then
+        # Renamed into place, so the watchdog never reads half of it.
+        printf '%s\n' "${SIGNAL:-exit}" > "$BASE/request.new"
+        mv "$BASE/request.new" "$BASE/request"
+        kill -USR1 "$WATCHDOG_PID" 2> /dev/null || true
+    fi
+    wait "$WATCHDOG_PID" 2> /dev/null
+    case $? in
+        0) ;;
+        3) exit 1 ;;
+        *) [ ! -d "$BASE" ] || close_window "${SIGNAL:-exit}" || exit 1 ;;
+    esac
     exit "$1"
+}
+
+window_open() {
+    [ -d "$BASE" ] && [ ! -e "$BASE/closing" ] && [ "$(now_s)" -lt "$DEADLINE_S" ]
 }
 
 # A Ctrl-C reaches the foreground command as well, which handles it; this only
@@ -326,9 +462,39 @@ trap 'SIGNAL=hangup; finish 129' HUP
 
 # --- login -------------------------------------------------------------------
 
-log_line "start mode=$MODE flow=$FLOW limit=${MINUTES}m"
+log_line "start mode=$MODE flow=$FLOW limit=$LIMIT_TEXT"
 telemetry start mode="$MODE" flow="$FLOW" duration_s="$LIMIT_S"
-echo "$PROG: opening a break-glass admin window (limit ${MINUTES}m); log: $LOG_FILE" >&2
+echo "$PROG: opening a break-glass admin window (limit $LIMIT_TEXT); log: $LOG_FILE" >&2
+
+login_failed() { # message [reason]
+    SIGNAL=${2:-login-failed}
+    echo "$C_FAIL$PROG: $1$C_RESET" >&2
+    finish 1
+}
+too_late() { login_failed "the time limit passed before the sign-in finished" time-limit; }
+
+# run_child runs a command in the foreground, so it keeps the terminal and its
+# own Ctrl-C. Everything that uses the login goes through it. The sh records
+# the pid the command will run as, for the watchdog to end, and only then looks
+# whether the window is still open: nothing starts in one that has closed.
+# GRACE is how many seconds the command gets to stop before it is killed.
+run_child() { # grace command...
+    # shellcheck disable=SC2016 # expands in the sh
+    sh -c '
+        base=$1 deadline=$2 grace=$3
+        shift 3
+        if { echo "$$ $grace" > "$base/child.pid"; } 2> /dev/null &&
+            [ ! -e "$base/closing" ] && [ "$(date -u +%s)" -lt "$deadline" ]; then
+            exec "$@"
+        fi
+        echo "gcp-admin: the time limit has passed: $1 was not run" >&2
+        exit 1
+    ' sh "$BASE" "$DEADLINE_S" "$@"
+    rch_rc=$?
+    # Ended, so its pid may be reused.
+    rm -f "$BASE/child.pid" 2> /dev/null
+    return "$rch_rc"
+}
 
 # gcloud_login runs the login with --update-adc unless --no-adc,
 # --no-launch-browser for the paste-code flow, and the account when one was
@@ -341,12 +507,16 @@ gcloud_login() {
         gl_flow=--no-launch-browser
         echo "$PROG: open the link below on any device, sign in, then paste the code it shows here" >&2
     fi
-    gcloud auth login --brief ${gl_adc:+"$gl_adc"} ${gl_flow:+"$gl_flow"} ${ACCOUNT:+"$ACCOUNT"}
+    run_child 5 gcloud auth login --brief ${gl_adc:+"$gl_adc"} ${gl_flow:+"$gl_flow"} ${ACCOUNT:+"$ACCOUNT"}
 }
 
-gcloud_login || { SIGNAL=login-failed; echo "${C_FAIL}$PROG: login failed$C_RESET" >&2; finish 1; }
-WHO=$(gcloud auth list --filter=status:ACTIVE --format='value(account)' 2> /dev/null | head -1)
-[ -n "$WHO" ] || { SIGNAL=login-failed; echo "${C_FAIL}$PROG: no account is active after the login$C_RESET" >&2; finish 1; }
+gcloud_login
+LOGIN_RC=$?
+window_open || too_late
+[ "$LOGIN_RC" -eq 0 ] || login_failed "login failed"
+WHO=$(run_child 5 gcloud auth list --filter=status:ACTIVE --format='value(account)' 2> /dev/null | head -1)
+window_open || too_late
+[ -n "$WHO" ] || login_failed "no account is active after the login"
 WHO=$(safe_account "$WHO")
 
 ADC_NOTE=""
@@ -361,14 +531,14 @@ if [ "$ADC" -eq 1 ]; then
 fi
 log_line "login account=$WHO adc=$ADC"
 
-UNTIL_S=$((START_S + LIMIT_S))
+UNTIL_S=$DEADLINE_S
 GCP_ADMIN_ACCOUNT=$WHO
 GCP_ADMIN_UNTIL=$UNTIL_S
 GCP_ADMIN_ADC=$ADC
 export GCP_ADMIN_ACCOUNT GCP_ADMIN_UNTIL GCP_ADMIN_ADC
 
 UNTIL=$(date -r "$UNTIL_S" '+%H:%M %Z' 2> /dev/null ||
-    date -d "@$UNTIL_S" '+%H:%M %Z' 2> /dev/null || echo "in ${MINUTES}m")
+    date -d "@$UNTIL_S" '+%H:%M %Z' 2> /dev/null || echo "in $LIMIT_TEXT")
 {
     echo ""
     echo "$C_FAIL==================================================================$C_RESET"
@@ -392,12 +562,10 @@ UNTIL=$(date -r "$UNTIL_S" '+%H:%M %Z' 2> /dev/null ||
 
 # --- run ---------------------------------------------------------------------
 
-# Foreground, so the command keeps the terminal and its own Ctrl-C. The
-# exec'ing sh records the pid the command will run as, for the watchdog.
 if [ "$MODE" = command ]; then
-    sh -c 'echo $$ > "$1"; shift; exec "$@"' sh "$BASE/child.pid" "$@"
+    run_child 30 "$@"
 else
-    sh -c 'echo $$ > "$1"; shift; exec "$@"' sh "$BASE/child.pid" "${SHELL:-/bin/sh}" -i
+    run_child 30 "${SHELL:-/bin/sh}" -i
 fi
 RC=$?
 finish "$RC"

@@ -46,6 +46,9 @@
 # the clean-up when the command ends, but nothing enforces the limit until then.
 # Killing both with -9 is the one way to leave a login behind.
 #
+# gcp-admin has the same watchdog, end_child, finish and run_child. A fix to one
+# belongs in the other.
+#
 # Start and end are announced on stderr, appended to aws-break-glass.log beside
 # gcp-admin's log, and recorded as `aws-admin` telemetry events. No credential
 # is ever printed: the only identity shown is the login's ARN. Colour is
