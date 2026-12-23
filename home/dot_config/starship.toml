@@ -7,7 +7,7 @@ command_timeout = 2000
 add_newline = true
 
 # Set the format of the prompt
-format = """${env_var.GCP_ADMIN_WINDOW}${custom.break_glass_left}${env_var.MACHINE_LABEL}${custom.cloud_prod}$os$username$directory$git_branch$git_status$aws$gcloud$nodejs$golang$julia$python$ruby$rust\
+format = """${env_var.GCP_ADMIN_WINDOW}${custom.break_glass_left}${env_var.AWX_ADMIN_WINDOW}${custom.aws_break_glass_left}${env_var.MACHINE_LABEL}${custom.cloud_prod}$os$username$directory$git_branch$git_status$aws$gcloud$nodejs$golang$julia$python$ruby$rust\
 $line_break$character"""
 
 # Right Prompt Configuration
@@ -40,6 +40,22 @@ style = "bold fg:#FFFFFF bg:#C62828"
 [custom.break_glass_left]
 when = '[ -n "${GCP_ADMIN_UNTIL:-}" ]'
 command = 'echo "$(( (GCP_ADMIN_UNTIL - $(date +%s) + 59) / 60 ))m left"'
+shell = ["sh"]
+format = "[$output]($style) "
+style = "bold fg:#C62828"
+
+# The same pair for an awx admin window: every command here runs as an admin of
+# the AWS management account. aws-admin exports AWX_ADMIN_WINDOW and
+# AWX_ADMIN_UNTIL only inside it. The badge names AWS, so it can't be taken for
+# the Google one, and both show if a window is opened inside the other.
+[env_var.AWX_ADMIN_WINDOW]
+variable = "AWX_ADMIN_WINDOW"
+format = "[ ⚠ BREAK-GLASS AWS ]($style) "
+style = "bold fg:#FFFFFF bg:#C62828"
+
+[custom.aws_break_glass_left]
+when = '[ -n "${AWX_ADMIN_UNTIL:-}" ]'
+command = 'echo "$(( (AWX_ADMIN_UNTIL - $(date +%s) + 59) / 60 ))m left"'
 shell = ["sh"]
 format = "[$output]($style) "
 style = "bold fg:#C62828"

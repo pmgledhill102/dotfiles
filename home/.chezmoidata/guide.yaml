@@ -493,9 +493,9 @@ guide:
       keys: '`awx`'
       keys_html: <code>awx</code>
       only: personal
-      title: AWS access, as a help file for now
-      text: The AWS commands to run today, under gcx's verbs. awx account lists your profiles
-      long: '<code>awx everyday</code>, <code>awx sandbox</code>, <code>awx admin</code> and the rest each print the AWS CLI commands to run by hand. It runs nothing itself.'
+      title: AWS access, and a timed admin window
+      text: '`awx admin` opens a break-glass admin shell that signs itself out after 30 minutes. The rest print the AWS commands to run today; `awx account` lists your profiles'
+      long: '<code>awx admin</code> opens a break-glass admin shell that signs itself out after 30 minutes; <code>awx admin 10</code> sets the limit. <code>awx everyday</code>, <code>awx sandbox</code> and the rest print the AWS CLI commands to run by hand.'
     - id: dot-up
       keys: '`dot up`'
       keys_html: <code>dot up</code>

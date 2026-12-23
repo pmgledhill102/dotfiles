@@ -1,12 +1,13 @@
 #!/bin/zsh
 # shellcheck shell=bash
-# AWS access on this machine, in gcx's shape: a help file for now (awx)
+# AWS access on this machine, in gcx's shape (awx)
 #
 # The script ships in ~/.claude/bin from agentic-coding-config; this makes it
 # typeable, as gcx.zsh does for gcx. A function rather than ~/.claude/bin on
-# PATH, for the same reason. awx only prints pages and changes nothing, so it
-# needs none of gcx's export-file handling yet. Once awx switches terminals, it
-# takes the AWX_EXPORT_FILE directive shape that gcx.zsh uses.
+# PATH, for the same reason. awx admin opens a shell of its own and the rest
+# only print pages, so it needs none of gcx's export-file handling yet. Once
+# awx switches terminals, it takes the AWX_EXPORT_FILE directive shape that
+# gcx.zsh uses.
 #
 # The [ -x ] guard keeps a machine without that external silent.
 
