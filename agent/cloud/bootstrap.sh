@@ -1298,7 +1298,7 @@ COMPOSED_SKILLS="retrospective start-session end-session"
 # Fetched by name, like the skills, and for the same reason. The list must
 # match rules.files in context/manifest.json: tests/compose-context.py fails
 # when it does not.
-RULES="shell-scripts terraform decision-records github-workflows"
+RULES="shell-scripts terraform decision-records github-workflows pubsub"
 
 # Helper scripts the session skills shell out to. They are NOT optional: the
 # skills invoke them by name, and a skill whose helper is missing fails at the

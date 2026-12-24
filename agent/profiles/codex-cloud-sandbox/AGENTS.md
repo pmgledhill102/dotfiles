@@ -158,6 +158,8 @@ stated rather than inferred from where it sits.
 - Every job has `timeout-minutes`; the workflow has `permissions: contents: read` and the standard's `concurrency` block; actions are pinned to a full commit SHA
 - Prove a new check can fail, on a throwaway branch
 
+- **A Pub/Sub subscription never expires: set that every time you create one.** By default Google deletes a subscription after 31 days with no delivery or pull, silently and with its backlog, so whatever is used least (a teardown, an alert, a kill switch) breaks first. Terraform: `expiration_policy { ttl = "" }` in every `google_pubsub_subscription`; leaving the block out means 31 days. gcloud: `--expiration-period=never`. Topics do not expire. When you touch a file that already creates one without it, say so and fix it. Only a throwaway test subscription may keep the default
+
 ### Languages and stacks
 
 - **New code, by kind** ([ADR-0027](https://github.com/pmgledhill102/dotfiles/blob/main/agent/adrs/0027-language-choice.md)): services, command-line tools and daemons in Go, standard library first; scripts in POSIX `sh`; anything in a browser in TypeScript. Extending an existing project uses that project's language, which overrides these defaults
