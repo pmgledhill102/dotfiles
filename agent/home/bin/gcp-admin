@@ -18,7 +18,10 @@
 #      gcloud configuration, because configurations share one credentials.db
 #   2. every other CLOUDSDK_* variable, GOOGLE_APPLICATION_CREDENTIALS and
 #      GOOGLE_OAUTH_ACCESS_TOKEN are unset: a preset one outranks the
-#      directory, and the window would run as something else. The update
+#      directory, and the window would run as something else. So are the AWS_*
+#      variables but the ones that name a file or a pager, unless this opens
+#      inside an awx admin window: a profile left over from the terminal would
+#      be live here, and the prompt would show it. The update
 #      check and the dotfiles' tip and staleness notices are switched off, so
 #      the banner is the last thing on screen
 #   3. `gcloud auth login --brief --update-adc` there: one browser flow that
@@ -233,6 +236,16 @@ command -v gcloud > /dev/null 2>&1 || die 1 "gcloud is not installed"
 for v in $(env | sed -n 's/^\(CLOUDSDK_[A-Za-z0-9_]*\)=.*/\1/p'); do
     unset "$v"
 done
+# The AWS selection and keys too, by the list aws-admin keeps. Inside its
+# window they are that window's own login, so they stay.
+if [ -z "${AWX_ADMIN_WINDOW:-}" ]; then
+    for v in $(env | sed -n 's/^\(AWS_[A-Za-z0-9_]*\)=.*/\1/p'); do
+        case "$v" in
+            AWS_CONFIG_FILE | AWS_SHARED_CREDENTIALS_FILE | AWS_CA_BUNDLE | AWS_PAGER) ;;
+            *) unset "$v" ;;
+        esac
+    done
+fi
 unset GOOGLE_APPLICATION_CREDENTIALS GOOGLE_OAUTH_ACCESS_TOKEN GCP_ADMIN_ACCOUNT GCP_ADMIN_UNTIL GCP_ADMIN_ADC
 # A quiet window: no "Updates are available" from gcloud, and none of the
 # dotfiles' new-shell notices (dot guide's tip, dot status's staleness), so the
