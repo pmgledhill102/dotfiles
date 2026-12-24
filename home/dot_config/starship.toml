@@ -7,7 +7,7 @@ command_timeout = 2000
 add_newline = true
 
 # Set the format of the prompt
-format = """${env_var.GCP_ADMIN_WINDOW}${custom.break_glass_left}${env_var.AWX_ADMIN_WINDOW}${custom.aws_break_glass_left}${env_var.MACHINE_LABEL}${custom.cloud_prod}$os$username$directory$git_branch$git_status$aws$gcloud$nodejs$golang$julia$python$ruby$rust\
+format = """${env_var.GCP_ADMIN_WINDOW}${custom.break_glass_left}${env_var.AWX_ADMIN_WINDOW}${custom.aws_break_glass_left}${env_var.MACHINE_LABEL}${custom.cloud_prod}$os$username$directory$git_branch$git_status$aws${custom.gcp_window}$gcloud$nodejs$golang$julia$python$ruby$rust\
 $line_break$character"""
 
 # Right Prompt Configuration
@@ -28,10 +28,10 @@ style = "bold fg:#FFFFFF bg:#C62828"
 # GCP_ADMIN_WINDOW only inside the window, so nothing renders anywhere else.
 # $env_value is left out on purpose: it is a temp path, and the badge only
 # needs to exist. The window unsets every CLOUDSDK_* variable, so [gcloud] and
-# custom.cloud_prod stay quiet in it and this is the only cue.
+# custom.cloud_prod stay quiet in it; custom.gcp_window says who and where.
 [env_var.GCP_ADMIN_WINDOW]
 variable = "GCP_ADMIN_WINDOW"
-format = "[ ⚠ BREAK-GLASS ]($style) "
+format = "[ ⚠ BREAK-GLASS GCP ]($style) "
 style = "bold fg:#FFFFFF bg:#C62828"
 
 # Minutes until the window closes, beside the badge, from the epoch seconds
@@ -191,6 +191,22 @@ symbol = "gcp "
 format = '[$symbol$active(/$project)]($style) '
 style = "fg:#4285F4"
 detect_env_vars = ["CLOUDSDK_ACTIVE_CONFIG_NAME"]
+
+# The login and project of a gcp-admin window, in the place [gcloud] would take.
+# The window signs in to a gcloud directory of its own, so the project is read
+# from the configuration active there. "no project" means gcloud needs
+# --project. Like the minutes left, it forks a shell only inside the window.
+[custom.gcp_window]
+when = '[ -n "${GCP_ADMIN_WINDOW:-}" ]'
+command = '''
+n="${CLOUDSDK_ACTIVE_CONFIG_NAME:-$(cat "$GCP_ADMIN_WINDOW/active_config" 2>/dev/null)}"
+p="${CLOUDSDK_CORE_PROJECT:-$(sed -n 's/^project *= *//p' "$GCP_ADMIN_WINDOW/configurations/config_${n:-default}" 2>/dev/null)}"
+echo "${GCP_ADMIN_ACCOUNT:-unknown account} / ${p:-no project}"
+'''
+shell = ["sh"]
+symbol = "gcp "
+format = "[$symbol$output]($style) "
+style = "fg:#4285F4"
 
 # A red badge, first in the prompt, when the AWS profile, the gcloud
 # configuration or its project has "prod" in the name. Starship cannot restyle
