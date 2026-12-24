@@ -7,7 +7,7 @@ command_timeout = 2000
 add_newline = true
 
 # Set the format of the prompt
-format = """${env_var.GCP_ADMIN_WINDOW}${custom.break_glass_left}${env_var.AWX_ADMIN_WINDOW}${custom.aws_break_glass_left}${env_var.MACHINE_LABEL}${custom.cloud_prod}$os$username$directory$git_branch$git_status$aws${custom.gcp_window}$gcloud$nodejs$golang$julia$python$ruby$rust\
+format = """${env_var.ADMIN_CLOUDS}${custom.break_glass_left}${env_var.MACHINE_LABEL}${custom.cloud_prod}$os$username$directory$git_branch$git_status$aws${custom.gcp_window}$gcloud$nodejs$golang$julia$python$ruby$rust\
 $line_break$character"""
 
 # Right Prompt Configuration
@@ -23,39 +23,23 @@ variable = "MACHINE_LABEL"
 format = "[ $env_value ]($style) "
 style = "bold fg:#FFFFFF bg:#C62828"
 
-# A red badge, first in the prompt, while a gcp-admin break-glass window is
-# open: every command here runs as an org admin. gcp-admin exports
-# GCP_ADMIN_WINDOW only inside the window, so nothing renders anywhere else.
-# $env_value is left out on purpose: it is a temp path, and the badge only
-# needs to exist. The window unsets every CLOUDSDK_* variable, so [gcloud] and
-# custom.cloud_prod stay quiet in it; custom.gcp_window says who and where.
-[env_var.GCP_ADMIN_WINDOW]
-variable = "GCP_ADMIN_WINDOW"
-format = "[ ⚠ BREAK-GLASS GCP ]($style) "
+# A red badge, first in the prompt, while a break-glass window is open: every
+# command here runs as an admin. gcx admin and awx admin share one window, which
+# exports ADMIN_CLOUDS naming what it is signed in to, such as "AWS + GCP", so
+# nothing renders anywhere else. Its AWS profile shows in [aws]; it unsets every
+# CLOUDSDK_* selection, so [gcloud] and custom.cloud_prod stay quiet and
+# custom.gcp_window says which Google login.
+[env_var.ADMIN_CLOUDS]
+variable = "ADMIN_CLOUDS"
+format = "[ ⚠ BREAK-GLASS $env_value ]($style) "
 style = "bold fg:#FFFFFF bg:#C62828"
 
-# Minutes until the window closes, beside the badge, from the epoch seconds
-# gcp-admin exports in GCP_ADMIN_UNTIL. It forks a shell per prompt, but only
-# inside the window: `when` is false everywhere else.
+# Minutes until the window closes, beside the badge, from the epoch seconds it
+# exports in ADMIN_UNTIL. It forks a shell per prompt, but only inside the
+# window: `when` is false everywhere else.
 [custom.break_glass_left]
-when = '[ -n "${GCP_ADMIN_UNTIL:-}" ]'
-command = 'echo "$(( (GCP_ADMIN_UNTIL - $(date +%s) + 59) / 60 ))m left"'
-shell = ["sh"]
-format = "[$output]($style) "
-style = "bold fg:#C62828"
-
-# The same pair for an awx admin window: every command here runs as an admin of
-# the AWS management account. aws-admin exports AWX_ADMIN_WINDOW and
-# AWX_ADMIN_UNTIL only inside it. The badge names AWS, so it can't be taken for
-# the Google one, and both show if a window is opened inside the other.
-[env_var.AWX_ADMIN_WINDOW]
-variable = "AWX_ADMIN_WINDOW"
-format = "[ ⚠ BREAK-GLASS AWS ]($style) "
-style = "bold fg:#FFFFFF bg:#C62828"
-
-[custom.aws_break_glass_left]
-when = '[ -n "${AWX_ADMIN_UNTIL:-}" ]'
-command = 'echo "$(( (AWX_ADMIN_UNTIL - $(date +%s) + 59) / 60 ))m left"'
+when = '[ -n "${ADMIN_UNTIL:-}" ]'
+command = 'echo "$(( (ADMIN_UNTIL - $(date +%s) + 59) / 60 ))m left"'
 shell = ["sh"]
 format = "[$output]($style) "
 style = "bold fg:#C62828"
@@ -192,7 +176,7 @@ format = '[$symbol$active(/$project)]($style) '
 style = "fg:#4285F4"
 detect_env_vars = ["CLOUDSDK_ACTIVE_CONFIG_NAME"]
 
-# The login and project of a gcp-admin window, in the place [gcloud] would take.
+# The Google login and project of a break-glass window, in the place [gcloud] would take.
 # The window signs in to a gcloud directory of its own, so the project is read
 # from the configuration active there. "no project" means gcloud needs
 # --project. Like the minutes left, it forks a shell only inside the window.

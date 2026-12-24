@@ -116,7 +116,8 @@ commands: they are all subcommands of `dot`.
   `gcx admin [MINUTES]`, `gcx logout`
 - **`awx`** — AWS access on this machine: `awx admin [MINUTES]` opens a
   break-glass admin shell that signs itself out at the time limit (default 30
-  minutes). Bare `awx` shows the overview, and `awx everyday`, `awx sandbox`
+  minutes). `gcx admin` inside it, or the other way round, adds the other login
+  to the same shell, with one timer. Bare `awx` shows the overview, and `awx everyday`, `awx sandbox`
   and the rest each print the AWS CLI commands to run by hand
 - **Graphviz** — its program is also called `dot`. If it is installed, a
   call shaped like one of its own (`dot -Tsvg graph.dot`, a file name, or a

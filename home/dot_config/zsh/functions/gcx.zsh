@@ -16,6 +16,11 @@
 # there: `set NAME` exports it, `clear` unsets it. Nothing written, nothing
 # changed, whatever the exit code.
 #
+# gcx admin run inside a break-glass window that awx admin opened adds its login
+# to that window, and leaves what this shell needs in $ADMIN_WINDOW/env, which is
+# sourced once. ADMIN_SHELL_APPLIES tells the script so, or it prints the line
+# to run. awx.zsh does the same.
+#
 # The [ -x ] guard keeps a machine without that external silent. The
 # completion it prints guards compdef itself, so the eval is safe before
 # compinit.
@@ -24,7 +29,7 @@ if [ -x "$HOME/.claude/bin/gcx" ]; then
   gcx() {
     local directive rc name
     directive="$(mktemp "${TMPDIR:-/tmp}/gcx.XXXXXX")" || return 1
-    GCX_EXPORT_FILE="$directive" "$HOME/.claude/bin/gcx" "$@"
+    ADMIN_SHELL_APPLIES=1 GCX_EXPORT_FILE="$directive" "$HOME/.claude/bin/gcx" "$@"
     rc=$?
     case "$(cat "$directive")" in
       "set "*)
@@ -34,6 +39,11 @@ if [ -x "$HOME/.claude/bin/gcx" ]; then
       clear) unset CLOUDSDK_ACTIVE_CONFIG_NAME ;;
     esac
     rm -f "$directive"
+    if [ -n "${ADMIN_WINDOW:-}" ] && [ -f "$ADMIN_WINDOW/env" ]; then
+      # shellcheck source=/dev/null
+      source "$ADMIN_WINDOW/env"
+      rm -f "$ADMIN_WINDOW/env"
+    fi
     return "$rc"
   }
   eval "$("$HOME/.claude/bin/gcx" completion zsh)"
