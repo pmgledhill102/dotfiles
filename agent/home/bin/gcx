@@ -104,7 +104,9 @@ gcx — GCP access on this machine
   gcx admin [MINUTES] [-- CMD] break-glass admin login, with app creds;
                                exit or Ctrl-D closes and revokes it
                                (default 30 minutes, at most 120);
-                               --paste-code to sign in on a phone
+                               --paste-code to sign in on a phone. Inside an
+                               awx admin window it adds this login to it, and
+                               MINUTES resets the time
 
   gcx use [LEVEL | --clear]    switch this terminal to a level or a gcloud
                                configuration; a picker with no argument
@@ -195,16 +197,16 @@ project_line() {
     return 0
 }
 
-# window_block leads status inside a gcp-admin window, which exports
-# GCP_ADMIN_WINDOW, _ACCOUNT, _UNTIL (epoch seconds) and _ADC: there, gcloud
-# and any ADC act as the admin login, whatever the grants below say.
+# window_block leads status in a break-glass window that holds the Google login
+# (lib/admin-window): there, gcloud and any ADC act as the admin login, whatever
+# the grants below say.
 window_block() {
     [ -n "${GCP_ADMIN_WINDOW:-}" ] || return 0
     gcx_colours
     wb_l() { printf '%s%-8s%s%s:%s %s\n' "$C_LABEL" "$1" "$C_RESET" "$C_DIM" "$C_RESET" "$2"; }
-    echo "${C_FAIL}BREAK-GLASS$C_RESET ${C_WARN}— this shell is an admin window$C_RESET"
+    echo "${C_FAIL}BREAK-GLASS ${ADMIN_CLOUDS:-GCP}$C_RESET ${C_WARN}— this shell is an admin window$C_RESET"
     wb_l account "${GCP_ADMIN_ACCOUNT:-unknown}, as admin"
-    wb_until=${GCP_ADMIN_UNTIL:-}
+    wb_until=${ADMIN_UNTIL:-}
     case "$wb_until" in
         '' | *[!0-9]*) wb_l closes "at the window's time limit" ;;
         *)
@@ -220,7 +222,7 @@ window_block() {
     else
         wb_l adc "${C_DIM}none: gcloud only$C_RESET"
     fi
-    wb_l exit "${C_BOLD}type exit or press Ctrl-D$C_RESET to close the window and revoke the login"
+    wb_l exit "${C_BOLD}type exit or press Ctrl-D$C_RESET to close the window and sign out of ${ADMIN_CLOUDS:-GCP}"
     echo "${C_WARN}gcloud in this shell is the admin login, not the grants below.$C_RESET"
     echo ""
 }

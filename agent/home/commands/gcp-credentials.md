@@ -772,9 +772,12 @@ Ctrl-C at its prompt does nothing, as in any shell, and ends only a command
 given after `--`. On close, or at the time limit (at most 120 minutes), it
 revokes the ADC, then runs `gcloud auth revoke --all`, and deletes the
 directory; a failed revoke is printed loudly and the directory kept for a
-retry. The window also drops the terminal's `AWS_PROFILE` and any AWS keys,
-unless it is opened inside an `awx admin` window. Inside the window, `gcx`
-status leads with a BREAK-GLASS block. Start
+retry. The window also drops the terminal's `AWS_PROFILE` and any AWS keys.
+Run inside a window that `awx admin` opened, it adds the Google login to that
+shell instead, and `awx admin` does the same in this one: there is one window,
+one time limit, and closing it ends both. `--minutes` inside a window resets its
+time, to at most 120 minutes after it opened; left out, the time stays. Inside
+the window, `gcx` status leads with a BREAK-GLASS block. Start
 and end go to `break-glass.log` beside the broker client's state and to
 telemetry. The human runs it, never an agent: the login is a browser flow.
 

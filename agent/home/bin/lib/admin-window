@@ -1,0 +1,552 @@
+#!/bin/sh
+# admin-window — one break-glass window that can hold several cloud logins.
+#
+# Sourced by gcp-admin (`gcx admin`) and aws-admin (`awx admin`), never run.
+# The first of them opens a window: a shell or a command, one time limit, one
+# clean-up. Run inside a window, either adds its login to the same shell, resets
+# the time, or both. There is never a window inside a window.
+#
+# WHAT A CLOUD PROVIDES. To add one, write lib/admin-cloud-NAME with these, add
+# NAME to ADMIN_CLOUD_LIST, and give it a script like gcp-admin that parses its
+# options and calls admin_window NAME:
+#
+#   NAME_LABEL            how the badge names it
+#   NAME_VARS             the variables an open shell needs to use the login
+#   NAME_stale            prints the variables already set that would outrank it
+#   NAME_check            can this sign in here? Dies if not, before anything is made
+#   NAME_point            exports where the login lives, from $BASE alone
+#   NAME_begin            makes that place, records $BASE/NAME.login, logs the start
+#   NAME_login            signs in through run_child, sets WHO; or fail, return 1
+#   NAME_banner           its lines of the banner
+#   NAME_early            what to remove before a stopping command gets its grace
+#   NAME_close REASON     signs out and removes everything; returns 1 if it could not
+#
+# THE WINDOW is a mode-0700 directory, exported as ADMIN_WINDOW, with a
+# directory in it for each login and these files:
+#
+#   started, deadline     epoch seconds. A reset replaces deadline
+#   NAME.login            a sign-in was begun, so there may be something to close
+#   NAME.ready            it succeeded; holds the identity
+#   child.pid             what the window runs, and the seconds it gets to stop
+#   request, closing      the close was asked for; the close has begun
+#   env                   what the shell must source after a login is added: a
+#                         script cannot change its caller's environment. The
+#                         dotfiles' gcx and awx functions source and delete it,
+#                         and say so with ADMIN_SHELL_APPLIES=1. Without them
+#                         the line to run is printed
+#
+# ADMIN_CLOUDS ("AWS + GCP") and ADMIN_UNTIL (epoch seconds) are exported beside
+# ADMIN_WINDOW, for the prompt and the status commands.
+#
+# ONE OWNER OF CLEAN-UP. A watchdog process, started before the first sign-in, is
+# the only thing that closes the window. The script that opened it asks it to,
+# and waits. It also closes at the limit, and when that script dies without
+# asking (kill -9). It ends whatever the window is running first, sign-ins
+# included: one that finished after the clean-up would be live with nothing left
+# to end it. Then it closes every login, whether or not another one failed. It
+# ignores INT, HUP, TERM and PIPE. If the watchdog itself is killed, the opening
+# script does the clean-up when the command ends, but nothing enforces the limit
+# until then. Killing both with -9 is the one way to leave a live login behind.
+#
+# Requires PROG and HERE. Everything here is POSIX sh, and must parse under
+# bash 3.2 (tests/sh-parse-test.sh).
+# shellcheck disable=SC2034 # the clouds and the scripts use what is set here
+
+ADMIN_CLOUD_LIST="aws gcp"
+
+DEFAULT_MINUTES=30
+# Also the longest a window can last, however often its time is reset.
+MAX_MINUTES=120
+MAX_S=$((MAX_MINUTES * 60))
+# The watchdog's tick. Also how late after the limit the window starts to close.
+TICK=2
+
+# Read here and dropped: a shell the window opens must speak for itself.
+SHELL_APPLIES=${ADMIN_SHELL_APPLIES:-}
+unset ADMIN_SHELL_APPLIES
+
+STATE_DIR="${CREDENTIAL_BROKER_HOME:-$HOME/.config/claude/credential-broker}"
+
+umask 077
+
+die() { # rc message
+    rc=$1
+    shift
+    echo "$PROG: $*" >&2
+    exit "$rc"
+}
+
+now_s() { date -u '+%s'; }
+now_iso() { date -u '+%Y-%m-%dT%H:%M:%SZ'; }
+
+# telemetry records an event and ships in the background. It never fails or
+# slows this script: agent-telemetry promises both, and a missing helper is
+# simply no telemetry.
+telemetry() { # source name key=value...
+    t_bin=""
+    if [ -x "$HERE/agent-telemetry" ]; then
+        t_bin="$HERE/agent-telemetry"
+    elif command -v agent-telemetry > /dev/null 2>&1; then
+        t_bin=agent-telemetry
+    fi
+    [ -n "$t_bin" ] || return 0
+    "$t_bin" event "$@" > /dev/null 2>&1 || true
+    "$t_bin" ship --background > /dev/null 2>&1 || true
+    return 0
+}
+
+log_line() { # file text
+    mkdir -p "$STATE_DIR" 2> /dev/null || return 0
+    printf '%s %s\n' "$(now_iso)" "$2" >> "$STATE_DIR/$1" 2> /dev/null || true
+}
+
+# admin_colours sets the palette from the dotfiles' palette.sh, for stderr,
+# where everything these scripts say goes. Empty, so plain, without a terminal
+# on stderr or the palette, or with NO_COLOR set or TERM dumb.
+admin_colours() {
+    C_FAIL="" C_WARN="" C_OK="" C_BOLD="" C_RESET=""
+    [ -t 2 ] && [ -z "${NO_COLOR:-}" ] && [ "${TERM:-}" != dumb ] || return 0
+    ac_palette=${DOTFILES_PALETTE:-$HOME/.config/dotfiles/palette.sh}
+    # shellcheck source=/dev/null
+    [ -r "$ac_palette" ] && (. "$ac_palette") > /dev/null 2>&1 || return 0
+    # shellcheck source=/dev/null
+    . "$ac_palette"
+    C_FAIL=${DOT_C_FAIL:-}
+    C_WARN=${DOT_C_WARN:-}
+    C_OK=${DOT_C_OK:-}
+    C_BOLD=${DOT_C_BOLD:-}
+    C_RESET=${DOT_C_RESET:-}
+}
+admin_colours
+
+# --- the limit ---------------------------------------------------------------
+
+# shorter checks a limit set for the test suite, which cannot wait a minute per
+# case. It can shorten a limit, never lengthen it.
+shorter() { # name value max
+    case "$2" in
+        '' | 0* | *[!0-9]*) die 2 "$1 must be a whole number, 1 or more" ;;
+    esac
+    [ "$2" -le "$3" ] 2> /dev/null || die 2 "$1 can only shorten the limit"
+}
+
+# set_limit reads --minutes, empty when it was not given.
+set_limit() { # minutes override-name override-value
+    LIMIT_GIVEN=""
+    [ -z "$1$3" ] || LIMIT_GIVEN=1
+    sl_minutes=${1:-$DEFAULT_MINUTES}
+    case "$sl_minutes" in
+        # A leading zero would be read as octal below.
+        0* | *[!0-9]*) die 2 "--minutes must be a whole number, 1 or more" ;;
+    esac
+    [ "$sl_minutes" -ge 1 ] && [ "$sl_minutes" -le "$MAX_MINUTES" ] ||
+        die 2 "--minutes must be between 1 and $MAX_MINUTES: a longer window is a resident credential by another name"
+    LIMIT_S=$((sl_minutes * 60))
+    LIMIT_TEXT="${sl_minutes}m"
+    if [ -n "$3" ]; then
+        shorter "$2" "$3" "$LIMIT_S"
+        LIMIT_S=$3
+        LIMIT_TEXT="${LIMIT_S}s"
+    fi
+    if [ -n "${ADMIN_MAX_SECONDS:-}" ]; then
+        shorter ADMIN_MAX_SECONDS "$ADMIN_MAX_SECONDS" "$MAX_S"
+        MAX_S=$ADMIN_MAX_SECONDS
+    fi
+}
+
+deadline() { cat "$BASE/deadline" 2> /dev/null || echo 0; }
+
+# set_deadline starts the limit from now, within the window's longest life.
+# It fails when that cut it short.
+set_deadline() {
+    sd_until=$(($(now_s) + LIMIT_S))
+    sd_last=$(($(cat "$BASE/started") + MAX_S))
+    sd_rc=0
+    [ "$sd_until" -le "$sd_last" ] || { sd_until=$sd_last sd_rc=1; }
+    # Renamed into place, so the watchdog never reads half of it.
+    echo "$sd_until" > "$BASE/deadline.new"
+    mv "$BASE/deadline.new" "$BASE/deadline"
+    ADMIN_UNTIL=$sd_until
+    export ADMIN_UNTIL
+    return "$sd_rc"
+}
+
+window_open() {
+    [ -d "$BASE" ] && [ ! -e "$BASE/closing" ] && [ "$(now_s)" -lt "$(deadline)" ]
+}
+
+closes_at() {
+    ca_until=$(deadline)
+    ca_left=$(((ca_until - $(now_s) + 59) / 60))
+    date -r "$ca_until" '+%H:%M %Z' 2> /dev/null ||
+        date -d "@$ca_until" '+%H:%M %Z' 2> /dev/null || echo "in ${ca_left}m"
+}
+
+# --- processes ---------------------------------------------------------------
+
+# alive is true for a running process. A zombie is not one: it can write nothing.
+alive() { # pid
+    kill -0 "$1" 2> /dev/null || return 1
+    case "$(ps -o stat= -p "$1" 2> /dev/null)" in Z*) return 1 ;; esac
+    return 0
+}
+
+# process_tree prints a pid and all its descendants.
+process_tree() { # pid
+    ps -A -o pid= -o ppid= 2> /dev/null | awk -v root="$1" '
+        { parent[$1] = $2 }
+        END {
+            tree[root] = 1
+            do {
+                more = 0
+                for (p in parent)
+                    if (!(p in tree) && (parent[p] in tree)) { tree[p] = 1; more = 1 }
+            } while (more)
+            for (p in tree) print p
+        }'
+}
+
+any_alive() { # pid...
+    for aa_pid in "$@"; do ! alive "$aa_pid" || return 0; done
+    return 1
+}
+
+# bounded runs a command for at most SECONDS, and fails if it takes longer. A
+# CLI is often a script that starts python, so what it started goes too.
+bounded() { # seconds command...
+    bd_s=$1
+    shift
+    "$@" &
+    bd_pid=$!
+    bd_end=$(($(now_s) + bd_s))
+    while alive "$bd_pid"; do
+        if [ "$(now_s)" -ge "$bd_end" ]; then
+            for bd_p in $(process_tree "$bd_pid"); do kill -KILL "$bd_p" 2> /dev/null || true; done
+            wait "$bd_pid" 2> /dev/null
+            return 1
+        fi
+        sleep 0.2
+    done
+    wait "$bd_pid"
+}
+
+# run_child runs a command in the foreground, so it keeps the terminal and its
+# own Ctrl-C. Everything that uses a login goes through it. GRACE is how many
+# seconds the command gets to stop before it is killed. The sh records the pid
+# the command will run as, for the watchdog to end, and only then looks whether
+# the window is still open: nothing starts in one that has closed. A command
+# added to a window is already below the pid recorded there, so it records none.
+run_child() { # grace command...
+    if [ -n "$ADDING" ]; then rch_pid=/dev/null; else rch_pid="$BASE/child.pid"; fi
+    # shellcheck disable=SC2016 # expands in the sh
+    sh -c '
+        prog=$1 base=$2 pidfile=$3 grace=$4
+        shift 4
+        if { echo "$$ $grace" > "$pidfile"; } 2> /dev/null &&
+            [ ! -e "$base/closing" ] && [ "$(date -u +%s)" -lt "$(cat "$base/deadline")" ]; then
+            exec "$@"
+        fi
+        echo "$prog: the time limit has passed: $1 was not run" >&2
+        exit 1
+    ' sh "$PROG" "$BASE" "$rch_pid" "$@"
+    rch_rc=$?
+    # Ended, so its pid may be reused.
+    [ -n "$ADDING" ] || rm -f "$BASE/child.pid" 2> /dev/null
+    return "$rch_rc"
+}
+
+# --- closing -----------------------------------------------------------------
+
+# in_cloud runs one of a cloud's functions with that cloud's variables, whatever
+# this process inherited: the watchdog may belong to another cloud's script. Not
+# in a subshell: one would outlive a killed watchdog, and close the window at the
+# same time as the script that takes over.
+in_cloud() { # cloud function args...
+    ic_cloud=$1 ic_do=$2
+    shift 2
+    for v in $("${ic_cloud}_stale"); do unset "$v"; done
+    "${ic_cloud}_point"
+    "${ic_cloud}_$ic_do" "$@"
+}
+
+each_login() { # function args...
+    el_rc=0
+    for el_c in $ADMIN_CLOUD_LIST; do
+        [ ! -e "$BASE/$el_c.login" ] || in_cloud "$el_c" "$@" || el_rc=1
+    done
+    return "$el_rc"
+}
+
+# close_window closes every login and removes the directory. If one could not be
+# closed, the others still are, and the directory stays. Safe to repeat, so one
+# owner can take over from another that died part of the way through.
+close_window() { # reason
+    each_login close "$1" || return 1
+    # Only markers are left in it now.
+    rm -rf "$BASE" 2> /dev/null
+    return 0
+}
+
+# end_child ends what the window is running and returns once it has stopped.
+end_child() {
+    ec_pid="" ec_grace=""
+    { read -r ec_pid ec_grace < "$BASE/child.pid"; } 2> /dev/null
+    [ -n "$ec_grace" ] && alive "$ec_pid" || return 0
+    each_login early
+    ec_tree=$(process_tree "$ec_pid")
+    if [ "$MODE" = shell ]; then
+        # An interactive shell exits on HUP and ignores TERM.
+        kill -HUP "$ec_pid" 2> /dev/null || true
+        sleep 1
+    fi
+    # shellcheck disable=SC2086 # a list of pids
+    {
+        for ec_p in $ec_tree; do kill -TERM "$ec_p" 2> /dev/null || true; done
+        ec_end=$(($(now_s) + ec_grace))
+        while any_alive $ec_tree && [ "$(now_s)" -lt "$ec_end" ]; do
+            each_login early
+            sleep 0.5
+        done
+        for ec_p in $ec_tree $(process_tree "$ec_pid"); do
+            ! alive "$ec_p" || kill -KILL "$ec_p" 2> /dev/null || true
+        done
+        ec_n=0
+        while any_alive $ec_tree && [ "$ec_n" -lt 25 ]; do
+            sleep 0.2
+            ec_n=$((ec_n + 1))
+        done
+    }
+}
+
+# watchdog exits 0 when the window is closed and clean, 3 when a login could not
+# be closed. Any other status means it was killed, and the clean-up is still to
+# do.
+watchdog() {
+    trap '' INT HUP TERM PIPE
+    # A request wakes it early; one that arrives between the checks and the
+    # wait costs a tick.
+    trap ':' USR1
+    touch "$BASE/watching"
+    while :; do
+        if [ ! -d "$BASE" ]; then
+            wd_reason=window-removed
+            break
+        elif [ -f "$BASE/request" ]; then
+            wd_reason=$(cat "$BASE/request")
+            break
+        elif [ "$(now_s)" -ge "$(deadline)" ]; then
+            wd_reason=time-limit
+            echo "" >&2
+            echo "$C_WARN$PROG: time limit reached — closing the window$C_RESET" >&2
+            break
+        elif ! alive "$WRAPPER_PID"; then
+            wd_reason=wrapper-gone
+            break
+        fi
+        sleep "$TICK" &
+        wait $!
+    done
+    # Marker first, then the pid: run_child writes them the other way round, so
+    # a command starting now either sees the marker or is seen here.
+    touch "$BASE/closing" 2> /dev/null
+    end_child
+    close_window "$wd_reason" || exit 3
+    exit 0
+}
+
+# finish asks the watchdog to close the window, waits until it has, and exits.
+finish() { # rc
+    trap '' INT TERM HUP
+    if [ ! -e "$BASE/closing" ] && [ -d "$BASE" ]; then
+        printf '%s\n' "${SIGNAL:-exit}" > "$BASE/request.new"
+        mv "$BASE/request.new" "$BASE/request"
+        kill -USR1 "$WATCHDOG_PID" 2> /dev/null || true
+    fi
+    wait "$WATCHDOG_PID" 2> /dev/null
+    case $? in
+        0) ;;
+        3) exit 1 ;;
+        *) [ ! -d "$BASE" ] || close_window "${SIGNAL:-exit}" || exit 1 ;;
+    esac
+    exit "$1"
+}
+
+# --- signing in --------------------------------------------------------------
+
+fail() { # message [reason]
+    SIGNAL=${2:-login-failed}
+    echo "$C_FAIL$PROG: $1$C_RESET" >&2
+    return 1
+}
+
+# still_open is asked after each step of a sign-in.
+still_open() {
+    window_open || fail "the time limit passed before the sign-in finished" time-limit
+}
+
+# sign_in brings one cloud's login into the window, and exports what uses it.
+sign_in() {
+    STALE=$("${CLOUD}_stale")
+    for v in $STALE; do unset "$v"; done
+    "${CLOUD}_point"
+    "${CLOUD}_begin" || return 1
+    "${CLOUD}_login" || return 1
+    printf '%s\n' "$WHO" > "$BASE/$CLOUD.ready"
+    ADMIN_CLOUDS="${ADMIN_CLOUDS:+$ADMIN_CLOUDS + }$LABEL"
+    export ADMIN_CLOUDS
+}
+
+banner() {
+    {
+        echo ""
+        echo "$C_FAIL==================================================================$C_RESET"
+        "${CLOUD}_banner"
+        if [ -n "$ADDING" ]; then
+            echo "  ${C_WARN}Added to this window: closing it signs out of $ADMIN_CLOUDS.$C_RESET"
+            echo "  ${C_WARN}Closes at $(closes_at).$C_RESET"
+        elif [ "$MODE" = shell ]; then
+            echo "  ${C_WARN}Closes at $(closes_at); the login ends then.$C_RESET"
+            echo "  ${C_BOLD}Type exit or press Ctrl-D to close it now.$C_RESET"
+        else
+            echo "  ${C_WARN}Closes when the command ends (Ctrl-C ends it), or at $(closes_at).$C_RESET"
+        fi
+        echo "$C_FAIL==================================================================$C_RESET"
+        echo ""
+    } >&2
+}
+
+# hand_over leaves the caller's shell what it needs: see env, at the top.
+# Appended, so a change nobody has sourced yet is not lost.
+hand_over() { # name...
+    {
+        for v in $STALE; do echo "unset $v"; done
+        for v in "$@"; do
+            eval "[ -n \"\${$v+set}\" ]" || continue
+            eval "printf '%s' \"\${$v}\"" | sed "s/'/'\\\\''/g; 1s/^/export $v='/; \$s/\$/'/"
+            echo ""
+        done
+    } >> "$BASE/env"
+    [ -z "$SHELL_APPLIES" ] || return 0
+    {
+        echo "$PROG: run this for this shell to follow (the dotfiles' gcx and awx functions do it for you):"
+        echo "  ${C_BOLD}. \"\$ADMIN_WINDOW/env\"; rm \"\$ADMIN_WINDOW/env\"$C_RESET"
+    } >&2
+}
+
+# --- the two ways in -----------------------------------------------------------
+
+# add_login works inside a window that is open already.
+add_login() { # [command...]
+    BASE=$ADMIN_WINDOW
+    ADDING=1 STALE="" SIGNAL=""
+    window_open || die 1 "this window is closing; open another"
+    [ -e "$BASE/$CLOUD.ready" ] || "${CLOUD}_check"
+
+    # Before the sign-in, which may take longer than the window has left.
+    if [ -n "$LIMIT_GIVEN" ]; then
+        if set_deadline; then
+            echo "$C_OK$PROG: time reset: this window now closes at $(closes_at)$C_RESET" >&2
+        else
+            echo "$C_WARN$PROG: time reset as far as it goes: this window closes at $(closes_at), $((MAX_S / 60))m after it opened$C_RESET" >&2
+        fi
+        # The watchdog marks the window before it acts on the old time.
+        window_open || die 1 "this window is closing; open another"
+    fi
+
+    if [ -e "$BASE/$CLOUD.ready" ]; then
+        [ -n "$LIMIT_GIVEN" ] || [ $# -gt 0 ] ||
+            echo "$PROG: this window already has the $LABEL login, and closes at $(closes_at). Give a number of minutes to reset the time" >&2
+        [ -z "$LIMIT_GIVEN" ] || hand_over ADMIN_UNTIL
+    else
+        # A sign-in that was killed part of the way. In a subshell, to keep the
+        # profile asked for now.
+        [ ! -e "$BASE/$CLOUD.login" ] || (in_cloud "$CLOUD" close interrupt) > /dev/null 2>&1 ||
+            die 1 "an earlier $LABEL sign-in could not be cleaned up; close this window"
+        # Remembered, not acted on, so a Ctrl-C at the sign-in is cleaned up after.
+        trap 'SIGNAL=${SIGNAL:-interrupt}' INT
+        if ! sign_in; then
+            [ -e "$BASE/closing" ] || in_cloud "$CLOUD" close "$SIGNAL"
+            [ -z "$LIMIT_GIVEN" ] || STALE="" hand_over ADMIN_UNTIL
+            exit 1
+        fi
+        trap - INT
+        banner
+        # shellcheck disable=SC2086 # a list of names
+        hand_over ADMIN_CLOUDS ADMIN_UNTIL $VARS
+    fi
+    [ $# -gt 0 ] || exit 0
+    run_child 30 "$@"
+    exit $?
+}
+
+open_window() { # [command...]
+    ADDING=""
+    "${CLOUD}_check"
+    # A quiet window: none of the dotfiles' new-shell notices (dot guide's tip,
+    # dot status's staleness), so the banner is what the shell opens under.
+    DOTFILES_NO_TIP=1
+    DOTFILES_STALE_DAYS=0
+    export DOTFILES_NO_TIP DOTFILES_STALE_DAYS
+
+    BASE=$(mktemp -d "${TMPDIR:-/tmp}/$PROG.XXXXXX") || die 1 "could not create a temporary directory"
+    chmod 700 "$BASE"
+    ADMIN_WINDOW=$BASE
+    ADMIN_CLOUDS=""
+    export ADMIN_WINDOW
+    now_s > "$BASE/started"
+    set_deadline || true
+    WRAPPER_PID=$$
+    SIGNAL=""
+
+    (watchdog) &
+    WATCHDOG_PID=$!
+    # No sign-in until something is there to end it.
+    ow_n=0
+    while [ ! -e "$BASE/watching" ]; do
+        if [ "$ow_n" -ge 100 ]; then
+            kill -KILL "$WATCHDOG_PID" 2> /dev/null
+            rm -rf "$BASE"
+            die 1 "could not start the watchdog; nothing was signed in"
+        fi
+        sleep 0.1
+        ow_n=$((ow_n + 1))
+    done
+
+    # A Ctrl-C reaches the foreground command as well, which handles it; this
+    # only remembers it, and the window closes when the command returns. An
+    # interactive shell ignores Ctrl-C at its prompt, so the window outlives one
+    # there, as a terminal user expects. TERM and HUP are deferred by the shell
+    # until the command returns too; the watchdog bounds how long that can be.
+    trap 'SIGNAL=${SIGNAL:-interrupt}' INT
+    trap 'SIGNAL=terminate; finish 143' TERM
+    trap 'SIGNAL=hangup; finish 129' HUP
+
+    sign_in || finish 1
+    banner
+    if [ "$MODE" = command ]; then
+        run_child 30 "$@"
+    else
+        run_child 30 "${SHELL:-/bin/sh}" -i
+    fi
+    finish $?
+}
+
+admin_window() { # cloud [command...]
+    CLOUD=$1
+    shift
+    eval "LABEL=\$${CLOUD}_LABEL VARS=\$${CLOUD}_VARS"
+    if [ $# -gt 0 ]; then MODE="command"; else MODE="shell"; fi
+    if [ -n "${ADMIN_WINDOW:-}" ]; then
+        add_login "$@"
+    elif [ -n "${GCP_ADMIN_WINDOW:-}${AWX_ADMIN_WINDOW:-}" ]; then
+        die 2 "already inside a break-glass window that an older version opened; close it first"
+    else
+        open_window "$@"
+    fi
+}
+
+for lib_c in $ADMIN_CLOUD_LIST; do
+    [ -r "$HERE/lib/admin-cloud-$lib_c" ] || die 1 "$HERE/lib/admin-cloud-$lib_c is missing; nothing was signed in"
+    # shellcheck source=/dev/null
+    . "$HERE/lib/admin-cloud-$lib_c"
+done

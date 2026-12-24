@@ -1,0 +1,147 @@
+#!/bin/sh
+# admin-cloud-gcp — the Google login of a break-glass window. The contract, and
+# everything not Google's own, is in lib/admin-window.
+#
+# The login is `gcloud auth login --brief --update-adc` in a CLOUDSDK_CONFIG of
+# the window's own: a separate directory, not a gcloud configuration, because
+# configurations share one credentials.db. One browser flow also writes an
+# application-default credential there, which GOOGLE_APPLICATION_CREDENTIALS
+# names, so Terraform and client libraries act as the same admin.
+#
+# Closing revokes both at Google, after what used them has stopped: a revoke any
+# sooner would cut off a Terraform saving its state. A failed revoke is loud, and
+# the directory is KEPT for the retry: deleting it would only hide a refresh
+# token that is still live.
+# shellcheck disable=SC2034,SC2154 # shared with lib/admin-window
+
+gcp_LABEL=GCP
+gcp_VARS="CLOUDSDK_CONFIG CLOUDSDK_COMPONENT_MANAGER_DISABLE_UPDATE_CHECK GOOGLE_APPLICATION_CREDENTIALS GCP_ADMIN_WINDOW GCP_ADMIN_ACCOUNT GCP_ADMIN_ADC"
+gcp_LOG=break-glass.log
+# How long one gcloud call may take while closing. Past it the revoke has
+# failed, and is reported, rather than holding the terminal for ever.
+REVOKE_S=60
+
+# A preset one outranks the window's directory, and gcloud would run as
+# something else. Names only: values are never read.
+gcp_stale() {
+    env | sed -n 's/^\(CLOUDSDK_[A-Za-z0-9_]*\)=.*/\1/p; s/^\(GOOGLE_APPLICATION_CREDENTIALS\)=.*/\1/p; s/^\(GOOGLE_OAUTH_ACCESS_TOKEN\)=.*/\1/p'
+}
+
+gcp_check() { command -v gcloud > /dev/null 2>&1 || die 1 "gcloud is not installed"; }
+
+gcp_point() {
+    CLOUDSDK_CONFIG="$BASE/gcp"
+    # No "Updates are available" above the banner.
+    CLOUDSDK_COMPONENT_MANAGER_DISABLE_UPDATE_CHECK=true
+    GCP_ADMIN_WINDOW=$CLOUDSDK_CONFIG
+    export CLOUDSDK_CONFIG CLOUDSDK_COMPONENT_MANAGER_DISABLE_UPDATE_CHECK GCP_ADMIN_WINDOW
+    # Where `gcloud auth login --update-adc` writes the ADC, given CLOUDSDK_CONFIG.
+    ADC_FILE="$CLOUDSDK_CONFIG/application_default_credentials.json"
+}
+
+gcp_begin() {
+    now_s > "$BASE/gcp.login"
+    mkdir -m 700 "$CLOUDSDK_CONFIG" || fail "could not create $CLOUDSDK_CONFIG" || return 1
+    log_line "$gcp_LOG" "start mode=${ADDING:+added-}$MODE flow=$FLOW limit=$LIMIT_TEXT"
+    telemetry gcp-admin start mode="${ADDING:+added-}$MODE" flow="$FLOW" duration_s="$(($(deadline) - $(now_s)))"
+    echo "$PROG: signing in to Google Cloud for a break-glass admin window; log: $STATE_DIR/$gcp_LOG" >&2
+}
+
+# safe_account prints an account id only when it reads as an email address.
+safe_account() {
+    case "$1" in
+        "" | *[!A-Za-z0-9._@+-]* | *@*@* | [!A-Za-z0-9]*) echo "(unprintable account id)" ;;
+        *@*) printf '%s\n' "$1" ;;
+        *) echo "(unprintable account id)" ;;
+    esac
+}
+
+# --no-launch-browser is the paste-code flow. gcloud's own --no-browser is a
+# different thing: it hands the flow to a second machine that has gcloud
+# installed, which a phone does not.
+gcp_login() {
+    gl_adc="" gl_flow=""
+    [ "$ADC" -eq 1 ] && gl_adc=--update-adc
+    if [ "$FLOW" = code ]; then
+        gl_flow=--no-launch-browser
+        echo "$PROG: open the link below on any device, sign in, then paste the code it shows here" >&2
+    fi
+    run_child 5 gcloud auth login --brief ${gl_adc:+"$gl_adc"} ${gl_flow:+"$gl_flow"} ${ACCOUNT:+"$ACCOUNT"}
+    gl_rc=$?
+    still_open || return 1
+    [ "$gl_rc" -eq 0 ] || fail "login failed" || return 1
+    WHO=$(run_child 5 gcloud auth list --filter=status:ACTIVE --format='value(account)' 2> /dev/null | head -1)
+    still_open || return 1
+    [ -n "$WHO" ] || fail "no account is active after the login" || return 1
+    WHO=$(safe_account "$WHO")
+    ADC_NOTE=""
+    if [ "$ADC" -eq 1 ]; then
+        if [ -f "$ADC_FILE" ]; then
+            GOOGLE_APPLICATION_CREDENTIALS=$ADC_FILE
+            export GOOGLE_APPLICATION_CREDENTIALS
+        else
+            ADC=0
+            ADC_NOTE="the login wrote no application-default credential"
+        fi
+    fi
+    log_line "$gcp_LOG" "login account=$WHO adc=$ADC"
+    GCP_ADMIN_ACCOUNT=$WHO
+    GCP_ADMIN_ADC=$ADC
+    export GCP_ADMIN_ACCOUNT GCP_ADMIN_ADC
+}
+
+gcp_banner() {
+    echo "  ${C_FAIL}BREAK-GLASS GCP$C_RESET$C_WARN: everything run here is $WHO, as admin.$C_RESET"
+    if [ "$ADC" -eq 1 ]; then
+        echo "  ${C_WARN}gcloud and application-default credentials: Terraform and$C_RESET"
+        echo "  ${C_WARN}client libraries act as this login too.$C_RESET"
+    else
+        echo "  ${C_WARN}gcloud only, no application-default credential${ADC_NOTE:+ ($ADC_NOTE)}:$C_RESET"
+        echo "  ${C_WARN}client libraries and Terraform do not see this login.$C_RESET"
+    fi
+}
+
+gcp_early() { :; }
+
+gcp_close() { # reason
+    cw_failed=""
+    # The ADC first. in_cloud has unset GOOGLE_APPLICATION_CREDENTIALS: gcloud
+    # leaves alone a credential that variable names, and here it names this one.
+    if [ -f "$ADC_FILE" ]; then
+        touch "$BASE/gcp.had-login"
+        bounded "$REVOKE_S" gcloud auth application-default revoke --quiet > /dev/null 2>&1 ||
+            cw_failed="application-default"
+    fi
+    if ! cw_accounts=$(bounded "$REVOKE_S" gcloud auth list --format='value(account)' 2> /dev/null); then
+        # Unknown is not none: without a list, a credential store may hold one.
+        [ ! -f "$CLOUDSDK_CONFIG/credentials.db" ] || cw_accounts=unknown
+    fi
+    if [ -n "$cw_accounts" ]; then
+        touch "$BASE/gcp.had-login"
+        bounded "$REVOKE_S" gcloud auth revoke --all --quiet > /dev/null 2>&1 ||
+            cw_failed="${cw_failed:+$cw_failed and }login"
+    fi
+    if [ -n "$cw_failed" ]; then
+        cw_result=revoke-failed
+        {
+            echo ""
+            echo "$C_FAIL!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!$C_RESET"
+            echo "  ${C_FAIL}gcp-admin: REVOKE FAILED$C_RESET ($cw_failed) — the admin credential may still be live at Google."
+            echo "  Its directory is kept so the revoke can be retried:"
+            echo "    ${C_BOLD}CLOUDSDK_CONFIG=$CLOUDSDK_CONFIG gcloud auth application-default revoke --quiet; CLOUDSDK_CONFIG=$CLOUDSDK_CONFIG gcloud auth revoke --all && rm -rf $BASE$C_RESET"
+            echo "  Or remove the grant at https://myaccount.google.com/permissions"
+            echo "$C_FAIL!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!$C_RESET"
+        } >&2
+    else
+        cw_result=no-login
+        [ ! -e "$BASE/gcp.had-login" ] || cw_result=revoked
+        rm -rf "$CLOUDSDK_CONFIG"
+    fi
+    cw_dur=$(($(now_s) - $(cat "$BASE/gcp.login" 2> /dev/null || now_s)))
+    log_line "$gcp_LOG" "end result=$cw_result reason=$1 duration_s=$cw_dur"
+    telemetry gcp-admin end result="$cw_result" reason="$1" duration_s="$cw_dur"
+    [ -z "$cw_failed" ] || return 1
+    rm -f "$BASE/gcp.login" "$BASE/gcp.ready" "$BASE/gcp.had-login" 2> /dev/null
+    echo "${C_OK}gcp-admin: break-glass window closed ($1): login $cw_result, directory removed$C_RESET" >&2
+    return 0
+}

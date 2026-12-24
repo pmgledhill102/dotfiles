@@ -6,48 +6,12 @@
 #
 #   aws-admin [--minutes N] [--profile NAME] [-- COMMAND [ARG ...]]
 #
-# With a COMMAND it runs that; without one it opens an interactive $SHELL,
-# which closes on `exit` or Ctrl-D. In both cases, in order:
-#
-#   1. every AWS_* variable is unset but the ones that name a file or a pager:
-#      a preset key, profile or endpoint outranks the window's own
-#   2. the profile (default: management) must already exist. `aws login` would
-#      quietly create a missing one, so a typo would become a new profile
-#   3. a fresh mode-0700 directory becomes AWS_LOGIN_CACHE_DIRECTORY, so the
-#      login never lands in ~/.aws/login/cache. ~/.aws/config itself is used as
-#      it is, so a profile that assumes a role from this one works in the window
-#   4. `aws login --profile NAME` there, in a browser on this machine. Never
-#      --remote: a sign-in approved on another device is one AWS may distrust
-#   5. the command or shell runs, for at most --minutes (default 30), with
-#      AWS_PROFILE, AWX_ADMIN_WINDOW, AWX_ADMIN_ACCOUNT and AWX_ADMIN_UNTIL
-#      (epoch seconds) exported for awx status and the prompt
-#   6. on exit, Ctrl-C of a COMMAND, HUP, or the time limit: `aws logout`, the
-#      window's directory is removed, and so is every role credential the AWS
-#      CLI cached while the window was open
-#
-# WHAT CLOSING DOES NOT END. AWS has no call to revoke this login: `aws logout`
-# only deletes files. The refresh token, which would renew the login for up to
-# 12 hours, exists only in those files, so nothing can renew it afterwards.
-# But credentials a process already loaded work until they expire: up to 15
-# minutes for the login, and for a role assumed from it, until that role's own
-# session ends. The console sign-in in the browser is not touched. The messages
-# say so.
-#
-# The role cache is ~/.aws/cli/cache, which the CLI does not let anyone move.
-# Only files written since the window opened are deleted; at worst another
-# terminal's role credential goes too, and the CLI fetches it again.
-#
-# ONE OWNER OF CLEAN-UP. A watchdog process, started before the sign-in, is the
-# only thing that closes the window. This script asks it to, and waits. It also
-# closes at the limit, and when this script dies without asking (kill -9). It
-# ends whatever the window is running first, the sign-in included, because the
-# AWS CLI recreates a deleted login directory when it saves a token. It ignores
-# INT, HUP, TERM and PIPE. If the watchdog itself is killed, this script does
-# the clean-up when the command ends, but nothing enforces the limit until then.
-# Killing both with -9 is the one way to leave a login behind.
-#
-# gcp-admin has the same watchdog, end_child, finish and run_child. A fix to one
-# belongs in the other.
+# Outside a break-glass window it opens one: with a COMMAND it runs that,
+# without one an interactive $SHELL, for at most --minutes (default 30). Inside
+# one, which gcp-admin may have opened, it adds this login to it, and --minutes
+# resets the window's time. The window, its clean-up and its limits are in
+# lib/admin-window; the sign-in, and what closing does not end, in
+# lib/admin-cloud-aws. This is the command line.
 #
 # Start and end are announced on stderr, appended to aws-break-glass.log beside
 # gcp-admin's log, and recorded as `aws-admin` telemetry events. No credential
@@ -60,30 +24,21 @@
 # Exit codes: the command's (or the shell's) own; 128+N after signal N; 1 when
 # the profile is missing, or the login or the clean-up failed; 2 for a usage
 # error.
+# shellcheck disable=SC2034,SC2154 # shared with lib/admin-window
 
 set -u
 
 PROG=$(basename "$0")
 HERE=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
-
-DEFAULT_MINUTES=30
-MAX_MINUTES=120
-DEFAULT_PROFILE=management
-# The watchdog's tick. Also how late after the limit the window closes.
-TICK=2
-
-STATE_DIR="${CREDENTIAL_BROKER_HOME:-$HOME/.config/claude/credential-broker}"
-LOG_FILE="$STATE_DIR/aws-break-glass.log"
-ROLE_CACHE="$HOME/.aws/cli/cache"
-
-umask 077
-
-die() { # rc message
-    rc=$1
-    shift
-    echo "$PROG: $*" >&2
-    exit "$rc"
+[ -r "$HERE/lib/admin-window" ] || {
+    echo "$PROG: $HERE/lib/admin-window is missing; nothing was signed in" >&2
+    exit 1
 }
+# shellcheck source=home/bin/lib/admin-window
+# shellcheck disable=SC1091 # the hook checks one file at a time
+. "$HERE/lib/admin-window"
+
+DEFAULT_PROFILE=management
 
 usage() {
     cat >&2 <<'USAGE'
@@ -95,7 +50,12 @@ usage: awx admin [MINUTES] [--profile NAME] [-- COMMAND [ARG ...]]
   exit or press Ctrl-D to close it (Ctrl-C at its prompt does nothing). With
   COMMAND, the window closes when it ends, Ctrl-C included.
 
-  --minutes N      time limit, 1 to 120 (default 30)
+  Inside a window already, one from gcx admin included, it adds this login to
+  that shell; closing the window ends every login in it.
+
+  --minutes N      time limit, 1 to 120 (default 30). Inside a window it resets
+                   the time for the whole window, to at most 120 minutes after it
+                   opened; left out, the time stays as it is
   --profile NAME   the AWS profile to sign in to (default management); it must
                    already be in ~/.aws/config
 
@@ -107,459 +67,27 @@ USAGE
     exit 2
 }
 
-now_s() { date -u '+%s'; }
-now_iso() { date -u '+%Y-%m-%dT%H:%M:%SZ'; }
-
-# telemetry records an event and ships in the background. It never fails or
-# slows this script: agent-telemetry promises both, and a missing helper is
-# simply no telemetry.
-telemetry() { # name key=value...
-    t_bin=""
-    if [ -x "$HERE/agent-telemetry" ]; then
-        t_bin="$HERE/agent-telemetry"
-    elif command -v agent-telemetry > /dev/null 2>&1; then
-        t_bin=agent-telemetry
-    fi
-    [ -n "$t_bin" ] || return 0
-    "$t_bin" event aws-admin "$@" > /dev/null 2>&1 || true
-    "$t_bin" ship --background > /dev/null 2>&1 || true
-    return 0
-}
-
-admin_colours() {
-    C_FAIL="" C_WARN="" C_OK="" C_BOLD="" C_RESET=""
-    [ -t 2 ] && [ -z "${NO_COLOR:-}" ] && [ "${TERM:-}" != dumb ] || return 0
-    ac_palette=${DOTFILES_PALETTE:-$HOME/.config/dotfiles/palette.sh}
-    # shellcheck source=/dev/null
-    [ -r "$ac_palette" ] && (. "$ac_palette") > /dev/null 2>&1 || return 0
-    # shellcheck source=/dev/null
-    . "$ac_palette"
-    C_FAIL=${DOT_C_FAIL:-}
-    C_WARN=${DOT_C_WARN:-}
-    C_OK=${DOT_C_OK:-}
-    C_BOLD=${DOT_C_BOLD:-}
-    C_RESET=${DOT_C_RESET:-}
-}
-admin_colours
-
-log_line() { # text
-    mkdir -p "$STATE_DIR" 2> /dev/null || return 0
-    printf '%s %s\n' "$(now_iso)" "$1" >> "$LOG_FILE" 2> /dev/null || true
-}
-
-# --- arguments ---------------------------------------------------------------
-
-MINUTES=$DEFAULT_MINUTES
-PROFILE=$DEFAULT_PROFILE
+MINUTES=""
+PROFILE=""
 while [ $# -gt 0 ]; do
     case "$1" in
-        --minutes) [ $# -ge 2 ] || usage; MINUTES=$2; shift 2 ;;
-        --profile) [ $# -ge 2 ] || usage; PROFILE=$2; shift 2 ;;
+        --minutes) [ $# -ge 2 ] || usage; MINUTES=${2:-0}; shift 2 ;;
+        --profile) [ $# -ge 2 ] || usage; PROFILE=${2:--}; shift 2 ;;
         --) shift; break ;;
         -h | --help) usage ;;
         -*) echo "$PROG: unknown option: $1" >&2; usage ;;
         *) break ;;
     esac
 done
-
-case "$MINUTES" in
-    # A leading zero would be read as octal below.
-    '' | 0* | *[!0-9]*) die 2 "--minutes must be a whole number, 1 or more" ;;
-esac
-[ "$MINUTES" -ge 1 ] && [ "$MINUTES" -le "$MAX_MINUTES" ] ||
-    die 2 "--minutes must be between 1 and $MAX_MINUTES: a longer window is a resident credential by another name"
+set_limit "$MINUTES" AWX_ADMIN_LIMIT_SECONDS "${AWX_ADMIN_LIMIT_SECONDS:-}"
 case "$PROFILE" in
-    '' | -* | *[!A-Za-z0-9._@+-]*) die 2 "--profile must be a plain profile name" ;;
+    -* | *[!A-Za-z0-9._@+-]*) die 2 "--profile must be a plain profile name" ;;
 esac
-LIMIT_S=$((MINUTES * 60))
-LIMIT_TEXT="${MINUTES}m"
-# For the test suite only, which cannot wait a minute per case. It can shorten
-# the limit, never lengthen it.
-if [ -n "${AWX_ADMIN_LIMIT_SECONDS:-}" ]; then
-    case "$AWX_ADMIN_LIMIT_SECONDS" in
-        0* | *[!0-9]*) die 2 "AWX_ADMIN_LIMIT_SECONDS must be a whole number, 1 or more" ;;
-    esac
-    [ "$AWX_ADMIN_LIMIT_SECONDS" -le "$LIMIT_S" ] 2> /dev/null ||
-        die 2 "AWX_ADMIN_LIMIT_SECONDS can only shorten the limit"
-    LIMIT_S=$AWX_ADMIN_LIMIT_SECONDS
-    LIMIT_TEXT="${LIMIT_S}s"
+
+if [ -n "$PROFILE" ] && [ -e "${ADMIN_WINDOW:-}/aws.ready" ]; then
+    { read -r _ has < "$ADMIN_WINDOW/aws.login"; } 2> /dev/null || has=""
+    [ "$PROFILE" = "$has" ] || die 2 "this window is signed in to AWS on '$has'; it holds one login for each cloud"
 fi
+PROFILE=${PROFILE:-$DEFAULT_PROFILE}
 
-if [ $# -gt 0 ]; then MODE="command"; else MODE="shell"; fi
-
-[ -z "${AWX_ADMIN_WINDOW:-}" ] || die 2 "already inside a break-glass window ($AWX_ADMIN_WINDOW); use that one"
-command -v aws > /dev/null 2>&1 || die 1 "the AWS CLI is not installed"
-
-# --- the profile -------------------------------------------------------------
-
-# Where a login made outside a window lives, read before the variable goes.
-USUAL_CACHE=${AWS_LOGIN_CACHE_DIRECTORY:-$HOME/.aws/login/cache}
-
-# Names only: values are never read.
-for v in $(env | sed -n 's/^\(AWS_[A-Za-z0-9_]*\)=.*/\1/p'); do
-    case "$v" in
-        AWS_CONFIG_FILE | AWS_SHARED_CREDENTIALS_FILE | AWS_CA_BUNDLE | AWS_PAGER) ;;
-        *) unset "$v" ;;
-    esac
-done
-unset AWX_ADMIN_ACCOUNT AWX_ADMIN_UNTIL
-
-CONFIG_FILE=${AWS_CONFIG_FILE:-$HOME/.aws/config}
-PROFILES=$(aws configure list-profiles 2> /dev/null) || die 1 "could not list the AWS profiles: try aws configure list-profiles"
-has_profile() { printf '%s\n' "$PROFILES" | grep -qxF -- "$1"; }
-
-if ! has_profile "$PROFILE"; then
-    {
-        echo "${C_FAIL}$PROG: there is no AWS profile named '$PROFILE'$C_RESET in $CONFIG_FILE. Nothing was signed in."
-        # The name this profile had before it was settled as management.
-        if [ "$PROFILE" = management ] && has_profile management-admin; then
-            echo "  There is a management-admin, its old name. To rename it everywhere in that file, keeping a backup:"
-            echo "    ${C_BOLD}sed -i.bak 's/management-admin/management/g' \"$CONFIG_FILE\"$C_RESET"
-        else
-            echo "  To use another profile: ${C_BOLD}awx admin --profile NAME$C_RESET (awx account lists them)"
-            echo "  To create this one, without signing in: ${C_BOLD}aws configure set region REGION --profile $PROFILE$C_RESET"
-        fi
-    } >&2
-    exit 1
-fi
-
-# usual_login is true when this profile's login is also saved outside the
-# window, where closing the window does not reach it. The CLI names the file
-# after the SHA-256 of the profile's login_session, not after the profile.
-usual_login() {
-    ul_session=$(aws configure get login_session --profile "$PROFILE" 2> /dev/null) || return 1
-    [ -n "$ul_session" ] || return 1
-    if command -v sha256sum > /dev/null 2>&1; then
-        ul_key=$(printf '%s' "$ul_session" | sha256sum)
-    else
-        ul_key=$(printf '%s' "$ul_session" | shasum -a 256)
-    fi
-    [ -f "$USUAL_CACHE/${ul_key%% *}.json" ]
-}
-
-warn_usual_login() {
-    usual_login || return 0
-    echo "  ${C_WARN}Warning:$C_RESET this profile is also signed in outside the window, by a plain aws login."
-    echo "  Closing the window leaves that one. From another terminal: ${C_BOLD}aws logout --profile $PROFILE$C_RESET"
-}
-
-# --- the window --------------------------------------------------------------
-
-# A quiet window: none of the dotfiles' new-shell notices, so the banner is
-# what the shell opens under.
-DOTFILES_NO_TIP=1
-DOTFILES_STALE_DAYS=0
-export DOTFILES_NO_TIP DOTFILES_STALE_DAYS
-
-BASE=$(mktemp -d "${TMPDIR:-/tmp}/aws-admin.XXXXXX") || die 1 "could not create a temporary directory"
-chmod 700 "$BASE"
-CACHE="$BASE/login"
-mkdir -m 700 "$CACHE" || die 1 "could not create $CACHE"
-# Its time is when the window opened: role credentials newer than it go too.
-: > "$BASE/opened"
-AWS_LOGIN_CACHE_DIRECTORY=$CACHE
-AWS_PROFILE=$PROFILE
-AWX_ADMIN_WINDOW=$CACHE
-export AWS_LOGIN_CACHE_DIRECTORY AWS_PROFILE AWX_ADMIN_WINDOW
-
-START_S=$(now_s)
-DEADLINE_S=$((START_S + LIMIT_S))
-WRAPPER_PID=$$
-WATCHDOG_PID=""
-SIGNAL=""
-
-# alive is true for a running process. A zombie is not one: it can write nothing.
-alive() { # pid
-    kill -0 "$1" 2> /dev/null || return 1
-    case "$(ps -o stat= -p "$1" 2> /dev/null)" in Z*) return 1 ;; esac
-    return 0
-}
-
-# drop_role_cache deletes the role credentials cached since the window opened.
-drop_role_cache() {
-    [ -d "$ROLE_CACHE" ] || return 0
-    [ -f "$BASE/opened" ] || return 1
-    find "$ROLE_CACHE" -type f -name '*.json' -newer "$BASE/opened" -exec rm -f {} + 2> /dev/null
-    [ -z "$(find "$ROLE_CACHE" -type f -name '*.json' -newer "$BASE/opened" 2> /dev/null)" ]
-}
-
-# sign_out runs aws logout, for 10 seconds at most: it only deletes the file,
-# which sweep does anyway, so it must not be able to hold the clean-up.
-sign_out() {
-    aws logout --profile "$PROFILE" > /dev/null 2>&1 &
-    so_pid=$!
-    so_n=0
-    while alive "$so_pid" && [ "$so_n" -lt 50 ]; do
-        sleep 0.2
-        so_n=$((so_n + 1))
-    done
-    kill -KILL "$so_pid" 2> /dev/null || true
-    wait "$so_pid" 2> /dev/null || true
-}
-
-# sweep removes the login and the window's role credentials. Safe to repeat.
-sweep() {
-    drop_role_cache || true
-    if [ -n "$(ls -A "$CACHE" 2> /dev/null)" ]; then
-        touch "$BASE/had-login" 2> /dev/null
-        sign_out
-    fi
-    rm -rf "$CACHE" 2> /dev/null
-    return 0
-}
-
-# close_window removes everything the window holds and says how that went. It
-# fails if anything is left. Safe to repeat, so one owner can take over from
-# another that died part of the way through.
-close_window() { # reason
-    sweep
-    cw_failed=""
-    cw_result=no-login
-    [ ! -e "$BASE/had-login" ] || cw_result=signed-out
-    [ ! -e "$CACHE" ] || cw_failed=$CACHE
-    drop_role_cache || cw_failed="${cw_failed:+$cw_failed and }$ROLE_CACHE"
-    if [ -n "$cw_failed" ]; then
-        cw_result=cleanup-failed
-        {
-            echo ""
-            echo "$C_FAIL!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!$C_RESET"
-            echo "  ${C_FAIL}$PROG: CLEAN-UP FAILED$C_RESET — admin credentials are still on this machine, in:"
-            echo "    $cw_failed"
-            echo "  Delete them by hand: until then the login can renew itself for up to 12 hours."
-            echo "$C_FAIL!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!$C_RESET"
-        } >&2
-    fi
-    cw_dur=$(($(now_s) - START_S))
-    log_line "end result=$cw_result reason=$1 duration_s=$cw_dur"
-    telemetry end result="$cw_result" reason="$1" duration_s="$cw_dur"
-    if [ "$cw_result" = signed-out ]; then
-        {
-            echo "$C_OK$PROG: break-glass window closed ($1): signed out, login removed$C_RESET"
-            echo "  Anything still running keeps its access until it expires: up to 15 minutes for the login, and until its own session ends for an assumed role."
-            echo "  Your browser is still signed in to the AWS console: sign out there too."
-            warn_usual_login
-        } >&2
-    elif [ "$cw_result" = no-login ]; then
-        echo "$C_OK$PROG: break-glass window closed ($1): there was no login to remove$C_RESET" >&2
-    fi
-    [ -z "$cw_failed" ] || return 1
-    # Only markers are left in it now.
-    rm -rf "$BASE" 2> /dev/null
-    return 0
-}
-
-# --- watchdog ----------------------------------------------------------------
-
-# process_tree prints a pid and all its descendants.
-process_tree() { # pid
-    ps -A -o pid= -o ppid= 2> /dev/null | awk -v root="$1" '
-        { parent[$1] = $2 }
-        END {
-            tree[root] = 1
-            do {
-                more = 0
-                for (p in parent)
-                    if (!(p in tree) && (parent[p] in tree)) { tree[p] = 1; more = 1 }
-            } while (more)
-            for (p in tree) print p
-        }'
-}
-
-any_alive() { # pid...
-    for aa_pid in "$@"; do ! alive "$aa_pid" || return 0; done
-    return 1
-}
-
-# end_child ends what the window is running and returns once it has stopped.
-# The login goes first, so a command that needs its grace to stop cleanly (a
-# Terraform saving its state) does not keep it. What it writes back is swept.
-end_child() {
-    ec_pid="" ec_grace=""
-    { read -r ec_pid ec_grace < "$BASE/child.pid"; } 2> /dev/null
-    [ -n "$ec_grace" ] && alive "$ec_pid" || return 0
-    sweep
-    ec_tree=$(process_tree "$ec_pid")
-    if [ "$MODE" = shell ]; then
-        # An interactive shell exits on HUP and ignores TERM.
-        kill -HUP "$ec_pid" 2> /dev/null || true
-        sleep 1
-    fi
-    # shellcheck disable=SC2086 # a list of pids
-    {
-        for ec_p in $ec_tree; do kill -TERM "$ec_p" 2> /dev/null || true; done
-        ec_end=$(($(now_s) + ec_grace))
-        while any_alive $ec_tree && [ "$(now_s)" -lt "$ec_end" ]; do
-            sweep
-            sleep 0.5
-        done
-        for ec_p in $ec_tree $(process_tree "$ec_pid"); do
-            ! alive "$ec_p" || kill -KILL "$ec_p" 2> /dev/null || true
-        done
-        ec_n=0
-        while any_alive $ec_tree && [ "$ec_n" -lt 25 ]; do
-            sleep 0.2
-            ec_n=$((ec_n + 1))
-        done
-    }
-}
-
-# Exits 0 when the window is closed and clean, 3 when something was left. Any
-# other status means it was killed, and the clean-up is still to do.
-(
-    trap '' INT HUP TERM PIPE
-    # A request wakes it early; one that arrives between the checks and the
-    # wait costs a tick.
-    trap ':' USR1
-    touch "$BASE/watching"
-    while :; do
-        if [ ! -d "$BASE" ]; then
-            wd_reason=window-removed
-            break
-        elif [ -f "$BASE/request" ]; then
-            wd_reason=$(cat "$BASE/request")
-            break
-        elif [ "$(now_s)" -ge "$DEADLINE_S" ]; then
-            wd_reason=time-limit
-            echo "" >&2
-            echo "$C_WARN$PROG: time limit of $LIMIT_TEXT reached — closing the window$C_RESET" >&2
-            break
-        elif ! alive "$WRAPPER_PID"; then
-            wd_reason=wrapper-gone
-            break
-        fi
-        sleep "$TICK" &
-        wait $!
-    done
-    # Marker first, then the pid: run_child writes them the other way round, so
-    # a command starting now either sees the marker or is seen here.
-    touch "$BASE/closing" 2> /dev/null
-    end_child
-    close_window "$wd_reason" || exit 3
-    exit 0
-) &
-WATCHDOG_PID=$!
-
-# No sign-in until something is there to end it.
-n=0
-while [ ! -e "$BASE/watching" ]; do
-    if [ "$n" -ge 100 ]; then
-        kill -KILL "$WATCHDOG_PID" 2> /dev/null
-        rm -rf "$BASE"
-        die 1 "could not start the watchdog; nothing was signed in"
-    fi
-    sleep 0.1
-    n=$((n + 1))
-done
-
-# finish asks the watchdog to close the window, waits until it has, and exits.
-finish() { # rc
-    trap '' INT TERM HUP
-    if [ ! -e "$BASE/closing" ] && [ -d "$BASE" ]; then
-        # Renamed into place, so the watchdog never reads half of it.
-        printf '%s\n' "${SIGNAL:-exit}" > "$BASE/request.new"
-        mv "$BASE/request.new" "$BASE/request"
-        kill -USR1 "$WATCHDOG_PID" 2> /dev/null || true
-    fi
-    wait "$WATCHDOG_PID" 2> /dev/null
-    case $? in
-        0) ;;
-        3) exit 1 ;;
-        *) [ ! -d "$BASE" ] || close_window "${SIGNAL:-exit}" || exit 1 ;;
-    esac
-    exit "$1"
-}
-
-window_open() {
-    [ -d "$BASE" ] && [ ! -e "$BASE/closing" ] && [ "$(now_s)" -lt "$DEADLINE_S" ]
-}
-
-# A Ctrl-C reaches the foreground command as well, which handles it; this only
-# remembers it, and the window closes when the command returns. TERM and HUP
-# are deferred by the shell until the command returns too; the watchdog bounds
-# how long that can be.
-trap 'SIGNAL=${SIGNAL:-interrupt}' INT
-trap 'SIGNAL=terminate; finish 143' TERM
-trap 'SIGNAL=hangup; finish 129' HUP
-
-# --- login -------------------------------------------------------------------
-
-log_line "start mode=$MODE profile=$PROFILE limit=$LIMIT_TEXT"
-telemetry start mode="$MODE" duration_s="$LIMIT_S"
-echo "$PROG: opening a break-glass admin window on '$PROFILE' (limit $LIMIT_TEXT); log: $LOG_FILE" >&2
-
-login_failed() { # message [reason]
-    SIGNAL=${2:-login-failed}
-    echo "$C_FAIL$PROG: $1$C_RESET" >&2
-    finish 1
-}
-too_late() { login_failed "the time limit passed before the sign-in finished" time-limit; }
-
-# run_child runs a command in the foreground, so it keeps the terminal and its
-# own Ctrl-C. Everything that uses the login goes through it. The sh records
-# the pid the command will run as, for the watchdog to end, and only then looks
-# whether the window is still open: nothing starts in one that has closed.
-# GRACE is how many seconds the command gets to stop before it is killed.
-run_child() { # grace command...
-    # shellcheck disable=SC2016 # expands in the sh
-    sh -c '
-        base=$1 deadline=$2 grace=$3
-        shift 3
-        if { echo "$$ $grace" > "$base/child.pid"; } 2> /dev/null &&
-            [ ! -e "$base/closing" ] && [ "$(date -u +%s)" -lt "$deadline" ]; then
-            exec "$@"
-        fi
-        echo "aws-admin: the time limit has passed: $1 was not run" >&2
-        exit 1
-    ' sh "$BASE" "$DEADLINE_S" "$@"
-    rch_rc=$?
-    # Ended, so its pid may be reused.
-    rm -f "$BASE/child.pid" 2> /dev/null
-    return "$rch_rc"
-}
-
-run_child 5 aws login --profile "$PROFILE" >&2
-LOGIN_RC=$?
-window_open || too_late
-[ "$LOGIN_RC" -eq 0 ] || login_failed "login failed (aws login needs AWS CLI 2.32 or later)"
-# aws login exits 0 without a login when its "overwrite?" question gets a no.
-WHO=$(run_child 5 aws sts get-caller-identity --query Arn --output text 2> /dev/null) || WHO=""
-window_open || too_late
-case "$WHO" in
-    arn:*) ;;
-    *) login_failed "AWS did not accept the login: aws sts get-caller-identity returned no identity" ;;
-esac
-log_line "login identity=$WHO"
-
-UNTIL_S=$DEADLINE_S
-AWX_ADMIN_ACCOUNT=$WHO
-AWX_ADMIN_UNTIL=$UNTIL_S
-export AWX_ADMIN_ACCOUNT AWX_ADMIN_UNTIL
-
-UNTIL=$(date -r "$UNTIL_S" '+%H:%M %Z' 2> /dev/null ||
-    date -d "@$UNTIL_S" '+%H:%M %Z' 2> /dev/null || echo "in $LIMIT_TEXT")
-{
-    echo ""
-    echo "$C_FAIL==================================================================$C_RESET"
-    echo "  ${C_FAIL}BREAK-GLASS AWS$C_RESET$C_WARN: everything run here is, as admin,$C_RESET"
-    echo "  $WHO"
-    if [ "$MODE" = shell ]; then
-        echo "  ${C_WARN}Closes at $UNTIL; the login is removed then.$C_RESET"
-        echo "  ${C_BOLD}Type exit or press Ctrl-D to close it now.$C_RESET"
-    else
-        echo "  ${C_WARN}Closes when the command ends (Ctrl-C ends it), or at $UNTIL.$C_RESET"
-    fi
-    echo "  ${C_WARN}Terraform and the SDKs act as this login too. Start no agent here.$C_RESET"
-    warn_usual_login
-    echo "$C_FAIL==================================================================$C_RESET"
-    echo ""
-} >&2
-
-# --- run ---------------------------------------------------------------------
-
-if [ "$MODE" = command ]; then
-    run_child 30 "$@"
-else
-    run_child 30 "${SHELL:-/bin/sh}" -i
-fi
-RC=$?
-finish "$RC"
+admin_window aws "$@"

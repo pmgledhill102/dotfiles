@@ -1,0 +1,181 @@
+#!/bin/sh
+# admin-cloud-aws — the AWS login of a break-glass window. The contract, and
+# everything not AWS's own, is in lib/admin-window.
+#
+# The login is `aws login --profile NAME` with an AWS_LOGIN_CACHE_DIRECTORY of
+# the window's own, so it never lands in ~/.aws/login/cache. ~/.aws/config is
+# used as it is, so a profile that assumes a role from this one works in the
+# window. Never --remote: a sign-in approved on another device is one AWS may
+# distrust.
+#
+# WHAT CLOSING DOES NOT END. AWS has no call to revoke this login: `aws logout`
+# only deletes files. The refresh token, which would renew the login for up to
+# 12 hours, exists only in those files, so nothing can renew it afterwards.
+# But credentials a process already loaded work until they expire: up to 15
+# minutes for the login, and for a role assumed from it, until that role's own
+# session ends. The console sign-in in the browser is not touched. The messages
+# say so. It is also why the files can go first, while a command that needs its
+# grace (a Terraform saving its state) is still stopping. What the AWS CLI writes
+# back, recreating a deleted directory, is swept again.
+#
+# The role cache is ~/.aws/cli/cache, which the CLI does not let anyone move.
+# Only files written since the sign-in began are deleted; at worst another
+# terminal's role credential goes too, and the CLI fetches it again.
+# shellcheck disable=SC2034,SC2154 # shared with lib/admin-window
+
+aws_LABEL=AWS
+aws_VARS="AWS_LOGIN_CACHE_DIRECTORY AWS_PROFILE AWX_ADMIN_WINDOW AWX_ADMIN_ACCOUNT"
+aws_LOG=aws-break-glass.log
+ROLE_CACHE="$HOME/.aws/cli/cache"
+# Where a login made outside a window lives, read before the variable goes.
+USUAL_CACHE=${AWS_LOGIN_CACHE_DIRECTORY:-$HOME/.aws/login/cache}
+
+# All but the ones that name a file or a pager: a preset key, profile or
+# endpoint outranks the window's own. Names only: values are never read.
+aws_stale() {
+    env | sed -n 's/^\(AWS_[A-Za-z0-9_]*\)=.*/\1/p' |
+        grep -vx -e AWS_CONFIG_FILE -e AWS_SHARED_CREDENTIALS_FILE -e AWS_CA_BUNDLE -e AWS_PAGER
+}
+
+# `aws login` would quietly create a missing profile, so a typo would become a
+# new one.
+aws_check() {
+    command -v aws > /dev/null 2>&1 || die 1 "the AWS CLI is not installed"
+    ch_config=${AWS_CONFIG_FILE:-$HOME/.aws/config}
+    ch_profiles=$(for v in $(aws_stale); do unset "$v"; done; aws configure list-profiles 2> /dev/null) ||
+        die 1 "could not list the AWS profiles: try aws configure list-profiles"
+    has_profile() { printf '%s\n' "$ch_profiles" | grep -qxF -- "$1"; }
+    ! has_profile "$PROFILE" || return 0
+    {
+        echo "${C_FAIL}$PROG: there is no AWS profile named '$PROFILE'$C_RESET in $ch_config. Nothing was signed in."
+        # The name this profile had before it was settled as management.
+        if [ "$PROFILE" = management ] && has_profile management-admin; then
+            echo "  There is a management-admin, its old name. To rename it everywhere in that file, keeping a backup:"
+            echo "    ${C_BOLD}sed -i.bak 's/management-admin/management/g' \"$ch_config\"$C_RESET"
+        else
+            echo "  To use another profile: ${C_BOLD}awx admin --profile NAME$C_RESET (awx account lists them)"
+            echo "  To create this one, without signing in: ${C_BOLD}aws configure set region REGION --profile $PROFILE$C_RESET"
+        fi
+    } >&2
+    exit 1
+}
+
+aws_point() {
+    # The recorded profile, once there is one: closing may be another script's.
+    { read -r AWS_START PROFILE < "$BASE/aws.login"; } 2> /dev/null || AWS_START=$(now_s)
+    AWS_LOGIN_CACHE_DIRECTORY="$BASE/aws"
+    AWS_PROFILE=${PROFILE:-}
+    AWX_ADMIN_WINDOW=$AWS_LOGIN_CACHE_DIRECTORY
+    export AWS_LOGIN_CACHE_DIRECTORY AWS_PROFILE AWX_ADMIN_WINDOW
+}
+
+aws_begin() {
+    # Its time is when the sign-in began: role credentials newer than it go too.
+    : > "$BASE/aws.opened"
+    echo "$(now_s) $PROFILE" > "$BASE/aws.login"
+    mkdir -m 700 "$AWS_LOGIN_CACHE_DIRECTORY" || fail "could not create $AWS_LOGIN_CACHE_DIRECTORY" || return 1
+    log_line "$aws_LOG" "start mode=${ADDING:+added-}$MODE profile=$PROFILE limit=$LIMIT_TEXT"
+    telemetry aws-admin start mode="${ADDING:+added-}$MODE" duration_s="$(($(deadline) - $(now_s)))"
+    echo "$PROG: signing in to AWS on '$PROFILE' for a break-glass admin window; log: $STATE_DIR/$aws_LOG" >&2
+}
+
+aws_login() {
+    run_child 5 aws login --profile "$PROFILE" >&2
+    al_rc=$?
+    still_open || return 1
+    [ "$al_rc" -eq 0 ] || fail "login failed (aws login needs AWS CLI 2.32 or later)" || return 1
+    # aws login exits 0 without a login when its "overwrite?" question gets a no.
+    WHO=$(run_child 5 aws sts get-caller-identity --query Arn --output text 2> /dev/null) || WHO=""
+    still_open || return 1
+    case "$WHO" in
+        arn:*) ;;
+        *) fail "AWS did not accept the login: aws sts get-caller-identity returned no identity" || return 1 ;;
+    esac
+    log_line "$aws_LOG" "login identity=$WHO"
+    AWX_ADMIN_ACCOUNT=$WHO
+    export AWX_ADMIN_ACCOUNT
+}
+
+# usual_login is true when this profile's login is also saved outside the
+# window, where closing the window does not reach it. The CLI names the file
+# after the SHA-256 of the profile's login_session, not after the profile.
+usual_login() {
+    ul_session=$(aws configure get login_session --profile "$PROFILE" 2> /dev/null) || return 1
+    [ -n "$ul_session" ] || return 1
+    if command -v sha256sum > /dev/null 2>&1; then
+        ul_key=$(printf '%s' "$ul_session" | sha256sum)
+    else
+        ul_key=$(printf '%s' "$ul_session" | shasum -a 256)
+    fi
+    [ -f "$USUAL_CACHE/${ul_key%% *}.json" ]
+}
+
+warn_usual_login() {
+    usual_login || return 0
+    echo "  ${C_WARN}Warning:$C_RESET this profile is also signed in outside the window, by a plain aws login."
+    echo "  Closing the window leaves that one. From another terminal: ${C_BOLD}aws logout --profile $PROFILE$C_RESET"
+}
+
+aws_banner() {
+    echo "  ${C_FAIL}BREAK-GLASS AWS$C_RESET$C_WARN: everything run here is, as admin,$C_RESET"
+    echo "  $WHO"
+    echo "  ${C_WARN}Terraform and the SDKs act as this login too. Start no agent here.$C_RESET"
+    warn_usual_login
+}
+
+# drop_role_cache deletes the role credentials cached since the sign-in began.
+drop_role_cache() {
+    [ -d "$ROLE_CACHE" ] || return 0
+    [ -f "$BASE/aws.opened" ] || return 1
+    find "$ROLE_CACHE" -type f -name '*.json' -newer "$BASE/aws.opened" -exec rm -f {} + 2> /dev/null
+    [ -z "$(find "$ROLE_CACHE" -type f -name '*.json' -newer "$BASE/aws.opened" 2> /dev/null)" ]
+}
+
+# aws_early removes the login and the window's role credentials. Safe to repeat.
+aws_early() {
+    drop_role_cache || true
+    if [ -n "$(ls -A "$AWS_LOGIN_CACHE_DIRECTORY" 2> /dev/null)" ]; then
+        touch "$BASE/aws.had-login" 2> /dev/null
+        # It only deletes the file, which the rm does anyway, so it must not be
+        # able to hold the clean-up.
+        bounded 10 aws logout --profile "$PROFILE" > /dev/null 2>&1 || true
+    fi
+    rm -rf "$AWS_LOGIN_CACHE_DIRECTORY" 2> /dev/null
+    return 0
+}
+
+aws_close() { # reason
+    aws_early
+    cw_failed=""
+    cw_result=no-login
+    [ ! -e "$BASE/aws.had-login" ] || cw_result=signed-out
+    [ ! -e "$AWS_LOGIN_CACHE_DIRECTORY" ] || cw_failed=$AWS_LOGIN_CACHE_DIRECTORY
+    drop_role_cache || cw_failed="${cw_failed:+$cw_failed and }$ROLE_CACHE"
+    if [ -n "$cw_failed" ]; then
+        cw_result=cleanup-failed
+        {
+            echo ""
+            echo "$C_FAIL!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!$C_RESET"
+            echo "  ${C_FAIL}aws-admin: CLEAN-UP FAILED$C_RESET — admin credentials are still on this machine, in:"
+            echo "    $cw_failed"
+            echo "  Delete them by hand: until then the login can renew itself for up to 12 hours."
+            echo "$C_FAIL!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!$C_RESET"
+        } >&2
+    fi
+    cw_dur=$(($(now_s) - AWS_START))
+    log_line "$aws_LOG" "end result=$cw_result reason=$1 duration_s=$cw_dur"
+    telemetry aws-admin end result="$cw_result" reason="$1" duration_s="$cw_dur"
+    if [ "$cw_result" = signed-out ]; then
+        {
+            echo "${C_OK}aws-admin: break-glass window closed ($1): signed out, login removed$C_RESET"
+            echo "  Anything still running keeps its access until it expires: up to 15 minutes for the login, and until its own session ends for an assumed role."
+            echo "  Your browser is still signed in to the AWS console: sign out there too."
+            warn_usual_login
+        } >&2
+    elif [ "$cw_result" = no-login ]; then
+        echo "${C_OK}aws-admin: break-glass window closed ($1): there was no login to remove$C_RESET" >&2
+    fi
+    [ -z "$cw_failed" ] || return 1
+    rm -f "$BASE/aws.login" "$BASE/aws.ready" "$BASE/aws.had-login" "$BASE/aws.opened" 2> /dev/null
+    return 0
+}
