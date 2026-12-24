@@ -66,9 +66,12 @@ ShellCheck takes seconds, so add it as a step of the `Checks` job in `.github/wo
         uses: ludeeus/action-shellcheck@<full-sha> # <version>
         with:
           scandir: '.'
+          version: v0.11.0
 ```
 
-If the repo has a separate ShellCheck job or workflow, replace it with this step, delete the old file, and take the old name out of the ruleset if it was required. Look up the latest pinned commit SHA for `ludeeus/action-shellcheck`.
+Keep `version:` in step with the pre-commit hook's `rev:`. Without it the action installs the newest ShellCheck, so a new release's warnings fail every pull request on scripts nobody changed.
+
+If the repo has a separate ShellCheck job or workflow, replace it with this step, delete the old file, and take the old name out of the ruleset if it was required. Look up the latest pinned commit SHA for `ludeeus/action-shellcheck`. Its tags have no `v`, so the comment is `# 2.0.0`: `# v2.0.0` passes the offline zizmor hook and fails the online run in CI.
 
 ### 6. Verify
 

@@ -80,7 +80,11 @@ Markdownlint takes seconds, so add it as a step of the `Checks` job in `.github/
       - name: Markdown Lint
         if: ${{ !cancelled() }}
         uses: DavidAnson/markdownlint-cli2-action@<full-sha> # <version>
+        with:
+          globs: '**/*.md'
 ```
+
+Without `globs` the action reads only the top directory, so `docs/` is never linted.
 
 If the repo has a separate markdownlint job or workflow, replace it with this step, delete the old file, and take the old name out of the ruleset if it was required.
 

@@ -136,7 +136,7 @@ The checks run as named steps of **one job**, not a job each: GitHub bills every
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@<full-sha> # master
         with:
-          toolchain: stable
+          toolchain: <rust version>
           components: rustfmt, clippy
       - name: Rustfmt
         run: cargo fmt --all --check
@@ -164,7 +164,7 @@ The checks run as named steps of **one job**, not a job each: GitHub bills every
 
 **Tests belong in this job** while the suite takes under about a minute, and in a job of their own, added in the same way, once it takes longer. Match the command to the project's test runner. Leave the step out only while the project has no tests, and add it with the first one.
 
-Pin `dtolnay/rust-toolchain` to a commit on its `master` branch and name the toolchain in the input. Its `@stable` form is a moving branch, which fails the zizmor check (`unpinned-uses`).
+Pin `dtolnay/rust-toolchain` to a commit on its `master` branch and name the toolchain in the input. Its `@stable` form is a moving branch, which fails the zizmor check (`unpinned-uses`). Name a version, not `stable`, which installs the newest Rust: with `-D warnings`, a new Clippy lint then fails every pull request. Use the version in `rust-toolchain.toml` if there is one, and bump it by hand.
 
 cargo-deny is installed from its release tarball rather than through `EmbarkStudios/cargo-deny-action`, which is a Docker container action and so needs a Docker daemon: the native step needs none. Its flags are the ones the action passed by default. Take `CARGO_DENY_VERSION` from the latest cargo-deny release and `CARGO_DENY_SHA256` from that release's `.sha256` asset for the tarball. It is not a Dependabot ecosystem, so bump both by hand.
 

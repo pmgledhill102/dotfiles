@@ -147,6 +147,8 @@ The checks run as named steps of **one job**, not a job each: GitHub bills every
           govulncheck ./...
 ```
 
+**Give govulncheck a job of its own if the repo's `RUNNER` is a Cloud Run runner.** In one repo, this combined job was killed there (exit 137, most likely out of memory) when a `go.mod` change left the caches cold, and it passed with warm caches. Add the job in the same way as `go`, with the same `changed` paths.
+
 **Tests belong in this job** while the suite takes under about a minute, and in a job of their own, added in the same way, once it takes longer. Match the command to the project's test runner. Leave the step out only while the project has no tests, and add it with the first one.
 
 The two checks deliberately select the toolchain differently, so keep the

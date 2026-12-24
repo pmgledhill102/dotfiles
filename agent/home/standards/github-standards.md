@@ -240,6 +240,8 @@ or more:
 
 List every file the job's result depends on, test fixtures and tool config
 included. `*` crosses directories. A change to a workflow runs everything.
+For a job that reads nearly everything, list what it does not read:
+`changed e2e . ':(exclude)docs' ':(exclude)*.md'`.
 
 **2. Each further job** has the same id as its output:
 
@@ -278,15 +280,50 @@ included. `*` crosses directories. A change to a workflow runs everything.
 - **Add every new job to the gate's `needs`.** One that is missing cannot
   block a merge.
 - **Keep `always()`.** A gate skipped by a cancelled run counts as passed.
-- A job with a second reason to skip, such as a secret a fork cannot read,
-  needs that case added to `$want`.
+- **A job that needs an Actions secret cannot pass on a run Dependabot
+  starts**, and behind the gate it would stop auto-merge. Have detection answer
+  `false` when `github.actor` is `dependabot[bot]`, and leave a scheduled run to
+  cover what that skips. An identity token is not withheld, so a job that needs
+  only that still runs. Read the job's past Dependabot runs before skipping it.
+  Any other second reason to skip works the same way.
+- **Swap the ruleset to the gate's name just before the merge.** The pull
+  request that adds the gate no longer reports the old names, so it is blocked
+  until then. The owner makes the change: a cloud sandbox is refused it. No swap
+  is needed if the ruleset requires one name only and the gate takes it. The
+  ruleset must also require up-to-date branches: where it required no check
+  before, turn both on together.
+- **Keep `Checks` quick, because every other job waits for it.** A slow check
+  that always runs can be a job with no `needs` and no output, beside `Checks`.
+  The gate then expects it to pass.
+- **Pin every tool behind the gate**, to the version its pre-commit hook uses
+  where it has one. An action that installs the newest release can fail every
+  pull request on code nobody changed.
+- Where cspell runs, the snippets need `# cspell:ignore fromjson pathspec`.
 
 **A repo with a workflow file per service** can keep the files. Each one's
 `pull_request` trigger becomes `workflow_call`, and the one workflow calls it
 from a job with the `needs` and `if` above. In the called file, remove the
 `concurrency` block, or it cancels its caller. Grant its permissions on the
-calling job. Its checks are renamed `<calling job> / <job>`, so change the
-ruleset in the same pull request if it required them.
+calling job. Its checks are renamed `<calling job> / <job>`, so any the ruleset
+required are part of the swap above. Where one file's jobs
+depend on different paths, give it a string input for each and start the job
+with `if: inputs.<name> != 'false'`, so a scheduled run, which sets none, runs
+them all.
+
+**A called file sees its caller's event.** A deploy job in it that tests
+`github.event_name == 'workflow_dispatch'` also runs when someone starts the one
+workflow by hand. Test a boolean input that the caller passes instead, or call
+no file that deploys.
+
+What went wrong when repos moved, and the fixes, are in the
+[guide](https://github.com/pmgledhill102/agentic-coding-config/blob/main/docs/github-actions-guide.md#moving-a-repo-to-the-gate).
+
+**A Terraform repo's plans** are called from the same workflow. Keep the applies
+in the called file, on push to `main`, so a plan and an apply share one
+definition. If that push lists the file's own path, merging a change to it
+applies: read the plans first. Plan on exactly the paths the applies use, not on
+every workflow change. A plan that takes the state lock fails when another pull
+request is planning, so two action updates would block each other.
 
 Existing repos move when their CI is next worked on. A gate with another name
 keeps it. A check left advisory on purpose has a comment on its trigger saying
@@ -304,7 +341,9 @@ why.
   and at most 45 if it can run on our own runners. GitHub's default is six
   hours.
 - **Every check workflow cancels superseded PR runs.** Do not fall back to
-  `github.ref`: that lets one run on `main` cancel another.
+  `github.ref`: that lets one run on `main` cancel another. The one exception is
+  a workflow whose plan takes a Terraform state lock, which a cancelled run can
+  leave behind: it sets `cancel-in-progress: false` and says why.
 
   ```yaml
   concurrency:
@@ -420,12 +459,24 @@ In a one-job repo, the slow step takes the `if:`:
 A scanner that is set up wrongly looks the same as a clean repo. For each new
 or moved check, plant a violation and see the job fail for that reason:
 
+Read a moved check first, because it may never have been able to fail. Read its
+last result too: a check that was advisory may already fail on `main`. The
+[guide](https://github.com/pmgledhill102/agentic-coding-config/blob/main/docs/github-actions-guide.md#checks-that-look-like-they-work)
+lists the tools that pass by default, and what to plant for each.
+
 1. Plant it on a **throwaway branch** cut from the PR branch, in a draft PR
    marked do-not-merge. Never on the PR branch: gitleaks reads every commit, so
-   a revert does not clear it.
+   a revert does not clear it. Base the draft PR on the PR branch, not `main`:
+   its diff then holds no workflow change, so the jobs that should skip do.
 2. Record which step failed, and why, in the real PR's description. Close the
    throwaway PR.
 3. List the throwaway branches for the owner to delete.
+4. If the repo deploys pull requests to staging, the throwaway one did too:
+   re-run the real PR's CI to put staging back.
+
+The commit hook refuses a violation that its own checks catch. Do not bypass it:
+plant what only CI catches, and name in the description the checks left
+unproven.
 
 ### Post-merge failure visibility
 

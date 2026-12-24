@@ -171,6 +171,8 @@ The checks run as named steps of **one job**, not a job each: GitHub bills every
         with:
           terraform_version: <pin>  # the spec's terraform.pin, never unset
       - uses: terraform-linters/setup-tflint@<full-sha> # <version>
+        with:
+          tflint_version: v0.53.0  # unset installs the newest
 
       - name: Terraform fmt
         run: terraform fmt -check -recursive
@@ -198,7 +200,9 @@ The checks run as named steps of **one job**, not a job each: GitHub bills every
         if: ${{ !cancelled() }}
         run: |
           tflint --init
-          tflint --recursive
+          # --recursive reads a config per directory. Without --config the
+          # root .tflint.hcl is ignored below the root, provider rules included.
+          tflint --recursive --config="$GITHUB_WORKSPACE/.tflint.hcl"
 
       - name: Trivy
         if: ${{ !cancelled() }}
@@ -223,7 +227,7 @@ Checkov is installed with `pipx` rather than through `bridgecrewio/checkov-actio
 
 To prove each step of `Terraform Lint` can still fail, plant one violation per step (unformatted code, an invalid reference, a tflint finding, a misconfigured resource for Trivy and Checkov) on a **separate throwaway branch** cut from the PR branch, and open a do-not-merge draft PR from it. Never push them to the real PR branch, not even as a commit to drop or revert later: the PR's history keeps them, and the sandbox refuses the force-push that would remove them. Record which step failed for which planted reason from the job logs, close the throwaway PR, and list its branch for the owner to delete, because the sandbox cannot delete a remote branch. The standard's [Proving a check can fail](../../standards/github-standards.md#proving-a-check-can-fail) carries the rule.
 
-Don't duplicate if Terraform lint jobs already exist; if the repo has separate `TFLint` or `Security Scan` jobs, fold them into this one, and update the ruleset if it required them. Look up latest action versions.
+Don't duplicate if Terraform lint jobs already exist; if the repo has separate `TFLint` or `Security Scan` jobs, fold them into this one, and update the ruleset if it required them. Look up latest action versions. Keep `tflint_version` at the `tflint` pin in `home/standards/tools.json`, which the cloud sandbox installs.
 
 ### 6. Dependabot ecosystem
 

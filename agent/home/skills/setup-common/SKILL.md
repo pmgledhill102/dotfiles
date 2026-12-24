@@ -289,6 +289,8 @@ jobs:
     env:
       ACTIONLINT_VERSION: <actionlint version, no leading v>
       ACTIONLINT_SHA256: <sha256 of actionlint_<version>_linux_amd64.tar.gz>
+      SHELLCHECK_VERSION: <shellcheck version, no leading v>
+      SHELLCHECK_SHA256: <sha256 of shellcheck-v<version>.linux.x86_64.tar.xz>
       ZIZMOR_VERSION: <zizmor version, no leading v>
       ZIZMOR_SHA256: <sha256 of zizmor-x86_64-unknown-linux-gnu.tar.gz>
     steps:
@@ -311,6 +313,7 @@ jobs:
         uses: streetsidesoftware/cspell-action@<full-sha> # <version>
         with:
           files: '**/*.{md,txt,rst,yaml,yml}'
+          incremental_files_only: false  # the default reads changed files only
 
       - name: Actionlint
         if: ${{ !cancelled() }}
@@ -320,7 +323,15 @@ jobs:
             "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/$file"
           echo "$ACTIONLINT_SHA256  $RUNNER_TEMP/$file" | sha256sum -c -
           tar -xzf "$RUNNER_TEMP/$file" -C "$RUNNER_TEMP" actionlint
-          "$RUNNER_TEMP/actionlint" -color
+          # actionlint runs ShellCheck on every run: block, and would use
+          # whichever version the runner image has.
+          file="shellcheck-v${SHELLCHECK_VERSION}.linux.x86_64.tar.xz"
+          curl -fsSL -o "$RUNNER_TEMP/$file" \
+            "https://github.com/koalaman/shellcheck/releases/download/v${SHELLCHECK_VERSION}/$file"
+          echo "$SHELLCHECK_SHA256  $RUNNER_TEMP/$file" | sha256sum -c -
+          tar -xJf "$RUNNER_TEMP/$file" -C "$RUNNER_TEMP"
+          "$RUNNER_TEMP/actionlint" -color \
+            -shellcheck "$RUNNER_TEMP/shellcheck-v${SHELLCHECK_VERSION}/shellcheck"
 
       # Online, with this job's read-only token, so the audits that ask GitHub
       # (known-vulnerable actions, impostor commits) run too.
@@ -347,7 +358,7 @@ The job's `permissions:` block is required: the default `GITHUB_TOKEN` no longer
 
 **Proving the steps can fail.** To show each step still goes red, plant one violation per step (a fake token, a misspelling, a broken workflow, an action pinned to a tag) on a **separate throwaway branch** cut from the PR branch, and open a do-not-merge draft PR from it. Never push them to the real PR branch, not even as a commit to drop or revert later: Gitleaks scans every commit in the PR, so a planted token keeps the PR red after a revert, and only a force-push clears it. Record which step failed for which planted reason from the job logs, close the throwaway PR, and list its branch for the owner to delete, because the sandbox cannot delete a remote branch. The standard's [Proving a check can fail](../../standards/github-standards.md#proving-a-check-can-fail) carries the rule.
 
-Pin the two tools that are not actions at setup time. Take `ACTIONLINT_VERSION` from the actionlint hook's `rev:` in step 4 and `ACTIONLINT_SHA256` from that release's `actionlint_<version>_checksums.txt`. A checksum fetched from the same release in the same run only checks that the download completed. Take `ZIZMOR_VERSION` from the `zizmor` entry in [`tools.json`](../../standards/tools.json), the version the hook runs in a sandbox, and `ZIZMOR_SHA256` from the digest GitHub shows beside that asset on the release page: the release publishes no checksums file. Neither tool is a Dependabot ecosystem here, so bump them by hand.
+Pin the three tools that are not actions at setup time. Take `ACTIONLINT_VERSION` from the actionlint hook's `rev:` in step 4 and `ACTIONLINT_SHA256` from that release's `actionlint_<version>_checksums.txt`. A checksum fetched from the same release in the same run only checks that the download completed. Take `ZIZMOR_VERSION` from the `zizmor` entry in [`tools.json`](../../standards/tools.json), the version the hook runs in a sandbox, and `ZIZMOR_SHA256` from the digest GitHub shows beside that asset on the release page: the release publishes no checksums file. Take `SHELLCHECK_VERSION` from the `shellcheck` entry in the same `tools.json`, and `SHELLCHECK_SHA256` from the asset's digest in the same way. None of them is a Dependabot ecosystem here, so bump them by hand.
 
 **Migrating an existing repo.** If it already has separate `Gitleaks`, `Spell Check` or `Semgrep` jobs, or its own `.github/workflows/actionlint.yml`, replace them with the job above rather than adding it alongside, and delete `actionlint.yml`. Semgrep is no longer part of the standard: remove its hook and its CI step, with the classify step if nothing else reads it. **First check that a language linter covers the application code**, such as gosec enabled in `.golangci.yml` for every Go module. Where none does, Semgrep is that code's only security analysis, so add the linter before removing it. If the ruleset requires any of the old job names, change its contexts to `Checks` in the same change: a required context that no longer reports blocks every PR (`/setup-repo` step 5).
 
