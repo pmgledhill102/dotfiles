@@ -51,7 +51,7 @@ Zsh + Oh My Zsh with quality-of-life add-ons:
 - **Git + dev** — `gh`, `lazygit`, `pre-commit`, `gitleaks`, `zizmor`
 - **Languages** — Go, .NET, Node and Java through `mise` (ADR-0021), `uv` (Python), Rust
 - **Cloud / infra** — `gcloud`, `awscli`, `azure-cli`, `tenv` + `tflint`,
-  `checkov`, `trivy`, `semgrep`, Docker (Colima on macOS)
+  `checkov`, `trivy`, Docker (Colima on macOS)
 - **Personal-tier GUI apps** — VS Code, Ghostty, Bitwarden, Rectangle Pro,
   Chrome, JetBrains Mono Nerd Font, Claude Desktop, and more
 
