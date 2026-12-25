@@ -413,7 +413,7 @@ environment needs no change. Off the root layout, each install route is
 steered into the prefix rather than skipped: release binaries are installed
 into its `bin`, `shellcheck` comes from its pinned release because `apt`
 needs root, `npm` gets `--prefix`, and the Python tools (`pre-commit`,
-`checkov`, `semgrep`) go through `uv tool install` with uv's tool, bin and
+`checkov`) go through `uv tool install` with uv's tool, bin and
 Python directories under the prefix. Without uv, the `~/.local` default falls
 back to `pip --user`; any other prefix needs uv. The root layout prefers uv
 too, for `pre-commit` and `checkov` with their shims in `/usr/local/bin`, and
@@ -444,7 +444,6 @@ credential-broker-<hash>-nw.a.run.app
 dl.google.com
 registry.terraform.io
 developer.hashicorp.com
-semgrep.dev
 production.cloudfront.docker.com
 mirror.gcr.io
 dl-cdn.alpinelinux.org
@@ -476,7 +475,6 @@ each fails in a way that reads as something else:
 | `dl.google.com` | gcloud install fails | `cloud.google.com` and `gcloud.google.com` are on the default list and neither serves the tarball |
 | `registry.terraform.io` | `terraform init` fails, so `validate` and `plan` cannot run | providers come from the registry; without it every Terraform check silently defers to CI |
 | `developer.hashicorp.com` | Terraform and provider documentation will not load | HashiCorp's docs live here now; `terraform.io` documentation links redirect to it |
-| `semgrep.dev` | `semgrep --config auto` fails before scanning anything | the rulesets are fetched from the registry at scan time, so it reads as a broken install, not a network block |
 | `production.cloudfront.docker.com` | `docker pull` resolves the image and then fails on its layers | Docker Hub redirects layer downloads to a CDN host; the registry host answering proves nothing about it |
 | `mirror.gcr.io` | `docker pull` of a Docker Hub base image fails with `429 Too Many Requests` | Docker Hub rate-limits anonymous pulls from the sandbox's shared egress IP; the CDN host above only gets a pull past the redirect. `dockerd-start-claude-hook` points the daemon at this mirror (#683) |
 | `dl-cdn.alpinelinux.org` | `apk add` inside a build fails with a DNS or fetch error | Alpine packages come from this CDN; any Alpine-based image build needs it |
@@ -502,7 +500,7 @@ and the setting changes without a commit. Re-run this before trusting it:
 ```sh
 # verified 2026-10-31 in a Claude sandbox; re-run before trusting this list
 for d in dl.google.com registry.terraform.io developer.hashicorp.com \
-  semgrep.dev production.cloudfront.docker.com mirror.gcr.io \
+  production.cloudfront.docker.com mirror.gcr.io \
   dl-cdn.alpinelinux.org docs.github.com \
   docs.cloud.google.com support.google.com knowledge.workspace.google.com \
   developers.google.com developers.googleblog.com \
@@ -901,7 +899,7 @@ then also land in `<prefix>/bin`. The manifest's `bin_dir=` names which.
 | `~/.claude/settings.json` | harness hook wiring, with `--with-hooks` (merged, not replaced) |
 | `~/.claude/bin/*-claude-hook` | the harness hook scripts (`credguard`, `prchecks-wait`, `prepush-guard`, `precommit`), with `--with-hooks` |
 | `~/.claude/bin/lib/resolve-command-dir` | the `cd` / `pushd` / `git -C` resolution the commit and push hooks source to find the repo a command targets; a hook that cannot source it reports "not checked" and stands down. With `--with-hooks` |
-| `/usr/local/bin/pre-commit`, `/usr/local/bin/shellcheck`, `/usr/local/bin/actionlint`, `/usr/local/bin/gitleaks`, `/usr/local/bin/hadolint`, `/usr/local/bin/trivy`, `/usr/local/bin/zizmor`, `markdownlint-cli2` (npm global), `cspell` (npm global), `semgrep` (uv tool) | with `--with-precommit` |
+| `/usr/local/bin/pre-commit`, `/usr/local/bin/shellcheck`, `/usr/local/bin/actionlint`, `/usr/local/bin/gitleaks`, `/usr/local/bin/hadolint`, `/usr/local/bin/trivy`, `/usr/local/bin/zizmor`, `markdownlint-cli2` (npm global), `cspell` (npm global) | with `--with-precommit` |
 | `/usr/local/bin/gh` | the GitHub CLI, pinned release, with `--with-gh` |
 | `/usr/bin/dotnet` (apt `dotnet-sdk-10.0`) | when a checkout has C#, or with `--with-dotnet` (`dotnet=` in the manifest) |
 | `/usr/local/bin/golangci-lint` | always: pinned to the estate's CI version, overwriting the image's older copy (`golangci=` in the manifest) |

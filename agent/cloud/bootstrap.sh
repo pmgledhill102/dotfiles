@@ -184,7 +184,6 @@ record_timing() { # name seconds
 step_begin() {
   STEP_T0=$(now_s)
   PIP_ATTEMPT=
-  STEP_ROUTE=
 }
 step_end() { # step_end <name>
   _step_secs=$(($(now_s) - STEP_T0))
@@ -196,11 +195,6 @@ step_end() { # step_end <name>
   # spent on fallbacks rather than on the tool.
   if [ -n "${PIP_ATTEMPT:-}" ]; then
     echo "$1.pip-attempt=$PIP_ATTEMPT" >>"$TMP/step-timings"
-  fi
-  # Which install route a step took, where it has more than one (semgrep:
-  # uv, pip, prefix, or present when nothing was installed).
-  if [ -n "${STEP_ROUTE:-}" ]; then
-    echo "$1.route=$STEP_ROUTE" >>"$TMP/step-timings"
   fi
   log "time    : $1 ${_step_secs}s"
   step_begin
@@ -1940,46 +1934,6 @@ pc_markdownlint_cli2() {
   step_end precommit.markdownlint-cli2
 }
 
-pc_semgrep() {
-
-  # Kept only until no repo's hook calls it: /setup-common stamps zizmor
-  # instead (#1057).
-  #
-  # semgrep is a `language: system` hook where a repo has it, so the hook runs
-  # whatever is on PATH and fails hard with "Executable `semgrep` not found"
-  # when nothing is -- which is why every commit in one paul-context sandbox
-  # session had to be issued as SKIP=semgrep (#407). The hook was moved to
-  # system deliberately: pre-commit's own python route costs 1.1G and ~200s
-  # per container. This route is cheaper but not cheap: about a minute on a
-  # cold uv cache, most of it the semgrep-core download (73s in one
-  # rebuild). STEP_ROUTE puts precommit.semgrep.route=<route> into the
-  # timings, so a slow install can be attributed to uv, pip or the prefix
-  # layout rather than guessed at. pip is the fallback rather than the
-  # route: uv sits at /root/.local/bin in this image, but one image is not
-  # the contract.
-  if ! command -v semgrep >/dev/null 2>&1; then
-    if [ "$INSTALL_MODE" != system ]; then
-      STEP_ROUTE=prefix
-      py_tool_install semgrep \
-        || die "could not install semgrep under $PREFIX"
-    elif command -v uv >/dev/null 2>&1; then
-      STEP_ROUTE=uv
-      uv tool install semgrep >/dev/null 2>&1 \
-        || die "could not install semgrep with uv"
-    else
-      STEP_ROUTE=pip
-      pip_install semgrep \
-        || die "could not install semgrep from PyPI"
-    fi
-  else
-    STEP_ROUTE=present
-  fi
-  command -v semgrep >/dev/null 2>&1 \
-    || die "semgrep reported installed but is not on PATH"
-  log "semgrep -> $(command -v semgrep)"
-  step_end precommit.semgrep
-}
-
 pc_cspell() {
 
   # cspell already runs inside pre-commit's own node environment, so the hook
@@ -2213,7 +2167,6 @@ cap_precommit() {
   pc_tool trivy pc_trivy
   pc_tool zizmor pc_zizmor
   pc_tool markdownlint-cli2 pc_markdownlint_cli2
-  pc_tool semgrep pc_semgrep
   pc_tool cspell pc_cspell
 
   # The Terraform toolchain, opt-in. A repo's .pre-commit-config.yaml can
@@ -2875,7 +2828,7 @@ cap_awscli() {
 #
 # Runs after every other capability so the tools it looks for are installed,
 # and only with --with-hooks, because the hook is what makes the shims reachable.
-SHIM_TOOLS="semgrep markdownlint-cli2 cspell checkov terraform tflint shellcheck gitleaks actionlint zizmor hadolint trivy pre-commit git"
+SHIM_TOOLS="markdownlint-cli2 cspell checkov terraform tflint shellcheck gitleaks actionlint zizmor hadolint trivy pre-commit git"
 
 cap_shims() {
   fetch "$RAW/home/bin/agent-shim" "$TMP/agent-shim" \

@@ -413,7 +413,6 @@
     "reads_output": "\\b(?:text_only|needs\\.checks\\.outputs\\.[\\w-]+)\\s*[!=]=\\s*'(?:true|false)'",
     "reads_output_why": "What counts as a job reading the classification: a comparison of text_only with a quoted 'true' or 'false', as an `if:` writes it, or the same comparison with a per-job output of `Checks` (github-standards.md#one-workflow-one-gate). A bare mention in a comment does not count.",
     "expensive": [
-      { "id": "semgrep", "pattern": "\\bsemgrep\\s+(?:scan|ci)\\b" },
       { "id": "docker-build", "pattern": "\\bdocker\\s+(?:buildx\\s+)?build\\b|docker/build-push-action@" },
       { "id": "matrix", "pattern": "(?m)^[ \\t]+matrix:" },
       { "id": "test-suite", "pattern": "\\b(?:go test|npm test|npm run test|pytest|cargo test|dotnet test|gradlew (?:test|check)|mvn (?:test|verify))\\b" }

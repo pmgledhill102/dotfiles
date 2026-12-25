@@ -77,10 +77,3 @@ repos:
     rev: v0.11.0.1
     hooks:
       - id: shellcheck
-
-# semgrep is deliberately absent. It is provisioned as a system binary rather
-# than a pre-commit environment (#316): the upstream `language: python` hook
-# clones the whole semgrep monorepo and builds a venv in it — measured at 1.1 G
-# of a 1.2 G cache and ~190 s of a 197 s cold run. Warming that here would blow
-# the setup script's five-minute budget to cache something the estate has
-# decided not to use.

@@ -230,21 +230,6 @@
       }
     },
     {
-      "name": "semgrep",
-      "version": null,
-      "unpinned_why": "Installed from PyPI at latest; the repo's own hook pins its rev. A version pin belongs here once CI parity needs one.",
-      "capability": "precommit",
-      "why": "Static analysis hook in repos that have not yet moved to zizmor. No longer part of /setup-common (#1057); this entry goes when no repo's hook calls it.",
-      "surfaces": {
-        "ubuntu-ephemeral": {
-          "source": "uv-or-pip",
-          "package": "semgrep",
-          "on_failure": "degraded"
-        }
-      },
-      "if_absent": "The pre-commit hook reports semgrep as NOT CHECKED, never as passed (#335)."
-    },
-    {
       "name": "checkov",
       "version": null,
       "unpinned_why": "Installed from PyPI at latest.",
