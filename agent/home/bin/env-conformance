@@ -30,7 +30,8 @@
 #   unproven  observed the expectation, but so did the control (or the
 #             control could not run). The probe cannot be shown to tell the
 #             two apart, so the pass means nothing
-#   unknown   the probe could not run (no network, no gh, no session id).
+#   unknown   the probe could not run (no network, no gh, no session id), or
+#             what it looks for is still being installed (waits=toolchain).
 #             Never a failure: an unanswered question is not a broken claim
 #
 # Brief state=: ok, mismatch, unproven, unknown (nothing applicable could be
@@ -301,6 +302,16 @@ probe_agent() { # agent policy <key> <file> <heading...> | agent skill <key> <SK
     fi
 }
 
+# The deferred toolchain install runs beside the session, so a tool it brings can
+# be missing for the first minute. --status only reads the state. A failed or
+# dead install is not waited for: nothing more is coming, so the tool is absent.
+toolchain_installing() {
+    case "$(sh "$HOME/.agents/toolchain/start" --status 2> /dev/null)" in
+        pending | running) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
 KNOWN_PROBES=" os sh_impl tool wrapped env_set egress gh_lane hook_fired agent "
 
 # run_probe <probe expression> -- split, expand ~/, dispatch.
@@ -340,7 +351,7 @@ records() {
     awk -v us="$US" '
         function flush() {
             if (id != "") print id us f["mode"] us f["surface"] us f["probe"] us \
-                f["expect"] us f["control"] us f["measured"] us f["claim"] us f["depends"]
+                f["expect"] us f["control"] us f["measured"] us f["claim"] us f["depends"] us f["waits"]
             split("", f)
         }
         /^[[:space:]]*(#|$)/ { next }
@@ -361,7 +372,7 @@ REPORT=
 note() { REPORT="$REPORT$1
 "; }
 
-while IFS=$US read -r id mode surface probe expect control measured claim depends; do
+while IFS=$US read -r id mode surface probe expect control measured claim depends waits; do
     # Malformed entries are reported, never skipped: a stanza that silently
     # drops out of the run is an assertion nobody is making any more.
     missing=
@@ -387,6 +398,10 @@ while IFS=$US read -r id mode surface probe expect control measured claim depend
         note "invalid  $id  control uses '$cfn', probe uses '$pfn'; they must match"
         continue
     fi
+    case "$waits" in
+        '' | toolchain) ;;
+        *) INVALID=$((INVALID + 1)); note "invalid  $id  waits names '$waits'; only toolchain is known"; continue ;;
+    esac
     # Agent entries need answers, so they run only when asked for, and then
     # alone; a plain run would report every one of them unknown.
     if [ "$surface" != "$SURFACE" ] ||
@@ -410,6 +425,9 @@ while IFS=$US read -r id mode surface probe expect control measured claim depend
             PASS=$((PASS + 1))
             [ "$BRIEF" -eq 1 ] || note "pass     $id  observed=$observed (control=$controlled)"
         fi
+    elif [ "$waits" = toolchain ] && toolchain_installing; then
+        UNKNOWN=$((UNKNOWN + 1))
+        note "unknown  $id  observed=$observed, but the deferred toolchain is still installing; run again when it has finished"
     else
         FAIL=$((FAIL + 1))
         note "FAIL     $id  observed=$observed expected=$expect (last measured $measured)
