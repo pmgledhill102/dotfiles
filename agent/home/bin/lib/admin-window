@@ -81,7 +81,9 @@ now_iso() { date -u '+%Y-%m-%dT%H:%M:%SZ'; }
 
 # telemetry records an event and ships in the background. It never fails or
 # slows this script: agent-telemetry promises both, and a missing helper is
-# simply no telemetry.
+# simply no telemetry. A person opens these windows, not a session, so both
+# calls name none: without that the helper takes the last session's id from its
+# marker, and a ship's id stands in for a record that has none.
 telemetry() { # source name key=value...
     t_bin=""
     if [ -x "$HERE/agent-telemetry" ]; then
@@ -90,8 +92,8 @@ telemetry() { # source name key=value...
         t_bin=agent-telemetry
     fi
     [ -n "$t_bin" ] || return 0
-    "$t_bin" event "$@" > /dev/null 2>&1 || true
-    "$t_bin" ship --background > /dev/null 2>&1 || true
+    AGENT_TELEMETRY_SESSION_ID=_nosession "$t_bin" event "$@" > /dev/null 2>&1 || true
+    AGENT_TELEMETRY_SESSION_ID=_nosession "$t_bin" ship --background > /dev/null 2>&1 || true
     return 0
 }
 
