@@ -55,8 +55,8 @@ The estate is a **personal GitHub Pro account**.
 ### Keeping armed PRs current
 
 The ruleset requires branches to be up to date. On an `automerge`-tier repo,
-`update-auto-merge-prs.yaml` merges the default branch into every open PR that
-is armed and behind. `/setup-common` installs it, and the spec declares the
+`update-auto-merge-prs.yaml` merges the default branch into the next armed PR to
+merge, one at a time. `/setup-common` installs it, and the spec declares the
 properties it must have.
 
 - **Arming auto-merge is the approval.** Who may arm is set by review depth
@@ -73,7 +73,14 @@ properties it must have.
   too.
 - **It cannot resolve a conflict.** The run goes red, and someone fixes it by
   hand.
-- Each merge re-tests every PR still armed, so five at once cost about 15 runs.
+- **One PR is level at a time**, so five armed at once cost about five runs, not
+  15. While an armed PR is level and its required checks have not failed, the
+  rest wait. Otherwise the lowest number goes next, and a PR whose checks
+  already failed goes last.
+- **A failed run moves the queue on.** The workflow also triggers on the pull
+  request workflow's `workflow_run`, by name (`CI`); a repo whose workflow has
+  another name changes that line. That run only dispatches the update, because
+  the broker accepts a dispatch and not a `workflow_run`.
 
 ## Branch rules: rulesets, not classic protection
 

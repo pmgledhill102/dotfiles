@@ -670,7 +670,7 @@ A repo with a custom template (`use_default` false) cannot use the owner-wide po
 **A public repository also needs two Actions policies.** GitHub blocks `pull_request_target` in public repositories by default ([GitHub's note](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target#default-policy-for-pull_request_target)), and a blocked run ends as a startup failure with no jobs, before either workflow can print its error. Private repositories are not affected. Under Settings → Actions → **Policies**, add:
 
 - one targeting `.github/workflows/dependabot-auto-merge.yaml`, restricting events to `pull_request_target` and actors to `dependabot[bot]`;
-- one targeting `.github/workflows/update-auto-merge-prs.yaml`, restricting events to `pull_request_target`, `push` and `workflow_dispatch`, with no actor rule, because the run that arms auto-merge is the merger App's, not Dependabot's.
+- one targeting `.github/workflows/update-auto-merge-prs.yaml`, restricting events to `pull_request_target`, `push`, `workflow_run` and `workflow_dispatch`, with no actor rule, because the run that arms auto-merge is the merger App's, not Dependabot's.
 
 Every other workflow in the repo keeps the default block. The actor rule leaves a run that ends in `startup_failure` on every PR Dependabot did not open; it is not a check and blocks nothing, and dropping the rule to quiet it is safe, because the merge job and the broker both refuse any other actor. A blocked run already on a PR is not cleared by a re-run, which the actor rule refuses: comment `@dependabot recreate` for a fresh Dependabot event.
 
@@ -684,15 +684,22 @@ Also enable **Allow auto-merge** in Settings → General (`/setup-repo` does thi
 
 #### 8e. Keep armed PRs up to date (every repo that gets 8c)
 
-The standard ruleset requires branches to be up to date before merging, so every open PR goes stale the moment another merges, and arming auto-merge does not update a branch. This workflow merges the default branch into each armed PR that is behind it, so parallel PRs land in turn without anyone clicking **Update branch**. Install it as `.github/workflows/update-auto-merge-prs.yaml`:
+The standard ruleset requires branches to be up to date before merging, so every open PR goes stale the moment another merges, and arming auto-merge does not update a branch. This workflow merges the default branch into the armed PR that is next to merge, one at a time, so parallel PRs land in turn without anyone clicking **Update branch**. Install it as `.github/workflows/update-auto-merge-prs.yaml`:
 
 ```yaml
 # Keeps auto-merge-armed PRs up to date with main, so the strict
 # required-checks rule never needs a manual "Update branch" click.
 #
-# For each open PR into main, from this repo, with auto-merge armed and
-# behind main, it calls the update-branch API, which merges main into the
-# PR head with a merge commit. Arming auto-merge is the approval: an agent
+# It brings ONE armed PR level at a time, the next to merge, with the
+# update-branch API, which merges main into the PR head with a merge commit.
+# Levelling them all would re-run every PR's CI after every merge, and only
+# the first of those runs counts. The order: while an armed PR is level and
+# its required checks have not failed, wait for it. Otherwise take the lowest
+# PR number, and a PR whose checks have already failed only when no other is
+# left. A failed run on an armed PR starts this again, so it cannot hold up
+# the rest.
+#
+# Only an armed PR from this repo is touched. Arming is the approval: an agent
 # arms its own title- and description-depth PRs, and the owner arms diff
 # depth (ADR-0025). This workflow never arms or merges anything itself.
 #
@@ -719,7 +726,11 @@ on:
     branches: [main]
   pull_request_target: # zizmor: ignore[dangerous-triggers] -- see above; nothing here checks out the PR's code
     branches: [main]
-    types: [auto_merge_enabled]
+    types: [auto_merge_enabled, auto_merge_disabled]
+  # The pull request workflow, by its name. This event too runs main's copy.
+  workflow_run: # zizmor: ignore[dangerous-triggers] -- as above; the job only dispatches this workflow
+    workflows: [CI]
+    types: [completed]
   workflow_dispatch: {}
 
 permissions: {}
@@ -731,21 +742,57 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # The broker refuses a workflow_run, so this job asks for a dispatch, which
+  # it accepts. A dispatch is one of the few events GITHUB_TOKEN can start.
+  requeue:
+    name: Move past a failed armed PR
+    if: >-
+      github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      contains(fromJSON('["failure", "timed_out", "startup_failure"]'), github.event.workflow_run.conclusion)
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      pull-requests: read
+    steps:
+      - name: Dispatch the update
+        shell: sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OWNER: ${{ github.repository_owner }}
+          R: ${{ github.repository }}
+          HEAD: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          set -eu
+          armed="$(gh api -X GET "repos/${R}/pulls" -f state=open -f base=main -f "head=${OWNER}:${HEAD}" \
+            --jq 'any(.[]; .auto_merge != null)')"
+          if [ "${armed}" = "true" ]; then
+            gh api -X POST "repos/${R}/actions/workflows/update-auto-merge-prs.yaml/dispatches" -f ref=main
+          else
+            echo "The failed run is not on an armed PR: nothing to move past"
+          fi
+
   update:
-    name: Update armed PRs behind main
+    name: Update the next armed PR
     # A fork's branch is its author's to update, so a fork PR is skipped.
-    if: github.event_name != 'pull_request_target' || github.event.pull_request.head.repo.full_name == github.repository
+    if: >-
+      github.event_name != 'workflow_run' &&
+      (github.event_name != 'pull_request_target' || github.event.pull_request.head.repo.full_name == github.repository)
     # Holds id-token: write, so never on RUNNER.
     runs-on: ubuntu-slim
     timeout-minutes: 5
-    # GITHUB_TOKEN gets nothing; id-token: write lets the job ask the broker.
+    # id-token: write lets the job ask the broker. GITHUB_TOKEN only reads
+    # check results, which the merger App has no permission for.
     permissions:
+      checks: read
       id-token: write
     steps:
-      - name: Update branches
+      - name: Update the next branch
         shell: sh
         env:
           BROKER_DOMAIN: <broker-host>
+          CHECKS_TOKEN: ${{ github.token }}
           OWNER: ${{ github.repository_owner }}
           R: ${{ github.repository }}
         run: |
@@ -778,14 +825,47 @@ jobs:
           export GH_TOKEN
 
           prs="${RUNNER_TEMP}/prs.tsv"
-          # number, head SHA, head repo ("-" when the fork is gone), armed, head branch.
+          required="${RUNNER_TEMP}/required.txt"
+          healthy="${RUNNER_TEMP}/healthy.tsv"
+          red="${RUNNER_TEMP}/red.tsv"
+          : > "${healthy}"
+          : > "${red}"
+          # number, head repo ("-" when the fork is gone), armed, head branch.
           # No empty fields: tab is IFS whitespace, so read would collapse them.
-          if ! gh api --paginate "repos/${R}/pulls?state=open&base=main&per_page=100" \
-            --jq '.[] | [.number, .head.sha, (.head.repo.full_name // "-"), (.auto_merge != null), .head.ref] | @tsv' \
+          if ! gh api --paginate "repos/${R}/pulls?state=open&base=main&sort=created&direction=asc&per_page=100" \
+            --jq '.[] | [.number, (.head.repo.full_name // "-"), (.auto_merge != null), .head.ref] | @tsv' \
             > "${prs}"; then
             echo "::error::Could not list pull requests with the merger token. The most likely cause is that the merger App's installation does not include ${R}."
             exit 1
           fi
+          if ! gh api "repos/${R}/rules/branches/main" \
+            --jq '.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context' \
+            > "${required}"; then
+            echo "::error::Could not read main's required checks"
+            exit 1
+          fi
+
+          # head_of REF: the branch's own head. The PR's head record can lag it, even
+          # after an update this workflow made itself.
+          head_of() {
+            gh api "repos/${R}/git/ref/heads/$1" --jq '.object.sha' 2>/dev/null
+          }
+
+          # has_failed SHA: true when a required check's newest run there failed. A
+          # check that is missing or still running has not. Cancelled counts: it
+          # blocks the merge until someone re-runs it.
+          has_failed() {
+            while IFS= read -r context; do
+              verdict="$(GH_TOKEN="${CHECKS_TOKEN}" gh api -X GET "repos/${R}/commits/$1/check-runs" \
+                -f "check_name=${context}" -f per_page=100 \
+                --jq '.check_runs | max_by(.started_at) | .conclusion // "none"')" || verdict=unreadable
+              case "${verdict}" in
+                failure | timed_out | cancelled | action_required | startup_failure | stale) return 0 ;;
+                unreadable) echo "::warning::could not read '${context}' at $1; taken as not failed" ;;
+              esac
+            done < "${required}"
+            return 1
+          }
 
           # update N SHA: merge main into PR N's head, asserting it is at SHA.
           # Prints the API's error output, and returns non-zero, on failure.
@@ -794,7 +874,8 @@ jobs:
           }
 
           failed=0
-          while IFS="$(printf '\t')" read -r n sha head_repo armed ref; do
+          waiting=""
+          while IFS="$(printf '\t')" read -r n head_repo armed ref; do
             if [ "${head_repo}" != "${R}" ]; then
               echo "#${n}: skipped (head is not in ${R})"
               continue
@@ -803,61 +884,62 @@ jobs:
               echo "#${n}: skipped (auto-merge not armed)"
               continue
             fi
+            if ! sha="$(head_of "${ref}")"; then
+              echo "#${n}: skipped (its branch is gone: just merged, or closed)"
+              continue
+            fi
             # compare/BASE...HEAD: behind_by counts main's commits the head lacks.
             if ! behind="$(gh api "repos/${R}/compare/main...${sha}" --jq '.behind_by')"; then
               echo "::error::#${n}: could not compare ${sha} with main"
               failed=$((failed + 1))
               continue
             fi
-            if [ "${behind}" -eq 0 ]; then
-              echo "#${n}: up to date"
-              continue
-            fi
-            if err="$(update "${n}" "${sha}")"; then
-              echo "#${n}: updated (was ${behind} behind main)"
-              continue
-            fi
-            # The PR's head record can lag its branch, even after an update
-            # this workflow made itself, and GitHub then refuses the recorded
-            # head with 422 "expected head sha didn't match". Re-read the
-            # branch and retry once from it, so one stale record cannot fail
-            # every push. Only that message is retried: a conflicted PR is
-            # also a 422 ("merge conflict between base and head") and must
-            # stay red. The match stops before "didn't", whose apostrophe
-            # GitHub sends as U+2019.
-            case "${err}" in
-              *"expected head sha"*) ;;
-              *)
-                echo "::error::#${n}: update-branch failed (was ${behind} behind main at ${sha}): ${err} (a 403/404 here can also mean the merger App's installation does not include ${R}, or the token lacks Workflows write when the PR touches .github/workflows/)"
-                failed=$((failed + 1))
-                continue
-                ;;
-            esac
-            cur="$(gh api "repos/${R}/git/ref/heads/${ref}" --jq '.object.sha' 2>/dev/null || true)"
-            if [ -z "${cur}" ] || [ "${cur}" = "${sha}" ]; then
-              echo "::warning::#${n}: update-branch refused the recorded head ${sha}, but the branch is at it (or could not be read); skipped"
-              continue
-            fi
-            if ! behind="$(gh api "repos/${R}/compare/main...${cur}" --jq '.behind_by')"; then
-              echo "::warning::#${n}: PR record is stale (records ${sha}, branch is at ${cur}) and the branch could not be compared with main; skipped"
-              continue
-            fi
-            if [ "${behind}" -eq 0 ]; then
-              echo "#${n}: up to date (PR record is stale: records ${sha}, branch is at ${cur})"
-            elif err="$(update "${n}" "${cur}")"; then
-              echo "#${n}: updated from the branch head ${cur} (was ${behind} behind main; PR record was stale at ${sha})"
+            if has_failed "${sha}"; then
+              if [ "${behind}" -eq 0 ]; then
+                echo "#${n}: level with main, but a required check failed: it needs a fix, so the queue moves past it"
+              else
+                printf '%s\t%s\t%s\t%s\n' "${n}" "${sha}" "${behind}" "${ref}" >> "${red}"
+              fi
+            elif [ "${behind}" -eq 0 ]; then
+              waiting="${n}"
+              break
             else
+              printf '%s\t%s\t%s\t%s\n' "${n}" "${sha}" "${behind}" "${ref}" >> "${healthy}"
+            fi
+          done < "${prs}"
+
+          if [ -n "${waiting}" ]; then
+            echo "#${waiting}: level with main and next to merge, so no other PR is updated"
+          else
+            # The first PR that takes the update is the only one updated. A PR that
+            # refuses it cannot merge next, so the one after it is tried.
+            cat "${healthy}" "${red}" > "${prs}"
+            while IFS="$(printf '\t')" read -r n sha behind ref; do
+              if err="$(update "${n}" "${sha}")"; then
+                echo "#${n}: updated (was ${behind} behind main)"
+                break
+              fi
+              # A push since the head was read makes GitHub refuse it with 422
+              # "expected head sha didn't match". Re-read the branch and retry once.
+              # Only that message is retried: a conflicted PR is also a 422 ("merge
+              # conflict between base and head") and must stay red. The match stops
+              # before "didn't", whose apostrophe GitHub sends as U+2019.
               case "${err}" in
                 *"expected head sha"*)
-                  echo "::warning::#${n}: PR record is stale (records ${sha}, branch is at ${cur}), and update-branch from the branch head was refused too: ${err}; skipped"
+                  cur="$(head_of "${ref}" || true)"
+                  if [ -n "${cur}" ] && [ "${cur}" != "${sha}" ] && update "${n}" "${cur}" >/dev/null; then
+                    echo "#${n}: updated from its new head ${cur}"
+                    break
+                  fi
+                  echo "::warning::#${n}: update-branch refused the head ${sha} (branch is at ${cur:-an unreadable head}); skipped"
                   ;;
                 *)
-                  echo "::error::#${n}: update-branch from the branch head ${cur} failed: ${err}"
+                  echo "::error::#${n}: update-branch failed (was ${behind} behind main at ${sha}): ${err} (a 403/404 here can also mean the merger App's installation does not include ${R}, or the token lacks Workflows write when the PR touches .github/workflows/)"
                   failed=$((failed + 1))
                   ;;
               esac
-            fi
-          done < "${prs}"
+            done < "${prs}"
+          fi
 
           if [ "${failed}" -gt 0 ]; then
             echo "::error::${failed} PR(s) could not be updated"
@@ -867,7 +949,7 @@ jobs:
 
 If the repo has a `cspell.json`, add `agentic` and `urlencode` to its `words` list in the same change. The sample text uses it and is byte-compared, so do not reword it.
 
-It needs the merger token from 8d, and `id-token: write`, which the job grants itself. It uses only the runner's preinstalled `gh`, so there is no action to pin. If the repo's default branch is not `main`, change the two `branches:` filters, the `base=` query and the `compare/` base. The comments and log messages say `main` too, but changing them is cosmetic.
+It needs the merger token from 8d, and `id-token: write`, which the job grants itself. It uses only the runner's preinstalled `gh`, so there is no action to pin. If the repo's pull request workflow is not named `CI`, put its name in `workflows:`, or a failed PR holds up the ones behind it. If the repo's default branch is not `main`, change the two `branches:` filters, the two `base` queries, the `rules/branches/` path, the `compare/` base and the dispatch's `ref`. The comments and log messages say `main` too, but changing them is cosmetic.
 
 **Arming auto-merge is the approval** on a repo with this workflow: the ruleset requires no review, so an armed PR merges once its checks pass. An agent arms its own PR only at title or description depth, never at diff depth, and never in a repo whose `AGENTS.md` says `Merge: owner only`.
 

@@ -257,6 +257,16 @@
               "why": "a stale PR head record makes update-branch refuse with 422 'expected head sha didn't match', and without a retry from the branch's real head one such PR fails every run (agentic-coding-config#719). The retry keys on that message, not on HTTP 422: a conflicted PR is also a 422, and must keep the run red."
             },
             {
+              "id": "levels-one-pr-at-a-time",
+              "pattern": "checks:\\s*read",
+              "why": "only the next PR to merge is brought level; levelling them all re-runs every armed PR's CI after every merge, and only the first of those runs counts (agentic-coding-config#1070). Choosing it means reading whether a PR's required checks failed, which only the version that levels one at a time does."
+            },
+            {
+              "id": "moves-past-a-failed-pr",
+              "pattern": "(?m)^\\s+workflow_run:",
+              "why": "with one PR level at a time, one whose required check fails would hold up every PR behind it until the next push to the default branch. The run that failed starts this workflow again."
+            },
+            {
               "id": "runs-are-serialised",
               "pattern": "cancel-in-progress:\\s*false",
               "why": "a cancelled run can stop between PRs; serialised runs each see every armed PR, and never race each other on the same head."
