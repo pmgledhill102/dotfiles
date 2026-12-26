@@ -170,8 +170,8 @@ jq --argjson ctx '[{"context":"ci"},{"context":"lint"}]' \
   '(.rules[] | select(.type == "required_status_checks")
      | .parameters.required_status_checks) = $ctx' ruleset.json > ruleset.final.json
 
-# no CI: omit the rule rather than requiring an empty list
-jq 'del(.rules[] | select(.type == "required_status_checks"))' ruleset.json > ruleset.final.json
+# no CI: baseline's ruleset, which has no status-check rule
+jq '.tiers.baseline.ruleset' "$SPEC" > ruleset.final.json
 ```
 
 On a surface where `~/.claude/standards/` was not delivered, read the
@@ -179,7 +179,7 @@ published copy, `agent/home/standards/github-repo.json` on `main` of
 `pmgledhill102/dotfiles` — never reconstruct the payload from memory.
 
 - Approvals are 0 because this is a single-human estate: requiring an approval the same human must give adds a click, not a control — the PR and its CI are the control
-- The **empty bypass list is what `enforce_admins` bought under classic protection**: with no bypass actors the rules bind admin-level tokens and coding agents too. Add the narrowest actor only when something concretely breaks without it
+- The **empty bypass list is what `enforce_admins` bought under classic protection**: with no bypass actors the rules bind admin-level tokens and coding agents too. Where something concretely breaks without one, use the narrowest actor (never an App or the GitHub Actions integration) and declare it as a `ruleset.bypass_actors` deviation, as the standards doc describes. On a re-run, keep a declared bypass: the PUT replaces the whole ruleset
 - `strict_required_status_checks_policy: true` requires the branch to be up-to-date before merging. **Keep it on.** The `setup-*` check workflows have no `push` trigger, because under this rule a PR's last run tested the exact tree that lands on `main`. Turning it off makes that untrue: a repo that does so must restore `push: branches: [main]` to its check workflows in the same change
 - **Never add a `required_linear_history` rule.** Linear history forbids merge commits on the branch regardless of the repo-level toggles from step 2, so a repo with both applied cannot merge a PR at all by the sanctioned route — and the failure appears at merge time on an approved, green PR, long after the setting that caused it. It reads like a tidy-up worth restoring; it isn't
 
@@ -309,7 +309,7 @@ After a full run, verify the configuration took effect:
   because nothing re-reads it. Only a re-run repairs it, which is why
   step 1 treats a re-run on an already-configured repo as a drift repair
   rather than a no-op. Tightening this step would not have found them.
-- Run `gh api "repos/{owner}/{repo}/rules/branches/{default_branch}" --jq '[.[].type]'` and confirm the effective rules are the spec's `rules_required` for the tier (`jq '.tiers.protected.rules_required' "$SPEC"`), plus `required_status_checks` where CI exists — and specifically that `required_linear_history` is **absent**: if present, merge commits are blocked and step 5 did not apply as intended
+- Run `gh api "repos/{owner}/{repo}/rules/branches/{default_branch}" --jq '[.[].type]'` and confirm the effective rules are the spec's `rules_required` (`jq '.tiers.baseline.rules_required' "$SPEC"`, the same for every tier), plus `required_status_checks` where CI exists — and specifically that `required_linear_history` is **absent**: if present, merge commits are blocked and step 5 did not apply as intended
 - Where step 5 migrated a classic rule, confirm `gh api repos/{owner}/{repo}/branches/{default_branch}/protection` now returns 404 — here that is the desired end state, meaning the ruleset alone carries the rules
 - Confirm the required contexts equal the derived list exactly — no extras surviving from before
 - Display a final summary showing all applied settings

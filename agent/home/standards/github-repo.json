@@ -10,8 +10,35 @@
   "tier_axis": "consequence — what happens if a dependency in the repo is compromised. Not activity, not visibility, not repo kind. Assignments are private and live in paul-context.",
   "tiers": {
     "baseline": {
-      "applies_to": "Every repository, archived ones included where the write succeeds. Merge behaviour and the security block: idempotent calls, never wrong. Merge-commits-only is estate policy stated universally rather than per tier, so it is asserted here where every tier inherits it -- a repo nobody has judged yet defaults to baseline, and the nine assigned it were previously compared for no merge field at all (#428).",
+      "applies_to": "Every repository, archived ones included where the write succeeds. Merge behaviour, the security block and a pull request to change the default branch: idempotent calls, never wrong. The ruleset is here, not in `protected`, because it guards against a different threat from the tier axis: a stolen write token could otherwise push straight to any default branch that lacks the rule (#1034). Merge-commits-only is estate policy stated universally rather than per tier, so it is asserted here where every tier inherits it -- a repo nobody has judged yet defaults to baseline, and the nine assigned it were previously compared for no merge field at all (#428).",
       "extends": null,
+      "ruleset": {
+        "name": "default-branch",
+        "target": "branch",
+        "enforcement": "active",
+        "bypass_actors": [],
+        "conditions": {
+          "ref_name": {
+            "include": ["~DEFAULT_BRANCH"],
+            "exclude": []
+          }
+        },
+        "rules": [
+          { "type": "deletion" },
+          { "type": "non_fast_forward" },
+          {
+            "type": "pull_request",
+            "parameters": {
+              "required_approving_review_count": 0,
+              "dismiss_stale_reviews_on_push": false,
+              "require_code_owner_review": false,
+              "require_last_push_approval": false,
+              "required_review_thread_resolution": false
+            }
+          }
+        ]
+      },
+      "rules_required": ["deletion", "non_fast_forward", "pull_request"],
       "repository": {
         "allow_merge_commit": true,
         "allow_squash_merge": false,
@@ -52,7 +79,7 @@
       }
     },
     "protected": {
-      "applies_to": "Deployed or reachable: the code runs somewhere, or something else depends on it.",
+      "applies_to": "Deployed or reachable: the code runs somewhere, or something else depends on it. Adds required status checks to baseline's ruleset. The payload is written out in full, not as a delta, because the fold replaces a ruleset's rules and setup-repo applies this block as it stands.",
       "extends": "baseline",
       "ruleset": {
         "name": "default-branch",
@@ -87,7 +114,6 @@
           }
         ]
       },
-      "rules_required": ["deletion", "non_fast_forward", "pull_request"],
       "rules_when_ci": ["required_status_checks"],
       "classic_branch_protection": "none"
     },
@@ -341,7 +367,7 @@
     },
     {
       "id": "empty-bypass",
-      "holds": "The ruleset's bypass_actors is empty.",
+      "holds": "Every tier's ruleset has an empty bypass_actors. A repository that needs a direct push declares a deviation on `ruleset.bypass_actors`, naming the actor; never an App or the GitHub Actions integration.",
       "because": "That is what enforce_admins bought under classic protection: the rules bind admin tokens and coding agents too."
     },
     {

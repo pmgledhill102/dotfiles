@@ -94,11 +94,27 @@ One ruleset per repo:
 | Rule | Setting |
 | --- | --- |
 | Require a pull request before merging | on; required approvals **0** |
-| Require status checks to pass | on, with branches up to date; the contexts are per repo |
+| Require status checks to pass | on, with branches up to date; the contexts are per repo (`protected` tier and up) |
 | Block force pushes | on |
 | Restrict deletions | on |
 | Require linear history | **off, prohibited** |
-| Bypass list | empty; add the narrowest actor only when something breaks without it |
+| Bypass list | empty; an exception is a declared deviation |
+
+- **No direct push to the default branch, in any repo.** The pull request,
+  force-push and deletion rules are in the `baseline` tier, so every repo has
+  them, deployed or not. They stop a stolen write token as well as a careless
+  push.
+- **A repo that needs a direct push declares a deviation** on
+  `ruleset.bypass_actors` in `paul-context/registry/repo-tiers.json`, naming
+  the actor and why. The narrowest actor that works is Repository admin:
+
+  ```json
+  {"actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "always"}
+  ```
+
+- **Never put an App or the GitHub Actions integration on the bypass list.**
+  Anything that can push a workflow to a branch could then use that workflow's
+  `GITHUB_TOKEN` to push to the default branch.
 
 ### Migration order and its hazards
 
@@ -544,8 +560,8 @@ compromised**, not from how active or public it is. Each tier extends the last:
 
 | Tier | Applies to | Adds |
 | --- | --- | --- |
-| `baseline` | every repo | dependency graph, alerts, security updates |
-| `protected` | deployed or reachable | the merge-methods settings, the standard ruleset |
+| `baseline` | every repo | the merge-methods settings, the standard ruleset without status checks, dependency graph, alerts, security updates |
+| `protected` | deployed or reachable | required status checks, where CI exists |
 | `automerge` | protected, and CI proves something | auto-merge, a required check, the Dependabot auto-merge and branch-update workflows |
 
 Which repo is in which tier is private, in `paul-context`. Tiers 0 and 2 there
