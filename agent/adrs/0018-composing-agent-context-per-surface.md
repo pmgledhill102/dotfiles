@@ -8,7 +8,9 @@
   because the cheapest split is the one a script makes unnecessary;
   2026-10-04 — principle 2 gains the earns-its-place test (#309), because
   principle 6 catches text that is false on a surface and nothing caught
-  text that is true but inert
+  text that is true but inert;
+  2026-12-26 — [ADR-0031](0031-project-instructions-are-composed.md) adds the
+  Projects coordinator as a surface
 - **Tags**: architecture, portability, context, skills, claude-code, codex
 - **Scope**: user (applies to all personal repos and agent surfaces)
 
