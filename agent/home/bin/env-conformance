@@ -93,6 +93,12 @@ TIMEOUT=${CONFORMANCE_TIMEOUT:-4}
 # failed, because a workstation having ssh is not drift.
 if [ -n "${CONFORMANCE_SURFACE:-}" ]; then
     SURFACE=$CONFORMANCE_SURFACE
+elif [ "${CLAUDE_CODE_REMOTE:-}" = true ] && [ "${CLAUDE_CODE_ENTRYPOINT:-}" = remote_projects ] &&
+    [ -n "${CLAUDE_CODE_MCP_SERVE_CHILD:-}" ]; then
+    # A Claude Code Projects coordinator. It is told apart by a variable that
+    # threads do not have, never by the missing bootstrap: that would hide the
+    # day the bootstrap starts running there, and pass a thread that lost it.
+    SURFACE=claude-coordinator
 elif [ "${CLAUDE_CODE_REMOTE:-}" = true ]; then
     SURFACE=claude-cloud
 else
@@ -131,6 +137,10 @@ probe_sh_impl() { # sh_impl <path> -> basename of what it resolves to | none
 
 probe_tool() { # tool <name> -> present | absent
     if command -v "${1:-}" > /dev/null 2>&1; then echo present; else echo absent; fi
+}
+
+probe_file() { # file <path> -> present | absent
+    if [ -e "${1:-/nonexistent}" ]; then echo present; else echo absent; fi
 }
 
 probe_wrapped() { # wrapped <name> [dirs] -> wrapped | direct | absent
@@ -312,7 +322,7 @@ toolchain_installing() {
     esac
 }
 
-KNOWN_PROBES=" os sh_impl tool wrapped env_set egress gh_lane hook_fired agent "
+KNOWN_PROBES=" os sh_impl tool file wrapped env_set egress gh_lane hook_fired agent "
 
 # run_probe <probe expression> -- split, expand ~/, dispatch.
 run_probe() {

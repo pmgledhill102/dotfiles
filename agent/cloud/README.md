@@ -668,7 +668,9 @@ none of it needs an exporter variable:
 when the variable is unset; and `other` for anything else, so the variable's
 text is never recorded. A session started from the mobile app reads
 `remote_mobile`; a Claude Code Projects thread or coordinator reads
-`remote_projects`. **It is where the
+`remote_projects`, though only a thread runs the bootstrap
+([what differs](../docs/environment-conformance.md#coordinator-and-thread)), so in
+practice a recorded `remote_projects` is a thread. **It is where the
 session started, not where each prompt came from:** one opened on a phone and
 continued on a desktop reads as mobile throughout. It is written by the
 `SessionStart` hook that writes the session marker, so it exists only where the
