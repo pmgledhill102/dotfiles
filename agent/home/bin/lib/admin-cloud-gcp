@@ -43,7 +43,7 @@ gcp_begin() {
     now_s > "$BASE/gcp.login"
     mkdir -m 700 "$CLOUDSDK_CONFIG" || fail "could not create $CLOUDSDK_CONFIG" || return 1
     log_line "$gcp_LOG" "start mode=${ADDING:+added-}$MODE flow=$FLOW limit=$LIMIT_TEXT"
-    telemetry gcp-admin start mode="${ADDING:+added-}$MODE" flow="$FLOW" duration_s="$(($(deadline) - $(now_s)))"
+    telemetry gcp-admin start mode="${ADDING:+added-}$MODE" duration_s="$(($(deadline) - $(now_s)))"
     echo "$PROG: signing in to Google Cloud for a break-glass admin window; log: $STATE_DIR/$gcp_LOG" >&2
 }
 
