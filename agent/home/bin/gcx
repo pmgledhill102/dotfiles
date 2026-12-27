@@ -239,12 +239,16 @@ cmd_status() {
 
 # A GCP project id: 6-30 characters, lowercase letters, digits and hyphens,
 # starting with a letter and not ending with a hyphen.
-valid_project_id() {
+#
+# In a UTF-8 locale macOS's sh counts capitals as part of [a-z]. The C locale is
+# set in a subshell, so it does not reach what gcx runs, an admin shell included.
+valid_project_id() (
+    LC_ALL=C
     case "$1" in
-        *[!a-z0-9-]* | [!a-z]* | *-) return 1 ;;
+        *[!a-z0-9-]* | [!a-z]* | *-) exit 1 ;;
     esac
     [ "${#1}" -ge 6 ] && [ "${#1}" -le 30 ]
-}
+)
 
 cmd_project() {
     [ $# -le 1 ] || usage_error "project takes one project id, or --clear"

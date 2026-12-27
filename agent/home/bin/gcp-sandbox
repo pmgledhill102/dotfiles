@@ -189,12 +189,19 @@ repo_create() {
     --project "$P" --location "$region" --repository-format docker
 }
 
+# In a UTF-8 locale macOS's sh counts capitals as part of [a-z]. The C locale is
+# set in a subshell, so it does not reach gcloud.
+region_shaped() (
+  LC_ALL=C
+  case "$1" in
+    *[!a-z0-9-]*) exit 1 ;;
+  esac
+)
+
 cloud_build() {
   [ $# -eq 1 ] && [ -n "$1" ] || usage "usage: gcp-sandbox cloud-build <region>"
   region=$1
-  case "$region" in
-    *[!a-z0-9-]*) usage "'$region' is not a region name" ;;
-  esac
+  region_shaped "$region" || usage "'$region' is not a region name"
   P=$(project)
   allowed_region "$P" "$region"
 

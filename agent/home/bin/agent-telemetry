@@ -73,6 +73,9 @@
 # State lives under ~/.agents/telemetry/ (override: AGENT_TELEMETRY_HOME).
 
 set -u
+# In a UTF-8 locale macOS's sh counts capitals as part of [a-z], which would
+# loosen every check below.
+LC_ALL=C
 
 PROG=agent-telemetry
 
