@@ -17,6 +17,12 @@ Do **not** request credentials speculatively. Every request pings a human on
 Discord and burns a little of their willingness to read the card carefully. One
 per session, when the work actually needs it.
 
+When it does need it, **request straight away, then carry on with whatever does
+not need the access**. Do not check first whether the owner is around, in a turn
+a reminder started either: the Discord notification is often seen by an owner
+who is not active in Claude. See [Carry on while the card is
+open](#carry-on-while-the-card-is-open).
+
 Investigating something **outside** the sandbox — a cost, an IAM policy, a log,
 a service in another project — is a different tier with its own grant: see
 [Investigating across the estate](#investigating-across-the-estate---tier-readonly-estate).
@@ -168,7 +174,9 @@ writing no text before either call. Then write the phrase message as the turn's
 final message, and end the turn. A backgrounded `wait` returns at once, so the
 message still reaches the human straight away, and the harness re-invokes you
 when `wait` exits, so you carry on the moment the card is answered with no
-second prompt from the user. Do not poll, and do not wait with `sleep`.
+second prompt from the user. Do not poll, and do not wait with `sleep`. In a
+project thread the turn need not end there: see [Carry on while the card is
+open](#carry-on-while-the-card-is-open).
 
 **Never run `request --wait`, and never run `wait` in the foreground.**
 `request --wait` exists for a human at an interactive terminal. A blocked
@@ -190,6 +198,23 @@ background command reports back.
 
 If the session scrolls or you lose track, `status` reports the outstanding
 request and its phrase.
+
+### Carry on while the card is open
+
+An open card holds up only the work that needs the access. Do the rest:
+
+- **In a project thread**, the reply call that posts the phrase is shown as
+  written whenever it is sent, so it need not end the turn. Post it, then carry
+  on in the same turn.
+- **In any other session**, the phrase has to be the turn's final message, so
+  the turn ends there. Start anything that can run in the background before it,
+  and do the rest when `wait` returns, whatever the answer was.
+
+**If the card expires unanswered**, finish everything that can be finished
+without the access. Then say what is done, what is still waiting on the access,
+and that you will open a new card when the owner asks for one. Do not open
+another unasked, and do not present an unchecked claim about live state as
+checked.
 
 ### In a delegated session, send the phrase up as well
 
@@ -216,8 +241,9 @@ thread does two things in the same turn, straight after the backgrounded `wait`:
 2. **Post the phrase message in its own thread** as well, laid out as in
    [Surface the phrase immediately](#surface-the-phrase-immediately), so the
    phrase is there if he opens the thread. In a project thread, plain text
-   reaches nobody: the phrase message is the thread's reply call, ending the
-   turn, and its first line is the phrase.
+   reaches nobody: the phrase message is the thread's reply call, and its first
+   line is the phrase. End the turn with it only if nothing can go on without
+   the access.
 
 Send the phrase only, never anything from the token or the grant. The message
 asks the coordinator to show it as the first line of its next reply to the
@@ -304,7 +330,7 @@ channel by the service that built it.
 | 0 | Installed | Carry on. Say which project and when the grant expires. |
 | 2 | Usage error, **or a live grant already exists** | Fix the arguments. If it names a live grant, use `renew` / `refresh --background` instead — see [above](#if-a-grant-is-already-live-request-refuses). |
 | 3 | **Denied** or revoked | Stop. A human said no. Do not re-request without asking them why. |
-| 4 | **The card expired** — the broker closed it | Nobody answered, and the broker treats that as a deny. The card is dead, so nothing can land on it late. Ask the user before a fresh `request`. |
+| 4 | **The card expired** — the broker closed it | Nobody answered, and the broker treats that as a deny. The card is dead, so nothing can land on it late. Finish what needs no access and say what is still waiting on it, as [above](#carry-on-while-the-card-is-open). Ask the user before a fresh `request`. |
 | 4 | **Timed out** — this helper stopped waiting first | Not a deny: nobody has answered *yet*, and the card may still be live. Tell the user it is waiting on them; `wait` collects a late approval. Do not open a second card. |
 | 4 | **Timed out mid-provisioning** | Already approved; the sandbox is still being built server-side and nothing is lost. Run `wait` again, or a later `request` resolves the finished sandbox. Nothing to ask. |
 | 4 | **Grant no longer active** (from `renew`, `refresh` or `wait`'s token exchange) | It expired or a human revoked it, and the broker does not say which. Ask the user before requesting again — if it was revoked, someone said no. |
