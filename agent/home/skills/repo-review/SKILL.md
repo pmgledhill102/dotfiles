@@ -307,7 +307,7 @@ git for-each-ref --sort=-committerdate refs/remotes/origin --format='%(refname:s
   | head -50
 ```
 
-Heuristic: any branch with last commit > 90 days ago AND merged into `main` (`git branch -r --merged origin/main`). Surface count + a max-10 list. Action item: P3, suggest `git push origin --delete <branch>`.
+Heuristic: any branch with last commit > 90 days ago AND merged into `main` (`git branch -r --merged origin/main`). Leave out `origin/claude/*`: a weekly job deletes those, and the owner does not want them reported. Surface count + a max-10 list. Action item: P3, suggest `git push origin --delete <branch>`.
 
 ### GitHub Actions pinning
 

@@ -493,7 +493,8 @@ lists the tools that pass by default, and what to plant for each.
    its diff then holds no workflow change, so the jobs that should skip do.
 2. Record which step failed, and why, in the real PR's description. Close the
    throwaway PR.
-3. List the throwaway branches for the owner to delete.
+3. Leave the throwaway branch, named `claude/...`, and do not list it for the
+   owner: a weekly job deletes it 7 days after its PR closes.
 4. If the repo deploys pull requests to staging, the throwaway one did too:
    re-run the real PR's CI to put staging back.
 

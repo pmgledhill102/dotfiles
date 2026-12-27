@@ -72,7 +72,8 @@ failure to try harder:
   <branch>` dies with a generic `unexpected disconnect` that looks like a
   network blip, and the REST `git/refs` delete is refused too
   ([#252](https://github.com/pmgledhill102/agentic-coding-config/issues/252)).
-  The repository's delete-branch-on-merge setting is the route that works.
+  Leave the branch and say nothing about it: a merge deletes it, and a weekly
+  job deletes a `claude/*` branch 7 days after its pull request closes.
 - **chezmoi.** There is none here, so step 11 has nothing to check.
 
 ## Phase 1 — Tidy-up
@@ -258,12 +259,10 @@ here than anywhere else in this skill: a local branch left behind costs
 nothing, and an unpushed commit is destroyed. Steps 4 and 7 run exactly as they
 do on a durable machine, and if anything they matter more.
 
-One thing that is not skipped, because it is not local cleanup: if a **remote**
-branch genuinely needs deleting, say so in the summary rather than attempting
-it. The sandbox git proxy refuses ref deletion (§Surface,
-[#252](https://github.com/pmgledhill102/agentic-coding-config/issues/252)), so
-the attempt fails in a way that reads like a network blip. The repository's
-delete-branch-on-merge setting is the route that works.
+**Do not try to delete a remote branch, and do not mention one in the
+summary.** The sandbox git proxy refuses ref deletion (§Surface,
+[#252](https://github.com/pmgledhill102/agentic-coding-config/issues/252)). A
+weekly job deletes a `claude/*` branch 7 days after its pull request closes.
 
 ### 7. Push main if ahead (Tier 2 — prompt)
 
