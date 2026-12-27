@@ -255,8 +255,10 @@ source's own tests need. A sandbox defaults to **auto**: the deferred toolchain
 run installs them only when a checkout holds a `home/.chezmoiversion`, and
 otherwise logs the skip and writes `dotfiles=skipped` to the manifest. chezmoi
 comes from that checkout's `scripts/install-chezmoi.sh`, which holds the pin and
-the digests, so there is no second copy here to fall behind. A failure shows up
-as `degraded=dotfiles`. `--no-dotfiles` turns it off.
+the digests, so there is no second copy here to fall behind. Claude Code's Bash
+tool switches to zsh once one is installed, so the run first sets
+`CLAUDE_CODE_SHELL=/bin/bash` in `~/.claude/settings.json`, and installs no zsh
+if it cannot. A failure shows up as `degraded=dotfiles`. `--no-dotfiles` turns it off.
 
 **The tflint ruleset seed.** `tflint --init` resolves a plugin through the
 GitHub releases API, which the proxy refuses with a 403, but the release

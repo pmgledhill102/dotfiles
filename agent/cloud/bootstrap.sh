@@ -2857,6 +2857,21 @@ chezmoi_ver() {
   chezmoi --version 2>/dev/null | sed -n '1s/^chezmoi version v\([0-9][0-9.]*\).*/\1/p'
 }
 
+# keep_bash: hold Claude Code's Bash tool on bash. It picks zsh as soon as one
+# is installed, from the next start or resume, and zsh does not split unquoted
+# variables and stops at a glob with no match, so commands written for bash go
+# wrong with no error that says why. An existing choice is left alone.
+keep_bash() {
+  case "$PROFILE" in claude-*) ;; *) return 0 ;; esac
+  command -v jq >/dev/null 2>&1 || die "zsh not installed: keeping the Bash tool on bash needs jq"
+  _kb="$CLAUDE_DIR/settings.json"
+  [ -s "$_kb" ] || echo '{}' >"$_kb" || die "zsh not installed: could not write $_kb"
+  jq '.env.CLAUDE_CODE_SHELL //= "/bin/bash"' "$_kb" >"$TMP/keep-bash.json" 2>/dev/null \
+    || die "zsh not installed: could not set CLAUDE_CODE_SHELL in $_kb"
+  mv "$TMP/keep-bash.json" "$_kb" || die "zsh not installed: could not write $_kb"
+  log "dotfiles: CLAUDE_CODE_SHELL in $_kb keeps the Bash tool on bash"
+}
+
 cap_dotfiles() {
   _df_repo=$(dotfiles_checkout)
   if [ -z "$_df_repo" ]; then
@@ -2867,6 +2882,8 @@ cap_dotfiles() {
     return 0
   fi
   log "dotfiles: chezmoi source found at $_df_repo"
+  # Before zsh, so that a failure here never leaves zsh without it.
+  keep_bash
   if command -v zsh >/dev/null 2>&1; then
     log "dotfiles: zsh already present, left alone"
   else
