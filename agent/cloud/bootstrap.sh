@@ -17,10 +17,10 @@
 #
 # What each profile resolves to today:
 #
-#                          gcloud  pre-commit  hooks  gh  devknowledge  dotnet  awscli
-#   claude-cloud-sandbox     yes       yes      yes   no      yes        auto     yes
-#   codex-cloud-sandbox      yes       yes      no    no      no         auto     yes
-#   *-workstation            no        no       no    no      no         no       no
+#                          gcloud  pre-commit  hooks  gh  devknowledge  dotnet  awscli  dotfiles
+#   claude-cloud-sandbox     yes       yes      yes   no      yes        auto     yes     auto
+#   codex-cloud-sandbox      yes       yes      no    no      no         auto     yes     auto
+#   *-workstation            no        no       no    no      no         no       no      no
 #
 # Every capability takes --with-X to force it on and --no-X to force it off,
 # and either beats the profile wherever it sits on the line. The capabilities:
@@ -83,6 +83,13 @@
 # `aws sso login`. On by default for a sandbox, like gcloud; --no-awscli for an
 # environment that does no AWS work. Installed in the toolchain run, beside
 # golangci-lint. Never `pip install awscli`: that is v1, which has no SSO login.
+#
+# --with-dotfiles installs zsh (apt) and chezmoi, which the dotfiles source's own
+# tests need. A sandbox defaults to `auto`: install only when a checkout holds a
+# home/.chezmoiversion, and log the skip otherwise. chezmoi comes from that
+# checkout's own pinned scripts/install-chezmoi.sh, so --with-dotfiles with no
+# such checkout degrades. --no-dotfiles turns it off. Installed in the toolchain
+# run, beside golangci-lint.
 #
 # --prefix DIR puts every binary this script installs under DIR: commands in
 # DIR/bin, the gcloud SDK in DIR/opt. Without it the choice is made once, by
@@ -395,6 +402,7 @@ WITH_TERRAFORM=
 WITH_DEVKNOWLEDGE=
 WITH_DOTNET=
 WITH_AWSCLI=
+WITH_DOTFILES=
 PROFILE=claude-cloud-sandbox
 PREFIX=
 # `-` rather than `:-` for the prefix: empty is a value (the repository root),
@@ -453,6 +461,8 @@ while [ $# -gt 0 ]; do
     --no-dotnet) WITH_DOTNET=0 ;;
     --with-awscli) WITH_AWSCLI=1 ;;
     --no-awscli) WITH_AWSCLI=0 ;;
+    --with-dotfiles) WITH_DOTFILES=1 ;;
+    --no-dotfiles) WITH_DOTFILES=0 ;;
     --profile)
       shift
       [ $# -gt 0 ] || die "--profile needs a value"
@@ -557,6 +567,7 @@ case "$PROFILE" in
     def_terraform=1
     def_dotnet=auto
     def_awscli=1
+    def_dotfiles=auto
     ;;
   *)
     def_precommit=0
@@ -564,6 +575,7 @@ case "$PROFILE" in
     def_terraform=0
     def_dotnet=0
     def_awscli=0
+    def_dotfiles=0
     ;;
 esac
 
@@ -591,6 +603,8 @@ WITH_DOTNET=$(resolve "$WITH_DOTNET" "$def_dotnet")
 # environment, and the download is cheaper than a session installing it by
 # hand into a container that forgets it. --no-awscli is the refund.
 WITH_AWSCLI=$(resolve "$WITH_AWSCLI" "$def_awscli")
+# 1, 0 or auto, as for dotnet: auto installs only beside a dotfiles checkout.
+WITH_DOTFILES=$(resolve "$WITH_DOTFILES" "$def_dotfiles")
 
 # Background for the Claude cloud sandbox, whose SessionStart hook starts the
 # deferred run and whose agent phase has the network to finish it. Eager
@@ -977,7 +991,7 @@ log "installing from ${REF} at $(date -u +%Y-%m-%dT%H:%M:%SZ)"
 # often than the setup script that built it.
 on_off() { [ "$1" -eq 1 ] && echo "yes" || echo "no"; }
 log "profile -> $PROFILE"
-log "caps    :  gcloud=$(on_off "$WITH_GCLOUD") precommit=$(on_off "$WITH_PRECOMMIT") hooks=$(on_off "$WITH_HOOKS") gh=$(on_off "$WITH_GH") terraform=$(on_off "$WITH_TERRAFORM") devknowledge=$(on_off "$WITH_DEVKNOWLEDGE") dotnet=$(if [ "$WITH_DOTNET" = auto ]; then echo auto; else on_off "$WITH_DOTNET"; fi) awscli=$(on_off "$WITH_AWSCLI")"
+log "caps    :  gcloud=$(on_off "$WITH_GCLOUD") precommit=$(on_off "$WITH_PRECOMMIT") hooks=$(on_off "$WITH_HOOKS") gh=$(on_off "$WITH_GH") terraform=$(on_off "$WITH_TERRAFORM") devknowledge=$(on_off "$WITH_DEVKNOWLEDGE") dotnet=$(if [ "$WITH_DOTNET" = auto ]; then echo auto; else on_off "$WITH_DOTNET"; fi) awscli=$(on_off "$WITH_AWSCLI") dotfiles=$(if [ "$WITH_DOTFILES" = auto ]; then echo auto; else on_off "$WITH_DOTFILES"; fi)"
 log "bin     -> $BIN_DIR ($INSTALL_MODE)"
 if [ "$BIN_ON_PATH" = no ]; then
   log "WARN    : $BIN_DIR is NOT on PATH. Everything this run installs as a"
@@ -2345,6 +2359,7 @@ cap_toolchain_defer() {
     # and looks for C# itself, by which time the harness has cloned the repos.
     if [ "$WITH_DOTNET" != auto ]; then on_off_flag "$WITH_DOTNET" dotnet; fi
     on_off_flag "$WITH_AWSCLI" awscli
+    if [ "$WITH_DOTFILES" != auto ]; then on_off_flag "$WITH_DOTFILES" dotfiles; fi
     # The deferred run installs the toolchain and nothing else, so the
     # capabilities this run already handled are switched off for it.
     echo "--no-gcloud"
@@ -2676,6 +2691,32 @@ cap_golangci() {
   log "golangci-> $(command -v golangci-lint) ${GCL_VER} (was ${_gcl_have:-absent})"
 }
 
+# --- one apt package -----------------------------------------------------------
+#
+# apt_install <package>: dies with apt's last line. Install first and update
+# only on failure: a fresh image's lists may already carry the package, and a
+# stale list's 404 is cured by the update.
+apt_install() {
+  if [ "$(id -u)" -eq 0 ]; then
+    _ai_sudo=
+  elif command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
+    _ai_sudo="sudo -n"
+  else
+    die "installing $1 needs root or passwordless sudo"
+  fi
+  _ai_log="$TMP/apt-$1.log"
+  # env rather than a prefix assignment, which sudo's env_reset would drop.
+  _ai_apt() {
+    # shellcheck disable=SC2086 # _ai_sudo is empty or two words
+    $_ai_sudo env DEBIAN_FRONTEND=noninteractive apt-get -y -q -o DPkg::Lock::Timeout=120 \
+      "$@" >>"$_ai_log" 2>&1
+  }
+  if ! _ai_apt install "$1"; then
+    _ai_apt update || die "apt-get update failed: $(tail -1 "$_ai_log" 2>/dev/null)"
+    _ai_apt install "$1" || die "apt-get install $1 failed: $(tail -1 "$_ai_log" 2>/dev/null)"
+  fi
+}
+
 # --- the .NET SDK, when a checkout has C# -------------------------------------
 #
 # From Ubuntu's own archive, not Microsoft's dotnet-install.sh: dot.net
@@ -2730,29 +2771,7 @@ cap_dotnet() {
     log "dotnet  : SDK $_dn_have already present, left alone"
     return 0
   fi
-  if [ "$(id -u)" -eq 0 ]; then
-    _dn_sudo=
-  elif command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
-    _dn_sudo="sudo -n"
-  else
-    die "installing $DOTNET_PKG needs root or passwordless sudo"
-  fi
-  # Install first and update only on failure: a fresh image's lists may already
-  # carry the package, and a stale list's 404 is cured by the update.
-  # env rather than a prefix assignment, which sudo's env_reset would drop.
-  # shellcheck disable=SC2086 # _dn_sudo is empty or two words
-  _dn_install() {
-    $_dn_sudo env DEBIAN_FRONTEND=noninteractive apt-get -y -q -o DPkg::Lock::Timeout=120 \
-      install "$DOTNET_PKG" >>"$TMP/dotnet-apt.log" 2>&1
-  }
-  if ! _dn_install; then
-    # shellcheck disable=SC2086
-    $_dn_sudo env DEBIAN_FRONTEND=noninteractive apt-get -y -q -o DPkg::Lock::Timeout=120 update \
-      >>"$TMP/dotnet-apt.log" 2>&1 \
-      || die "apt-get update failed: $(tail -1 "$TMP/dotnet-apt.log" 2>/dev/null)"
-    _dn_install \
-      || die "apt-get install $DOTNET_PKG failed: $(tail -1 "$TMP/dotnet-apt.log" 2>/dev/null)"
-  fi
+  apt_install "$DOTNET_PKG"
   _dn_have=$(dotnet_ver)
   [ -n "$_dn_have" ] \
     || die "installed $DOTNET_PKG, but $(command -v dotnet || echo 'no dotnet on PATH') lists no ${DOTNET_MAJOR}.x SDK"
@@ -2811,6 +2830,57 @@ cap_awscli() {
   [ "$(awscli_ver)" = "$AWS_VER" ] \
     || die "installed AWS CLI ${AWS_VER}, but PATH resolves $(command -v aws || echo 'no aws') at $(awscli_ver)"
   log "awscli  -> $(command -v aws) ${AWS_VER} (was ${_aws_have:-absent})"
+}
+
+# --- zsh and chezmoi, when the dotfiles source is checked out ------------------
+#
+# That repository's own tests need both. `auto` looks for home/.chezmoiversion,
+# which its source and the published copy each carry, and costs any other
+# session nothing.
+#
+# chezmoi's version and digests are not pinned here: the checkout's own
+# scripts/install-chezmoi.sh holds them and verifies the download, so the
+# sandbox runs the version that repository's CI runs. It is run every time,
+# because it is what knows whether the pin has moved, and it takes a second.
+#
+# Not in SHIM_TOOLS, for the reason given at the .NET SDK.
+
+# dotfiles_checkout: print the root of the first checkout with a
+# home/.chezmoiversion, nothing when there is none.
+dotfiles_checkout() {
+  workspace_find .chezmoiversion "$TMP/chezmoiversion-files"
+  sed -n 's|/home/\.chezmoiversion$||p' "$TMP/chezmoiversion-files" | head -1
+}
+
+chezmoi_ver() {
+  # "chezmoi version v2.75.0, commit ..." -> 2.75.0; empty when there is none.
+  chezmoi --version 2>/dev/null | sed -n '1s/^chezmoi version v\([0-9][0-9.]*\).*/\1/p'
+}
+
+cap_dotfiles() {
+  _df_repo=$(dotfiles_checkout)
+  if [ -z "$_df_repo" ]; then
+    [ "$WITH_DOTFILES" = auto ] \
+      || die "no checkout has a home/.chezmoiversion, and chezmoi is installed by that checkout's own script"
+    echo skipped >"$TMP/dotfiles-outcome"
+    log "dotfiles: zsh and chezmoi skipped, no home/.chezmoiversion in a checkout"
+    return 0
+  fi
+  log "dotfiles: chezmoi source found at $_df_repo"
+  if command -v zsh >/dev/null 2>&1; then
+    log "dotfiles: zsh already present, left alone"
+  else
+    apt_install zsh
+    command -v zsh >/dev/null 2>&1 || die "installed zsh, but there is no zsh on PATH"
+    log "dotfiles-> $(command -v zsh)"
+  fi
+  _df_script="$_df_repo/scripts/install-chezmoi.sh"
+  [ -f "$_df_script" ] || die "$_df_repo has no scripts/install-chezmoi.sh, so chezmoi was not installed"
+  sh "$_df_script" "$BIN_DIR" >"$TMP/chezmoi-install.log" 2>&1 \
+    || die "install-chezmoi.sh failed: $(tail -1 "$TMP/chezmoi-install.log" 2>/dev/null)"
+  _df_have=$(chezmoi_ver)
+  [ -n "$_df_have" ] || die "installed chezmoi in $BIN_DIR, but there is no working chezmoi on PATH"
+  log "dotfiles-> $(command -v chezmoi) $_df_have"
 }
 
 # --- shims: timing wrappers for the toolchain (#625) ---------------------------
@@ -2930,6 +3000,10 @@ WANT_DOTNET=0
 if [ "$WITH_DOTNET" != 0 ]; then WANT_DOTNET=$TC_TOOLS; fi
 capability "$WANT_DOTNET" dotnet cap_dotnet
 capability $((WITH_AWSCLI * TC_TOOLS)) awscli cap_awscli
+# auto counts as on here too; cap_dotfiles decides.
+WANT_DOTFILES=0
+if [ "$WITH_DOTFILES" != 0 ]; then WANT_DOTFILES=$TC_TOOLS; fi
+capability "$WANT_DOTFILES" dotfiles cap_dotfiles
 capability $((WITH_HOOKS * TC_SETUP)) shims cap_shims
 
 # precommit_retry: one more attempt at each tool pc_tool recorded as failed,
@@ -3038,6 +3112,22 @@ awscli_outcome() {
     if [ "$WITH_PRECOMMIT" -eq 1 ]; then echo deferred; else echo 0; fi
   else
     awscli_ver | grep . || echo none
+  fi
+}
+
+# dotfiles_outcome: the manifest's dotfiles= value, as described at its echo.
+dotfiles_outcome() {
+  if [ "$WITH_DOTFILES" = 0 ]; then
+    echo 0
+  elif [ "${TOOLCHAIN:-eager}" = background ]; then
+    # As for awscli: only a pre-commit setup leaves a deferred run behind.
+    if [ "$WITH_PRECOMMIT" -eq 1 ]; then echo deferred; else echo 0; fi
+  elif [ -f "$TMP/dotfiles-outcome" ]; then
+    cat "$TMP/dotfiles-outcome"
+  elif command -v zsh >/dev/null 2>&1; then
+    chezmoi_ver | grep . || echo none
+  else
+    echo none
   fi
 }
 
@@ -3158,6 +3248,11 @@ fi
   # background setup run left it to the toolchain run, `none` when it was
   # wanted and is not there (degraded= says why).
   echo "awscli=$(awscli_outcome)"
+  # The chezmoi version a session will run, with zsh beside it; `skipped` when
+  # auto found no dotfiles checkout, 0 when off, `deferred` when a background
+  # setup run left it to the toolchain run, `none` when either is missing
+  # (degraded= says why).
+  echo "dotfiles=$(dotfiles_outcome)"
   # Machine-readable timing, so a regression is a diff between two runs rather
   # than someone's memory of how long it used to take. `timings` is
   # space-separated name=Ns pairs; absent names did not run.

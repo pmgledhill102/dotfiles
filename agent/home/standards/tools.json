@@ -216,6 +216,34 @@
       }
     },
     {
+      "name": "zsh",
+      "version": null,
+      "unpinned_why": "Whatever Ubuntu's archive carries.",
+      "capability": "dotfiles",
+      "why": "The dotfiles source's shell tests run it. Installed only when a checkout has a home/.chezmoiversion, or with --with-dotfiles.",
+      "surfaces": {
+        "ubuntu-ephemeral": {
+          "source": "apt",
+          "package": "zsh",
+          "on_failure": "degraded"
+        }
+      }
+    },
+    {
+      "name": "chezmoi",
+      "version": null,
+      "unpinned_why": "Pinned, with its digests, by the dotfiles checkout's own scripts/install-chezmoi.sh, which the bootstrap runs.",
+      "capability": "dotfiles",
+      "why": "The dotfiles source's tests apply it. Installed with zsh, under the same condition.",
+      "surfaces": {
+        "ubuntu-ephemeral": {
+          "source": "checkout-script",
+          "script": "scripts/install-chezmoi.sh",
+          "on_failure": "degraded"
+        }
+      }
+    },
+    {
       "name": "zizmor",
       "version": "1.33.1",
       "bootstrap_var": "ZM_VER",

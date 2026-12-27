@@ -222,7 +222,7 @@ line no longer says what happened:
 
 ```text
 [bootstrap] profile -> claude-cloud-sandbox
-[bootstrap] caps    :  gcloud=yes precommit=yes hooks=yes gh=no terraform=yes devknowledge=yes dotnet=auto
+[bootstrap] caps    :  gcloud=yes precommit=yes hooks=yes gh=no terraform=yes devknowledge=yes dotnet=auto awscli=yes dotfiles=auto
 ```
 
 The same set is written to `~/.agents/.bootstrap-manifest`, which is where to
@@ -249,6 +249,14 @@ writes `dotnet=skipped` to the manifest. That keeps about a minute and 500 MB
 off every other repo's session. An existing 10.x SDK is left alone, and a
 failed install shows up as `degraded=dotnet`. `--with-dotnet` forces it with no
 C# present; `--no-dotnet` turns it off.
+
+`--with-dotfiles` installs `zsh` (apt) and `chezmoi`, which the dotfiles
+source's own tests need. A sandbox defaults to **auto**: the deferred toolchain
+run installs them only when a checkout holds a `home/.chezmoiversion`, and
+otherwise logs the skip and writes `dotfiles=skipped` to the manifest. chezmoi
+comes from that checkout's `scripts/install-chezmoi.sh`, which holds the pin and
+the digests, so there is no second copy here to fall behind. A failure shows up
+as `degraded=dotfiles`. `--no-dotfiles` turns it off.
 
 **The tflint ruleset seed.** `tflint --init` resolves a plugin through the
 GitHub releases API, which the proxy refuses with a 403, but the release
@@ -904,6 +912,7 @@ then also land in `<prefix>/bin`. The manifest's `bin_dir=` names which.
 | `/usr/local/bin/pre-commit`, `/usr/local/bin/shellcheck`, `/usr/local/bin/actionlint`, `/usr/local/bin/gitleaks`, `/usr/local/bin/hadolint`, `/usr/local/bin/trivy`, `/usr/local/bin/zizmor`, `markdownlint-cli2` (npm global), `cspell` (npm global) | with `--with-precommit` |
 | `/usr/local/bin/gh` | the GitHub CLI, pinned release, with `--with-gh` |
 | `/usr/bin/dotnet` (apt `dotnet-sdk-10.0`) | when a checkout has C#, or with `--with-dotnet` (`dotnet=` in the manifest) |
+| `/usr/bin/zsh` (apt), `/usr/local/bin/chezmoi` | when a checkout is a dotfiles source (`dotfiles=` in the manifest) |
 | `/usr/local/bin/golangci-lint` | always: pinned to the estate's CI version, overwriting the image's older copy (`golangci=` in the manifest) |
 | `~/.claude.json` → `mcpServers."google-developer-knowledge"` | one user-scope MCP entry, no key, with `--with-devknowledge` (merged, not replaced) |
 | `/usr/local/bin/terraform`, `/usr/local/bin/tflint`, `checkov` | the Terraform toolchain, with `--with-terraform` |
