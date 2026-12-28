@@ -264,6 +264,17 @@ summary.** The sandbox git proxy refuses ref deletion (§Surface,
 [#252](https://github.com/pmgledhill102/agentic-coding-config/issues/252)). A
 weekly job deletes a `claude/*` branch 7 days after its pull request closes.
 
+It also deletes one that never had a pull request and holds no commits of its
+own. So for each branch this session pushed as an experiment, once what it
+showed is recorded elsewhere, empty it:
+
+```sh
+git push --force origin "origin/$DEFAULT_BRANCH:refs/heads/<branch>"
+```
+
+That discards the branch's commits on GitHub. Only do it to a branch this
+session made, with no open pull request: emptying one closes it.
+
 ### 7. Push main if ahead (Tier 2 — prompt)
 
 ```sh

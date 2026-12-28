@@ -58,7 +58,7 @@ and guessing "not mine" in my own quietly drops every standard.
 
 ### Git Workflow
 
-- Every change goes on a feature branch and through a pull request, never straight to main; delete the branch on merge. This standing instruction is the request to open one. **Never mention a leftover `claude/*` branch to the owner**: a weekly job deletes it 7 days after its pull request closes, so close the one you are done with
+- Every change goes on a feature branch and through a pull request, never straight to main; delete the branch on merge. This standing instruction is the request to open one. **Never mention a leftover `claude/*` branch to the owner**: a weekly job deletes it 7 days after its pull request closes, so close the one you are done with. When an experiment is over and will never get a pull request, empty its branch, which the job also deletes: `git push --force origin origin/<default>:refs/heads/<its branch>`, on your own branch only, once anything worth keeping is recorded elsewhere
 - **One exception**: a journal entry, which the `retrospective` skill writes straight to the default branch of `paul-context`
 - **Propose a review depth on every pull request** ([ADR-0025](https://github.com/pmgledhill102/dotfiles/blob/main/agent/adrs/0025-review-depth-sets-the-workflow.md)): one label or, where the repo lacks them, a `Review depth: <depth>` line at the top of the body, under any `Closes` line. When two depths fit, propose the deeper
   - `review: title`: the title states the whole change and CI can verify it, as with a dependency bump or a typo. A short body
