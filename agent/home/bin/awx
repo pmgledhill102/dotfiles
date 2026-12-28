@@ -23,6 +23,9 @@
 #   awx sandbox|estate    how to get that level today
 #   awx use | awx drop    how to switch this terminal, and to sign out
 #   awx account           the profiles in ~/.aws/config, read from the file
+#   awx completion zsh    a zsh completion function, for the dotfiles to load.
+#                         It asks for names with awx completion sessions and
+#                         awx completion logins
 #
 # The only file awx reads itself is the AWS config file (AWS_CONFIG_FILE, else
 # ~/.aws/config), so no account ID, session or profile is written in here. It
@@ -116,6 +119,7 @@ credential broker.
 > awx drop everyday    sign out of Identity Center
 > awx drop             how to sign out of the rest
 > awx account          the profiles here, and the account behind each
+> awx completion zsh   zsh completion: eval "$(awx completion zsh)"
 
 ~ Every AWS command names its profile: no profile is the default, so a tool
 ~ that falls back to defaults finds nothing, not the management account.
@@ -698,6 +702,91 @@ cmd_drop() {
     printf '  %sA tool that already loaded credentials keeps them until they expire.%s\n' "$C_DIM" "$C_RESET"
 }
 
+# --- completion --------------------------------------------------------------
+
+# Completing runs on every Tab, so the names come from the config file and
+# nothing here calls aws. AWX_BIN points the function at another copy, for tests.
+cmd_completion() {
+    [ $# -eq 1 ] || usage_error "completion takes one word: awx completion zsh"
+    case "$1" in
+        zsh) completion_zsh ;;
+        sessions) config_names session ;;
+        logins) config_names login ;;
+        *) usage_error "completion supports zsh only: awx completion zsh" ;;
+    esac
+}
+
+config_names() { # kind
+    cn_file=$(config_file)
+    [ -r "$cn_file" ] || return 0
+    account_rows "$cn_file" | awk -F'\t' -v k="$1" '$1 == k { print $2 }'
+}
+
+completion_zsh() {
+    cat << 'ZSH'
+#compdef awx
+# _arguments puts its own compadd options before the kind.
+_awx_names() {
+  local -a names
+  names=(${(f)"$("${AWX_BIN:-$HOME/.claude/bin/awx}" completion "${@[-1]}" 2>/dev/null)"})
+  compadd "${@[1,-2]}" -a names
+}
+_awx() {
+  local -a subcommands
+  subcommands=(
+    'admin:break-glass admin window, signed out on exit'
+    'everyday:sign in to Identity Center, read-only'
+    'status:who this terminal is, and what is signed in'
+    'drop:sign out'
+    'account:the profiles here, and the account behind each'
+    'sandbox:how to get admin in the capped project'
+    'estate:how to get read-only access for an investigation'
+    'use:how to switch this terminal to a profile'
+    'completion:print shell completion'
+    'help:show help'
+  )
+  if (( CURRENT == 2 )); then
+    _describe -t commands 'awx subcommand' subcommands
+    return
+  fi
+  local sub=${words[2]}
+  shift words
+  (( CURRENT-- ))
+  case $sub in
+    admin)
+      # Past the --, complete the command itself.
+      local at=${words[(i)--]}
+      if (( at < CURRENT )); then
+        shift $at words
+        (( CURRENT -= at ))
+        _normal
+        return
+      fi
+      _arguments \
+        '--profile[the aws login profile to sign in to]:profile:_awx_names logins' \
+        '--[command to run]' \
+        '1:minutes, 1 to 120 (default 30):'
+      ;;
+    everyday)
+      _arguments \
+        '--session[the sso-session, when there are several]:session:_awx_names sessions' \
+        '--force[sign in again even when signed in]' \
+        '(- *)--help[what the sign-in is, and its warnings]'
+      ;;
+    drop)
+      (( CURRENT == 2 )) && compadd everyday
+      ;;
+    completion)
+      (( CURRENT == 2 )) && compadd zsh
+      ;;
+  esac
+}
+if (( $+functions[compdef] )); then
+  compdef _awx awx
+fi
+ZSH
+}
+
 usage_error() { # message
     echo "$PROG: $1" >&2
     page_help >&2
@@ -705,7 +794,7 @@ usage_error() { # message
 }
 
 case "${1:-help}" in
-    admin | everyday | drop)
+    admin | everyday | drop | completion)
         verb=$1
         shift
         "cmd_$verb" "$@"
