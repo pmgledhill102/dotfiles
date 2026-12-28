@@ -119,10 +119,11 @@ commands: they are all subcommands of `dot`.
   minutes). `gcx admin` inside it, or the other way round, adds the other login
   to the same shell, with one timer. `awx everyday` signs in to Identity Center,
   read-only, and opens a browser only when signed out; `awx drop everyday`
-  signs out. `awx status` shows who this terminal is and what is signed in, and
-  `awx account` lists your profiles. Bare `awx` shows the overview, and
-  `awx sandbox`, `awx estate`, `awx use` and `awx drop` print the AWS CLI
-  commands to run by hand
+  signs out. `awx sandbox` signs in to the capped project, and `awx use`
+  switches this terminal to a profile (fzf picker, or pass a name; `--clear`
+  goes back to none). `awx drop` signs out of a profile or `--all`. `awx status`
+  shows who this terminal is and what is signed in, and `awx account` lists your
+  profiles. Bare `awx` shows the overview
 - **Graphviz** — its program is also called `dot`. If it is installed, a
   call shaped like one of its own (`dot -Tsvg graph.dot`, a file name, or a
   graph piped in) passes straight through to it, and programs and scripts
