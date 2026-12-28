@@ -11,21 +11,38 @@
 #   awx admin [MINUTES] [--profile NAME] [-- CMD]
 #                         a break-glass admin window that signs itself out: it
 #                         runs aws-admin, beside this file
-#   awx everyday [--session NAME] [--force]
-#                         sign in to Identity Center, then list its profiles
+#   awx everyday [PROFILE] [--session NAME] [--force]
+#                         sign in to Identity Center, then switch to PROFILE,
+#                         or list the profiles
+#   awx sandbox [PROFILE] [--force]
+#                         sign in to the capped project, and switch to it.
+#                         AWX_SANDBOX_PROFILE names it when PROFILE does not
 #   awx status            who this terminal is, and what is signed in
-#   awx drop everyday     sign out of Identity Center
+#   awx use [PROFILE | --clear]
+#                         switch this terminal (fzf picker with none)
+#   awx drop [LEVEL | PROFILE | --all]
+#                         sign out (picker with none)
 #
 # Pages, which only print:
 #
 #   awx | awx help        the overview
 #   awx everyday --help   what the everyday sign-in is, and its warnings
-#   awx sandbox|estate    how to get that level today
-#   awx use | awx drop    how to switch this terminal, and to sign out
+#   awx sandbox --help    the same for the capped project, and an agent in it
+#   awx estate            how to get that level today
 #   awx account           the profiles in ~/.aws/config, read from the file
 #   awx completion zsh    a zsh completion function, for the dotfiles to load.
-#                         It asks for names with awx completion sessions and
-#                         awx completion logins
+#                         It asks for names with awx completion sessions,
+#                         everydays, profiles, logins and sandboxes
+#
+# A script cannot change its caller's environment, so switching a terminal
+# goes through the zsh function the dotfiles install, as for gcx: it runs awx
+# with AWX_EXPORT_FILE naming a temp file, and applies what awx writes there,
+# `set NAME` or `clear`, to AWS_PROFILE. Without that variable awx prints the
+# line to run instead.
+#
+# The management account is only ever reached through awx admin. use and
+# sandbox refuse its aws login profile, or every tool in the terminal would run
+# as admin with no time limit.
 #
 # The only file awx reads itself is the AWS config file (AWS_CONFIG_FILE, else
 # ~/.aws/config), so no account ID, session or profile is written in here. It
@@ -98,9 +115,8 @@ page_help() {
     render <<'PAGE'
 = awx — AWS access on this machine
 
-admin, everyday, status and drop everyday do the job. The rest print the AWS
-CLI commands to run today, under the verbs gcx uses, until there is an AWS
-credential broker.
+The verbs are gcx's. There is no AWS credential broker yet, so a level here is
+a sign-in of your own.
 
 > awx admin [MINUTES] [-- CMD]  break-glass admin in the management account;
                        exit or Ctrl-D closes it and signs out
@@ -108,19 +124,21 @@ credential broker.
                        window it adds this login to it, and MINUTES resets
                        the time
 
-> awx everyday         sign in to Identity Center, read-only across your
-                       organisation, and list the profiles. Opens a browser
-                       only when signed out; --force signs in again,
-                       --session NAME picks one of several, --help says more
-> awx sandbox          admin in the capped project, with aws login
+> awx everyday [PROFILE]  sign in to Identity Center, read-only across your
+                       organisation, then switch to PROFILE or list them.
+                       Opens a browser only when signed out; --force signs
+                       in again, --session NAME picks one of several
+> awx sandbox [PROFILE]  admin in the capped project: sign in to its
+                       aws login profile, and switch this terminal to it.
+                       AWX_SANDBOX_PROFILE sets the usual one
 > awx estate           the same read-only sign-in, for an investigation
 > awx status           who this terminal is, and what is signed in
-> awx use              switch this terminal to a profile
-> awx drop everyday    sign out of Identity Center
-> awx drop             how to sign out of the rest
+> awx use [PROFILE | --clear]  switch this terminal; a picker with no name
+> awx drop [LEVEL | PROFILE | --all]  sign out; a picker with no name
 > awx account          the profiles here, and the account behind each
 > awx completion zsh   zsh completion: eval "$(awx completion zsh)"
 
+~ awx everyday --help and awx sandbox --help say more about each.
 ~ Every AWS command names its profile: no profile is the default, so a tool
 ~ that falls back to defaults finds nothing, not the management account.
 PAGE
@@ -133,12 +151,14 @@ page_everyday() {
 One Identity Center sign-in covers every account. awx everyday opens a browser
 on this machine to approve it, then lists the profiles it gives you. Already
 signed in, it opens nothing.
+> awx everyday PROFILE           sign in, and switch this terminal to PROFILE
 > awx everyday --force           sign in again
 > awx everyday --session NAME    when your config has several sessions
 > awx drop everyday              sign out
 
-Then point this terminal at an account other than the management account:
-$ export AWS_PROFILE=<profile>
+Switch this terminal between accounts, or back to none:
+> awx use PROFILE
+> awx use --clear
 
 ~ The sign-in lasts as long as the access portal's session, 8h by default.
 ! the permission set is read-only, but reading can include stored data, such
@@ -155,11 +175,12 @@ page_sandbox() {
 = awx sandbox — admin in the capped project
 
 The capped project is an account AWS runs for you, with a monthly spend limit
-and one Region. Sign in to it with your console credentials, in a browser on
-this machine, and choose the project there:
-$ aws login --profile <project-profile>
-$ export AWS_PROFILE=<project-profile>
-$ aws sts get-caller-identity
+and one Region. awx sandbox signs in with your console credentials, in a
+browser on this machine: choose the project there. Then it switches this
+terminal to the profile.
+> awx sandbox PROFILE    sign in to that aws login profile
+> awx sandbox            the one AWX_SANDBOX_PROFILE names
+> awx drop PROFILE       sign out
 
 ~ The credentials refresh every 15 minutes, for up to 12 hours.
 ~ One Region only. Other Regions, and some services, are refused by policy.
@@ -180,8 +201,7 @@ page_estate() {
 Today estate is the same sign-in as everyday: one read-only permission set
 exists. Sign in with awx everyday, and give the investigation a terminal of
 its own:
-$ awx everyday
-$ export AWS_PROFILE=<profile>
+$ awx everyday <profile>
 Organisation-wide reads are made from the management account's profile:
 $ aws organizations list-accounts --profile <management-profile>
 
@@ -194,6 +214,8 @@ PAGE
 # in gcx admin.
 cmd_admin() {
     ca_bin="$HERE/aws-admin"
+    # Not for the shell this opens: it would outlive the file.
+    unset AWX_EXPORT_FILE
     [ -x "$ca_bin" ] || { echo "$PROG: aws-admin is not installed beside awx, in $HERE" >&2; exit 1; }
     case "${1:-}" in
         '' | *[!0-9]*) exec "$ca_bin" "$@" ;;
@@ -220,31 +242,6 @@ window_block() {
     printf '%sBREAK-GLASS %s%s: this shell is an admin window, and closes %s\n' "$C_FAIL" "${ADMIN_CLOUDS:-AWS}" "$C_RESET" "$wb_left"
     printf '  %s\n' "${AWX_ADMIN_ACCOUNT:-unknown identity}"
     printf '  %sType exit or press Ctrl-D%s to close it and sign out\n\n' "$C_BOLD" "$C_RESET"
-}
-
-page_use() {
-    render <<'PAGE'
-= awx use — switch this terminal
-
-$ export AWS_PROFILE=<profile>
-Back to no profile, so every command has to name one:
-$ unset AWS_PROFILE
-~ Only this terminal changes. awx account lists the profiles.
-PAGE
-}
-
-page_drop() {
-    render <<'PAGE'
-= awx drop — sign out
-
-everyday and estate, the Identity Center sign-in:
-$ awx drop everyday
-~ That signs out every Identity Center session on this machine.
-sandbox, or any one aws login profile:
-$ aws logout --profile <profile>
-Everything signed in with aws login:
-$ aws logout --all
-PAGE
 }
 
 # config_file names the AWS CLI's config file, as the CLI resolves it.
@@ -330,7 +327,7 @@ page_account() {
                     (f[r, 5] == "" ? "-" : f[r, 5])
             }
         }'
-    printf '\n  %s> is this terminal (AWS_PROFILE). sso profiles share their session'"'"'s sign-in;\n  login profiles sign in one by one with aws login.%s\n' "$C_DIM" "$C_RESET"
+    printf '\n  %s> is this terminal (AWS_PROFILE). sso profiles share their session'"'"'s sign-in;\n  login profiles sign in one by one with awx sandbox.%s\n' "$C_DIM" "$C_RESET"
 }
 
 die() { # rc message
@@ -338,6 +335,12 @@ die() { # rc message
     shift
     echo "$PROG: $*" >&2
     exit "$di_rc"
+}
+
+# not_in_window refuses in an admin window, whose shell is one login for one
+# purpose, with a login cache of its own.
+not_in_window() { # what to do instead
+    [ -z "${AWX_ADMIN_WINDOW:-}" ] || die 1 "this is an admin window: $1"
 }
 
 need_aws() {
@@ -440,6 +443,128 @@ session_profiles() { # rows session
     printf '%s\n' "$1" | awk -F'\t' -v s="$2" '$1 == "sso" && $6 == s { print $2 }'
 }
 
+# profile_field prints one field of a profile's row, or nothing: 1 kind,
+# 3 account, 4 role.
+profile_field() { # rows profile field
+    printf '%s\n' "$1" | awk -F'\t' -v p="$2" -v f="$3" '$1 != "session" && $2 == p { print $f; exit }'
+}
+
+# admin_logins lists the aws login profiles of the management account: the one
+# aws-admin signs in to by default, and any other in the same account.
+admin_logins() { # rows
+    printf '%s\n' "$1" | awk -F'\t' '
+        $1 == "login" { n++; name[n] = $2; acct[n] = $3 }
+        $1 == "login" && $2 == "management" { m = $3 }
+        END { for (i = 1; i <= n; i++) if (name[i] == "management" || (m != "" && acct[i] == m)) print name[i] }'
+}
+
+is_admin_login() { # rows profile
+    admin_logins "$1" | grep -qxF -- "$2"
+}
+
+# sandbox_logins lists the other aws login profiles.
+sandbox_logins() { # rows
+    printf '%s\n' "$1" | awk -F'\t' '$1 == "login" { print $2 }' | while IFS= read -r sb_name; do
+        is_admin_login "$1" "$sb_name" || printf '%s\n' "$sb_name"
+    done
+}
+
+# --- this terminal -----------------------------------------------------------
+
+switch_terminal() { # profile rows
+    st_acct=$(profile_field "$2" "$1" 3)
+    st_role=$(profile_field "$2" "$1" 4)
+    st_text="$C_BOLD$1$C_RESET${st_acct:+  (${st_role:+$st_role in }$st_acct)}"
+    if [ -n "${AWX_EXPORT_FILE:-}" ]; then
+        printf 'set %s\n' "$1" > "$AWX_EXPORT_FILE" || die 1 "could not switch this terminal"
+        echo "This terminal: $st_text"
+    else
+        echo "To switch this terminal to $st_text, run:"
+        printf "    %sexport AWS_PROFILE='%s'%s\n" "$C_BOLD" "$1" "$C_RESET"
+    fi
+    [ -z "${AWS_ACCESS_KEY_ID:-}" ] ||
+        printf '%sWarning:%s AWS_ACCESS_KEY_ID is set in this terminal, and outranks AWS_PROFILE\n' "$C_WARN" "$C_RESET"
+}
+
+clear_terminal() {
+    if [ -n "${AWX_EXPORT_FILE:-}" ]; then
+        echo clear > "$AWX_EXPORT_FILE" || die 1 "could not switch this terminal"
+        echo "This terminal: no profile, so each command names its own"
+    else
+        echo "To take this terminal back to no profile, run:"
+        printf '    %sunset AWS_PROFILE%s\n' "$C_BOLD" "$C_RESET"
+    fi
+}
+
+# can_pick: a person is at a terminal and fzf is installed.
+can_pick() {
+    [ -t 0 ] && [ -t 2 ] && command -v fzf > /dev/null 2>&1
+}
+
+# use_rows prints what a terminal can be switched to: a name, a tab, then the
+# columns shown.
+use_rows() { # rows
+    ur_admin=$(admin_logins "$1")
+    printf '%s\n' "$1" | ADMIN="$ur_admin" awk -F'\t' -v now="${AWS_PROFILE:-}" '
+        BEGIN { k = split(ENVIRON["ADMIN"], a, "\n"); for (i = 1; i <= k; i++) admin[a[i]] = 1 }
+        $1 != "session" && $2 != "" && !($2 in admin) {
+            n++; name[n] = $2; acct[n] = $3; role[n] = $4; kind[n] = $1
+            if (length($2) > w) w = length($2)
+            if (length($3) > wa) wa = length($3)
+        }
+        END {
+            for (i = 1; i <= n; i++) {
+                line = sprintf("%-1s %-" w "s  %-" (wa + 0) "s  %s", (name[i] == now ? ">" : ""), name[i], acct[i], role[i])
+                sub(/ +$/, "", line)
+                print name[i] "\t" line
+            }
+        }'
+}
+
+cmd_use() {
+    [ $# -le 1 ] || usage_error "use takes one profile, or --clear"
+    not_in_window "switching its profile would leave the banner wrong. Type exit first, or use another terminal"
+    colours
+    if [ "${1:-}" = --clear ]; then
+        clear_terminal
+        return 0
+    fi
+    case "${1:-}" in -*) usage_error "use does not take '$1'" ;; esac
+    us_file=$(config_file)
+    [ -r "$us_file" ] || die 1 "no AWS config file at $us_file"
+    us_rows=$(account_rows "$us_file")
+    if [ $# -eq 0 ]; then
+        us_list=$(use_rows "$us_rows")
+        [ -n "$us_list" ] || die 1 "no profile to switch to in $us_file"
+        if ! can_pick; then
+            printf '%s\n' "$us_list" | cut -f2-
+            die 2 "pick one: awx use PROFILE"
+        fi
+        us_line=$(printf '%s\n--clear\t  --clear  back to no profile\n' "$us_list" |
+            fzf --delimiter='\t' --with-nth=2.. --prompt='switch this terminal> ' --height=40% --reverse \
+                --header="now: ${AWS_PROFILE:-no profile}  (this terminal only; Esc keeps it)") || return 0
+        us_name=${us_line%%"$(printf '\t')"*}
+        if [ "$us_name" = --clear ]; then
+            clear_terminal
+            return 0
+        fi
+        set -- "$us_name"
+    fi
+    check_usable "$us_rows" "$1"
+    switch_terminal "$1" "$us_rows"
+}
+
+# check_usable dies unless a terminal may be switched to the profile.
+check_usable() { # rows profile
+    ! is_admin_login "$1" "$2" || die 1 "$2 is admin in the management account: $(admin_hint "$2")"
+    [ -n "$(profile_field "$1" "$2" 1)" ] ||
+        die 1 "no profile named '$2' in $(config_file) (awx account lists them)"
+}
+
+admin_hint() { # profile
+    if [ "$1" = management ]; then echo "awx admin"; else echo "awx admin --profile $1"; fi
+}
+
 # aws_unswitched runs aws whatever this terminal's profile is: one that is not
 # in the config file fails every command, a sign-in included.
 aws_unswitched() (
@@ -450,7 +575,7 @@ aws_unswitched() (
 # --- everyday ----------------------------------------------------------------
 
 cmd_everyday() {
-    ce_session="" ce_force=""
+    ce_session="" ce_force="" ce_profile=""
     while [ $# -gt 0 ]; do
         case "$1" in
             --session)
@@ -460,18 +585,29 @@ cmd_everyday() {
                 ;;
             --force) ce_force=1; shift ;;
             -h | --help) page_everyday; exit 0 ;;
-            *) usage_error "everyday does not take '$1'" ;;
+            -*) usage_error "everyday does not take '$1'" ;;
+            *)
+                [ -z "$ce_profile" ] || usage_error "everyday takes one profile"
+                ce_profile=$1
+                shift
+                ;;
         esac
     done
     # The sign-in is saved in ~/.aws/sso/cache, not in the window's own cache.
-    [ -z "${AWX_ADMIN_WINDOW:-}" ] ||
-        die 1 "this is an admin window, and closing it would not sign everyday out: run awx everyday in another terminal"
+    not_in_window "closing it would not sign everyday out. Run awx everyday in another terminal"
     need_aws
     ce_file=$(config_file)
     [ -r "$ce_file" ] || die 1 "no AWS config file at $ce_file: aws configure sso makes one"
     ce_rows=$(account_rows "$ce_file")
     ce_sessions=$(printf '%s\n' "$ce_rows" | awk -F'\t' '$1 == "session" { print $2 }')
     [ -n "$ce_sessions" ] || die 1 "no sso-session in $ce_file: aws configure sso makes one"
+    if [ -n "$ce_profile" ]; then
+        # The profile says which session, and has to be one of this level's.
+        ce_own=$(printf '%s\n' "$ce_rows" | awk -F'\t' -v p="$ce_profile" '$1 == "sso" && $2 == p { print $6; exit }')
+        [ -n "$ce_own" ] || die 1 "$ce_profile is not an Identity Center profile in $ce_file (awx account lists them)"
+        [ "${ce_session:-$ce_own}" = "$ce_own" ] || die 1 "$ce_profile uses the session $ce_own, not $ce_session"
+        ce_session=$ce_own
+    fi
     if [ -n "$ce_session" ]; then
         printf '%s\n' "$ce_sessions" | grep -qxF -- "$ce_session" ||
             die 1 "no sso-session named '$ce_session' in $ce_file (awx account lists them)"
@@ -502,7 +638,11 @@ cmd_everyday() {
         }
         printf '\n%sSigned in%s to %s\n' "$C_OK" "$C_RESET" "$ce_session"
     fi
-    list_profiles "$ce_rows" "$ce_session"
+    if [ -n "$ce_profile" ]; then
+        switch_terminal "$ce_profile" "$ce_rows"
+    else
+        list_profiles "$ce_rows" "$ce_session"
+    fi
 }
 
 list_profiles() { # rows session
@@ -520,7 +660,76 @@ list_profiles() { # rows session
             for (i = 1; i <= n; i++)
                 printf "  %s %s%-" w "s%s  %s  %s\n", (name[i] == now ? ">" : " "), cmd, name[i], rst, acct[i], role[i]
         }'
-    printf '\nPoint this terminal at one of them:\n    %sexport AWS_PROFILE=<profile>%s\n' "$C_BOLD" "$C_RESET"
+    printf '\nSwitch this terminal to one of them:\n    %sawx use <profile>%s\n' "$C_BOLD" "$C_RESET"
+}
+
+# --- sandbox -----------------------------------------------------------------
+
+cmd_sandbox() {
+    sx_name="" sx_force=""
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --force) sx_force=1; shift ;;
+            -h | --help) page_sandbox; exit 0 ;;
+            -*) usage_error "sandbox does not take '$1'" ;;
+            *)
+                [ -z "$sx_name" ] || usage_error "sandbox takes one profile"
+                sx_name=$1
+                shift
+                ;;
+        esac
+    done
+    not_in_window "a sandbox sign-in does not belong in it. Run awx sandbox in another terminal"
+    need_aws
+    sx_file=$(config_file)
+    sx_rows=""
+    [ ! -r "$sx_file" ] || sx_rows=$(account_rows "$sx_file")
+    sx_name=${sx_name:-${AWX_SANDBOX_PROFILE:-}}
+    # Never guessed: a login profile can be admin somewhere that matters.
+    if [ -z "$sx_name" ]; then
+        {
+            echo "$PROG: which profile is the capped project? Name it, or set AWX_SANDBOX_PROFILE:"
+            sandbox_logins "$sx_rows" | sed 's/^/    awx sandbox /'
+        } >&2
+        exit 2
+    fi
+    ! is_admin_login "$sx_rows" "$sx_name" ||
+        die 1 "$sx_name is the management account, not a sandbox: $(admin_hint "$sx_name")"
+    # aws login would quietly create a missing profile, so a typo would become a
+    # new one.
+    case "$(profile_field "$sx_rows" "$sx_name" 1)" in
+        login) ;;
+        '') die 1 "no profile named '$sx_name' in $sx_file. To make it: aws login --profile $sx_name" ;;
+        *) die 1 "$sx_name does not sign in with aws login (awx account lists the profiles)" ;;
+    esac
+
+    colours
+    make_work
+    sx_state=""
+    if [ -z "$sx_force" ]; then
+        identity "$WORK/sandbox" "$sx_name"
+        sx_state=$(cat "$WORK/sandbox.state")
+    fi
+    if [ "$sx_state" = in ]; then
+        printf '%sAlready signed in%s to %s  %s(--force signs in again)%s\n' "$C_OK" "$C_RESET" "$sx_name" "$C_DIM" "$C_RESET"
+    else
+        aws_unswitched login --profile "$sx_name" || {
+            sx_rc=$?
+            echo "$PROG: the sign-in to $sx_name did not finish" >&2
+            exit "$sx_rc"
+        }
+        # aws login exits 0 without a login when its "overwrite?" question gets
+        # a no, and a yes can move the profile to another account.
+        sx_rows=$(account_rows "$sx_file")
+        ! is_admin_login "$sx_rows" "$sx_name" ||
+            die 1 "that signed $sx_name in to the management account, as admin. Sign it out now: awx drop $sx_name"
+        identity "$WORK/sandbox" "$sx_name"
+        [ "$(cat "$WORK/sandbox.state")" = in ] ||
+            die 1 "AWS did not confirm the sign-in to $sx_name, so this terminal was not switched"
+        printf '\n%sSigned in%s to %s\n' "$C_OK" "$C_RESET" "$sx_name"
+    fi
+    switch_terminal "$sx_name" "$sx_rows"
+    printf '  %sOne Region, and nothing is wiped for you: tidy up before you walk away.\n  awx sandbox --help has the rest, an agent'"'"'s set-up included.%s\n' "$C_DIM" "$C_RESET"
 }
 
 # --- status ------------------------------------------------------------------
@@ -613,9 +822,7 @@ signin_line() { # kind name state width rows sessions
                     [ "$6" -le 1 ] || sl_hint="awx everyday --session $2"
                     ;;
                 sso:*) sl_hint="aws sso login --profile $2" ;;
-                # The profile aws-admin signs in to by default.
-                login:management) sl_hint="awx admin" ;;
-                *) sl_hint="aws login --profile $2" ;;
+                *) if is_admin_login "$5" "$2"; then sl_hint=$(admin_hint "$2"); else sl_hint="awx sandbox $2"; fi ;;
             esac
             # The window's own login cache hides every login made outside it.
             if [ "$1" = login ] && [ -n "${AWX_ADMIN_WINDOW:-}" ]; then
@@ -685,21 +892,78 @@ EOF
 # --- drop --------------------------------------------------------------------
 
 cmd_drop() {
-    if [ $# -eq 0 ]; then
-        page_drop
-        return 0
-    fi
-    [ $# -eq 1 ] && [ "$1" = everyday ] ||
-        usage_error "drop signs out of everyday only; awx drop says how to sign out of the rest"
-    need_aws
+    [ $# -le 1 ] || usage_error "drop takes one level or profile, or --all"
+    not_in_window "type exit to close it and sign out"
+    dr_file=$(config_file)
+    dr_rows=""
+    [ ! -r "$dr_file" ] || dr_rows=$(account_rows "$dr_file")
     colours
-    aws_unswitched sso logout || {
-        cd_rc=$?
-        echo "$PROG: the sign-out failed, so this machine may still be signed in" >&2
-        exit "$cd_rc"
-    }
-    printf '%sSigned out%s of every Identity Center session on this machine\n' "$C_OK" "$C_RESET"
+    if [ $# -eq 0 ]; then
+        dr_list=$(
+            printf 'everyday\teveryday  every Identity Center session on this machine\n'
+            printf '%s\n' "$dr_rows" | awk -F'\t' '$1 == "login" { print $2 "\t" $2 "  " $3 }'
+            printf '%s\t--all  everything\n' --all
+        )
+        if ! can_pick; then
+            printf '%s\n' "$dr_list" | cut -f2-
+            die 2 "drop which? awx drop NAME"
+        fi
+        dr_line=$(printf '%s\n' "$dr_list" | fzf --delimiter='\t' --with-nth=2.. --prompt='sign out> ' \
+            --height=40% --reverse --header='Esc signs out of nothing') || return 0
+        set -- "${dr_line%%"$(printf '\t')"*}"
+    fi
+    need_aws
+    case "$1" in
+        --all)
+            dr_rc=0
+            drop_everyday || dr_rc=$?
+            drop_logins --all "every aws login profile" || dr_rc=$?
+            [ "$dr_rc" -eq 0 ] || exit "$dr_rc"
+            ;;
+        everyday | estate) drop_everyday || exit ;;
+        -*) usage_error "drop does not take '$1'" ;;
+        sandbox)
+            [ -n "${AWX_SANDBOX_PROFILE:-}" ] || die 2 "name the profile: awx drop PROFILE (AWX_SANDBOX_PROFILE is not set)"
+            drop_profile "$AWX_SANDBOX_PROFILE"
+            ;;
+        *) drop_profile "$1" ;;
+    esac
     printf '  %sA tool that already loaded credentials keeps them until they expire.%s\n' "$C_DIM" "$C_RESET"
+    # A terminal left on a profile that was signed out would only fail.
+    case "$1:$(profile_field "$dr_rows" "${AWS_PROFILE:-}" 1)" in
+        --all:sso | --all:login | everyday:sso | estate:sso) clear_terminal ;;
+        *:login) [ "$AWS_PROFILE" != "${dr_name:-}" ] || clear_terminal ;;
+    esac
+}
+
+drop_profile() { # profile
+    dr_name=$1
+    case "$(profile_field "$dr_rows" "$1" 1)" in
+        login) drop_logins --profile "$1" || exit ;;
+        sso) die 2 "$1 shares the everyday sign-in: awx drop everyday" ;;
+        '') die 1 "no profile named '$1' in $dr_file (awx account lists them)" ;;
+        *) die 2 "$1 has no sign-in of its own to drop" ;;
+    esac
+}
+
+# These report a failure and pass on its exit code.
+drop_everyday() {
+    aws_unswitched sso logout || drop_failed "Identity Center" $? || return
+    printf '%sSigned out%s of every Identity Center session on this machine\n' "$C_OK" "$C_RESET"
+}
+
+drop_logins() { # --all what | --profile NAME
+    if [ "$1" = --all ]; then
+        aws_unswitched logout --all > /dev/null || drop_failed "aws login" $? || return
+    else
+        aws_unswitched logout --profile "$2" > /dev/null || drop_failed "$2" $? || return
+    fi
+    printf '%sSigned out%s of %s\n' "$C_OK" "$C_RESET" "$2"
+}
+
+drop_failed() { # what rc
+    echo "$PROG: the sign-out of $1 failed, so this machine may still be signed in" >&2
+    return "$2"
 }
 
 # --- completion --------------------------------------------------------------
@@ -710,16 +974,22 @@ cmd_completion() {
     [ $# -eq 1 ] || usage_error "completion takes one word: awx completion zsh"
     case "$1" in
         zsh) completion_zsh ;;
-        sessions) config_names session ;;
-        logins) config_names login ;;
+        sessions | everydays | profiles | logins | sandboxes) config_names "$1" ;;
         *) usage_error "completion supports zsh only: awx completion zsh" ;;
     esac
 }
 
-config_names() { # kind
+config_names() { # sessions | everydays | profiles | logins | sandboxes
     cn_file=$(config_file)
     [ -r "$cn_file" ] || return 0
-    account_rows "$cn_file" | awk -F'\t' -v k="$1" '$1 == k { print $2 }'
+    cn_rows=$(account_rows "$cn_file")
+    case "$1" in
+        sessions) printf '%s\n' "$cn_rows" | awk -F'\t' '$1 == "session" { print $2 }' ;;
+        everydays) printf '%s\n' "$cn_rows" | awk -F'\t' '$1 == "sso" && $6 != "" { print $2 }' ;;
+        logins) printf '%s\n' "$cn_rows" | awk -F'\t' '$1 == "login" { print $2 }' ;;
+        sandboxes) sandbox_logins "$cn_rows" ;;
+        profiles) use_rows "$cn_rows" | cut -f1 ;;
+    esac
 }
 
 completion_zsh() {
@@ -737,11 +1007,11 @@ _awx() {
     'admin:break-glass admin window, signed out on exit'
     'everyday:sign in to Identity Center, read-only'
     'status:who this terminal is, and what is signed in'
-    'drop:sign out'
+    'use:switch this terminal to a profile'
+    'drop:sign out of a level, a profile or everything'
     'account:the profiles here, and the account behind each'
-    'sandbox:how to get admin in the capped project'
+    'sandbox:sign in to the capped project, as admin'
     'estate:how to get read-only access for an investigation'
-    'use:how to switch this terminal to a profile'
     'completion:print shell completion'
     'help:show help'
   )
@@ -771,10 +1041,26 @@ _awx() {
       _arguments \
         '--session[the sso-session, when there are several]:session:_awx_names sessions' \
         '--force[sign in again even when signed in]' \
-        '(- *)--help[what the sign-in is, and its warnings]'
+        '(- *)--help[what the sign-in is, and its warnings]' \
+        '1:profile:_awx_names everydays'
+      ;;
+    sandbox)
+      _arguments \
+        '--force[sign in again even when signed in]' \
+        '(- *)--help[what it is, and an agent in it]' \
+        '1:aws login profile:_awx_names sandboxes'
+      ;;
+    use)
+      if (( CURRENT == 2 )); then
+        compadd -- --clear
+        _awx_names profiles
+      fi
       ;;
     drop)
-      (( CURRENT == 2 )) && compadd everyday
+      if (( CURRENT == 2 )); then
+        compadd -- everyday estate sandbox --all
+        _awx_names logins
+      fi
       ;;
     completion)
       (( CURRENT == 2 )) && compadd zsh
@@ -794,7 +1080,7 @@ usage_error() { # message
 }
 
 case "${1:-help}" in
-    admin | everyday | drop | completion)
+    admin | everyday | sandbox | use | drop | completion)
         verb=$1
         shift
         "cmd_$verb" "$@"
@@ -806,7 +1092,7 @@ case "${1:-help}" in
         exit
         ;;
     help | -h | --help) page=help ;;
-    sandbox | estate | use | account) page=$1 ;;
+    estate | account) page=$1 ;;
     *) usage_error "unknown command: $1" ;;
 esac
 [ $# -le 1 ] || usage_error "'$PROG $page' only prints a page, and takes no arguments"
