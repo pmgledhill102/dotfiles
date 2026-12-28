@@ -136,6 +136,35 @@ One ruleset per repo:
   the same change**, in both repos if it moved between two. A required name
   that nothing reports blocks every PR.
 
+### Handing the owner a settings change
+
+A cloud sandbox is refused writes to settings, rulesets and variables, so the
+owner makes them.
+
+- **Give a `gh` command to paste, and the read that checks it.** The link to the
+  settings page comes second. A secret follows its own rule: never put its
+  value in a command.
+- **Run the read half first**, against the real repo, and say that the write
+  half is untested. When the owner says it is done, run the read again.
+- **Send a ruleset back whole.** A `PUT` with `rules` replaces the full list, so
+  any rule left out is removed. Read the live rules, change one part, and send
+  them all:
+
+  ```sh
+  # Stop requiring one check. The output lists the checks still required.
+  RS=repos/<owner>/<repo>/rulesets/<id>
+  gh api "$RS" --jq '{rules: (.rules | map(
+      if .type == "required_status_checks"
+      then .parameters.required_status_checks |= map(select(.context != "<old check>"))
+      else . end))}' |
+    gh api -X PUT "$RS" --input - --jq '.rules[]
+      | select(.type == "required_status_checks")
+      | .parameters.required_status_checks[].context'
+  ```
+
+  To swap a name, replace the `select(...)` with
+  `if .context == "<old check>" then .context = "<new check>" else . end`.
+
 ## Pull request templates
 
 Every active repo has `.github/pull_request_template.md`, with a summary, the
@@ -311,7 +340,8 @@ For a job that reads nearly everything, list what it does not read:
   Any other second reason to skip works the same way.
 - **Swap the ruleset to the gate's name just before the merge.** The pull
   request that adds the gate no longer reports the old names, so it is blocked
-  until then. The owner makes the change: a cloud sandbox is refused it. No swap
+  until then. The owner makes the change, from
+  [a command you hand over](#handing-the-owner-a-settings-change). No swap
   is needed if the ruleset requires one name only and the gate takes it. The
   ruleset must also require up-to-date branches: where it required no check
   before, turn both on together.
@@ -572,6 +602,16 @@ are `baseline` and `automerge` here.
 
 - **New repo:** run `/setup-repo` and `/setup-common`. If the result differs
   from this document, fix the skill, not the repo.
+- **The first session to work in a new repo checks it has the `baseline`
+  settings**, because a repo made by hand has none of them. If one is missing,
+  ask the owner to run `/setup-repo` before other work:
+
+  ```sh
+  R=repos/<owner>/<repo>
+  gh api "$R" --jq '{delete_branch_on_merge, allow_merge_commit, allow_squash_merge, allow_rebase_merge}'
+  gh api "$R/rulesets" --jq '.[] | [.name, .enforcement] | @tsv'   # empty: no ruleset
+  ```
+
 - **Existing repos:** a scripted sweep, then an audit.
 - **Changing this standard:** one PR for this file and the spec, then a sweep to
   apply it and an audit to confirm.

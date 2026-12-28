@@ -14,7 +14,7 @@ paths:
 **When you add or change a GitHub Actions workflow**, the rules and their reasons are in [`github-standards.md`](https://github.com/pmgledhill102/dotfiles/blob/main/agent/home/standards/github-standards.md#checks-and-ci). The ones most often missed:
 
 - **One pull request workflow, one required gate.** Add a check as a step or a job there, with no `paths:` or `branches:` on `pull_request`, and list a new job in the gate's `needs`
-- A check of under about a minute is a step of an existing job, with `if: ${{ !cancelled() }}`: GitHub bills every job as a whole minute
+- A check of under about a minute is a step of an existing job, with `if: ${{ !cancelled() }}`: GitHub bills every job as a whole minute. Prove a new check can fail, on a throwaway branch
 - `runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}`. **A job with any write permission, `id-token` included, or an App token stays on a GitHub-hosted runner.** Never set `RUNNER` in a public repo
 - Every job has `timeout-minutes`; the workflow has `permissions: contents: read` and the standard's `concurrency` block; actions are pinned to a full commit SHA
-- Prove a new check can fail, on a throwaway branch
+- **A settings, ruleset or variable step for the owner is a `gh` command to paste**, with the read that checks it, and the settings link second. Test the read yourself and say the write is untested: [the pattern](https://github.com/pmgledhill102/dotfiles/blob/main/agent/home/standards/github-standards.md#handing-the-owner-a-settings-change)

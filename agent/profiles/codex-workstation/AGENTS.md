@@ -154,10 +154,10 @@ stated rather than inferred from where it sits.
 **When you add or change a GitHub Actions workflow**, the rules and their reasons are in [`github-standards.md`](https://github.com/pmgledhill102/dotfiles/blob/main/agent/home/standards/github-standards.md#checks-and-ci). The ones most often missed:
 
 - **One pull request workflow, one required gate.** Add a check as a step or a job there, with no `paths:` or `branches:` on `pull_request`, and list a new job in the gate's `needs`
-- A check of under about a minute is a step of an existing job, with `if: ${{ !cancelled() }}`: GitHub bills every job as a whole minute
+- A check of under about a minute is a step of an existing job, with `if: ${{ !cancelled() }}`: GitHub bills every job as a whole minute. Prove a new check can fail, on a throwaway branch
 - `runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}`. **A job with any write permission, `id-token` included, or an App token stays on a GitHub-hosted runner.** Never set `RUNNER` in a public repo
 - Every job has `timeout-minutes`; the workflow has `permissions: contents: read` and the standard's `concurrency` block; actions are pinned to a full commit SHA
-- Prove a new check can fail, on a throwaway branch
+- **A settings, ruleset or variable step for the owner is a `gh` command to paste**, with the read that checks it, and the settings link second. Test the read yourself and say the write is untested: [the pattern](https://github.com/pmgledhill102/dotfiles/blob/main/agent/home/standards/github-standards.md#handing-the-owner-a-settings-change)
 
 - **A Pub/Sub subscription never expires: set that every time you create one.** By default Google deletes a subscription after 31 days with no delivery or pull, silently and with its backlog, so whatever is used least (a teardown, an alert, a kill switch) breaks first. Terraform: `expiration_policy { ttl = "" }` in every `google_pubsub_subscription`; leaving the block out means 31 days. gcloud: `--expiration-period=never`. Topics do not expire. When you touch a file that already creates one without it, say so and fix it. Only a throwaway test subscription may keep the default
 
